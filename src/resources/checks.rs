@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Catalog 与查询参数
- * [OUTPUT]: 可定位的资源、兵种、装备异常与计数
+ * [OUTPUT]: 可定位的序列缺帧、资源、兵种和装备异常与计数
  * [POS]: 桌面和命令行共用的资源检查
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -43,7 +43,7 @@ pub fn check(c: &Catalog, deep: bool) -> Result<Value> {
         }
         if let Some(material) = t.materials.first() {
             for map in &material.maps {
-                if map.file.is_none() {
+                if map.file.is_none() && c.sequence(map.name).is_none() {
                     textures.insert((material.name, map.name));
                 }
             }
@@ -54,6 +54,15 @@ pub fn check(c: &Catalog, deep: bool) -> Result<Value> {
     }
     for (mat, name) in textures {
         issues.push(json!({"type":"missing_dds","material":mat,"name":name}));
+    }
+    for (index, image) in c.images.iter().enumerate() {
+        for (frame, id) in image.frames.iter().enumerate() {
+            if id.is_none() {
+                issues.push(
+                    json!({"type":"missing_frame","index":index,"name":image.name,"frame":frame}),
+                );
+            }
+        }
     }
     if deep {
         let mut decoded = BTreeSet::new();
@@ -77,7 +86,7 @@ pub fn check(c: &Catalog, deep: bool) -> Result<Value> {
         json!({"missing_packages":c.summary.missing,"warnings":c.summary.warnings,"deep":deep,
         "mesh_count":c.meshes.len(),"empty_meshes":empty.len(),"unresolved_material_references":absent.len(),
         "empty_mesh_ids":empty,"unresolved_mesh_ids":absent,"dds_count":c.summary.dds_count,
-        "unmatched_texture_ids":c.images.iter().enumerate().filter_map(|(i,t)|t.file.is_none().then_some(i)).collect::<Vec<_>>(),
+        "unmatched_texture_ids":c.images.iter().enumerate().filter_map(|(i,t)|(t.frames.is_empty() && t.file.is_none()).then_some(i)).collect::<Vec<_>>(),
         "animation_count":c.animations.len(),"issue_count":issues.len(),"issues":issues}),
     )
 }

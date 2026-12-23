@@ -29,7 +29,8 @@
 
 - 切换到「材质」查看标志位、着色器、高光参数和各个贴图槽，再从「使用位置」跳到模型或兵种。
 - 「贴图 / DDS」同时列出 BRF 定义和未被这些定义选中的独立文件。重名时注意区分定义来源和实际文件。可切换 RGBA、RGB、Alpha 及红绿蓝单通道。
-- 点击顶栏相机保存 PNG。三维视口导出当前角度与姿势，贴图按原尺寸导出解码后的 RGBA。单通道显示仅影响浏览，导出不会覆盖已有文件。
+- 多帧贴图可以在贴图页或材质通道下方播放、暂停与逐帧定位。帧号从 0 开始，当前文件名显示在底栏。缺帧时保留原编号并暂停。三维场景使用第 0 帧，平面预览速度仅供检查。
+- 点击顶栏相机保存 PNG。三维视口导出当前角度与姿势，贴图按原尺寸导出当前帧解码后的 RGBA。单通道显示仅影响浏览，导出不会覆盖已有文件。
 - 「资源检查」按类型列出模型引用、穿戴、缺包和贴图问题。深度检查还会逐个解码基础网格、DDS 主图和骨骼动画。点击条目可定位对应记录。
 
 ### 修改和回退
@@ -77,6 +78,7 @@ openbrf-studio --module "$MOD" item 18 --wearer 42 --json
 openbrf-studio --module "$MOD" geometry triangle --archive example.brf --frame 0 --json
 openbrf-studio --module "$MOD" list textures cloth --json
 openbrf-studio --module "$MOD" texture cloth.dds --out cloth.png --json
+openbrf-studio --module "$MOD" texture waterbump --frame 3 --out frame3.png --json
 openbrf-studio --module "$MOD" uses texture cloth.dds --json
 openbrf-studio --module "$MOD" check --deep --json
 ```
@@ -85,7 +87,7 @@ openbrf-studio --module "$MOD" check --deep --json
 - `troop` 和 `item` 接受名称、内部 ID 或编号，重名时请用编号。`outfit.parts`、`references` 和 `materials` 按同一下标关联。`--face 0` 或 `--face 1` 选择第一组或第二组脸型。`--hand` 取 `auto`、`melee`、`ranged` 或 `none`。`--set` 可重复，支持 head、body、hands、feet、melee、ranged、ammo、shield、horse。
 - `geometry` 提供展开后的 XYZ、法线、颜色、切线、UV、权重与三角形索引。UV 已翻转 V。`--frame` 取形变帧序号，0 表示基础网格。`trace.mesh.times` 列出附加帧时间。
 - `uses` 支持 `mesh`、`material`、`texture`、`item`。返回可能引用该资源的网格、物品和兵种。同名定义会扩大范围，脚本动态引用不计入。
-- `texture` 返回文件格式、首层尺寸与层级数。`--out` 可将主图导出 PNG。同名文件通过 `list textures` 的 `index` 选择，如 `texture '#42'`。该命令可在无桌面环境下运行。
+- `texture` 返回文件格式、首层尺寸与层级数。`--out` 可将主图导出 PNG。同名文件通过 `list textures` 的 `index` 选择，如 `texture '#42'`。`--frame` 选择贴图序列中的帧，默认 0。返回的 `index` 指向定义，`selected_index` 指向选定图像。`list textures` 的 `frames` 按原顺序列出图像编号，缺失位置为 `null`。该命令可在无桌面环境下运行。
 - `check` 返回缺包、装备、贴图和引用统计。`--deep` 额外解码全部基础网格、贴图主图与骨骼动画。检查成功时即使有提示也返回 0，请检查 `issues`、`warnings`、`missing_packages` 等字段。空网格和未解析材质可能来自占位记录。
 - `scan` 返回资源包及其来源、数量统计和缺包清单。缺包会列入 `missing`，不阻止其余资源的索引。
 - `trace` 按网格全名匹配，忽略 ASCII 大小写，返回所有匹配的网格、材质候选及对应的贴图通道。`file` 为空表示没有匹配到文件。
@@ -123,6 +125,7 @@ openbrf-studio --module "$MOD" render --mesh triangle --mode wire --out mesh.png
 - 位置和法线按原索引展开。纹理纵坐标翻转一次。使用顶点色、首张底色、法线、高光和常见的透明度标志。第二底色和环境贴图可单独检查。光照和特殊着色器仍为近似。
 - 核心包依次查找 MOD 的 Data、Resource 和本体的 CommonRes，再按 module.ini 声明加载资源。材质在当前 BRF 内取首个不区分大小写的同名定义，跨包取最后一个精确匹配。额外的同名候选可手动选择。
 - DDS 依次查找 MOD 的 Textures、本体的 Textures、当前 BRF 所在目录。额外支持本体 TexturesHD 兜底。预览不依赖游戏的 scan_module_textures 开关。
+- 按 [OpenBRF 的 brfTexture.cpp](https://github.com/Swyter/openbrf-redux/blob/c7596ba57a9f9d7f0f5b5c0ded12451ab7011a03/brfTexture.cpp#L37-L49) 解读序列标志。帧数为 `((flags >> 24) & 15) * 4`，依次匹配 `名称_0.dds`、`名称_1.dds` 等。只有全部帧都能定位的序列才可用作新的材质引用。
 - 支持 DXT1、DXT3、DXT5、常见未压缩 RGB、灰度 DDS 和 G16R16F，兼容扩展名为 DDS 的 JPEG。DDS 首层边长上限 8192。大图逐块解码，视口上限 4096，人物上限 512，优先选用已有 mip 层。浮点数据按 0 至 1 显示，PNG 为每通道 8 位，立方体贴图仅读首面。项目不含游戏资源。
 - 文件格式参考微软的 [DDS 像素格式](https://learn.microsoft.com/en-us/windows/win32/direct3ddds/dds-pixelformat)、[行宽与压缩块](https://learn.microsoft.com/en-us/windows/win32/direct3ddds/dx-graphics-dds-pguide)和 [Direct3D 9 格式枚举](https://learn.microsoft.com/en-us/windows/win32/direct3d9/d3dformat)。
 

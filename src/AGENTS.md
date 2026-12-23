@@ -8,7 +8,7 @@
 - [edit/](edit/AGENTS.md) 校验修改请求、计算修改计划并备份和恢复 MOD 文件。
 - `dds.rs` 按预览尺寸选择 DDS 层级并解码为 RGBA8。
 - [dds/](dds/AGENTS.md) 解码非压缩、浮点和扩展名错配的图像。
-- [resources/](resources/AGENTS.md) 索引贴图定义及磁盘 DDS，共用引用关系与资源检查。
+- [resources/](resources/AGENTS.md) 索引贴图定义、序列帧及磁盘 DDS，共用引用关系与资源检查。
 - `main.rs` 分发桌面启动和 CLI 命令，管理 JSON 输出和退出码。
 - [cli/](cli/AGENTS.md) 面向用户和 Agent 的命令行查询。
 - `desktop.rs` 管理桌面会话，向 WebView 暴露查询与受控编辑。

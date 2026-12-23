@@ -1,6 +1,6 @@
 <!--
  * [INPUT]: 样式表与 app.js
- * [OUTPUT]: 桌面控件与视口容器
+ * [OUTPUT]: 桌面控件、场景视口与贴图序列时间轴
  * [POS]: 前端入口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  -->
@@ -131,6 +131,11 @@
         </div>
         <div id="imageScroll">
           <canvas id="imageCanvas" hidden></canvas><span id="imageError"></span>
+        </div>
+        <div id="imageSequence" hidden>
+          <button id="sequencePlay" aria-label="播放贴图序列">▶</button>
+          <input type="range" min="0" max="0" value="0" id="sequenceSeek" aria-label="贴图帧号" />
+          <span id="sequencePosition"></span>
         </div>
         <div id="imageStats"></div>
       </section>

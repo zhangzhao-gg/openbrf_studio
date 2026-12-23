@@ -111,6 +111,9 @@ pub enum Action {
     /// 查看原始纹理元数据，可按原始分辨率导出 PNG
     Texture {
         name: String,
+        /// 多帧贴图选择帧号，从 0 开始
+        #[arg(long, default_value_t = 0)]
+        frame: usize,
         #[arg(long)]
         out: Option<std::path::PathBuf>,
     },
@@ -144,10 +147,12 @@ impl Action {
             } => c.preview(&outfit.selection(c, None, Some(item), wearer.as_deref())?)?,
             Self::Uses { kind, name } => resources::users(c, *kind, name)?,
             Self::Check { deep } => resources::check(c, *deep)?,
-            Self::Texture { name, out } => {
+            Self::Texture { name, frame, out } => {
                 let id = c.image_id(name)?;
-                let meta = c.image_info(id, out.as_deref())?;
-                json!({"index":id,"image":c.images[id],"info":meta,"path":out})
+                let selected = c.image_frame(id, *frame)?;
+                let meta = c.image_info(selected, out.as_deref())?;
+                json!({"index":id,"frame":frame,"frame_count":c.images[id].frames.len().max(1),
+                    "selected_index":selected,"image":c.images[selected],"info":meta,"path":out})
             }
             Self::Geometry {
                 mesh,

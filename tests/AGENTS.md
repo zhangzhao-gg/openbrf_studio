@@ -3,7 +3,7 @@
 
 - [support/](support/AGENTS.md) 生成与游戏安装无关的临时 MOD 和 BRF。
 - `scene.test.js` 验证动作选择与插值、双人取景、蒙皮、部件点击和贴图通道。
-- `textures.rs` 覆盖同名来源、损坏贴图检测、逐块解码和无覆盖的原尺寸 PNG 导出。
+- `textures.rs` 覆盖同名来源、序列帧定位、损坏贴图检测、逐块解码和无覆盖的原尺寸 PNG 导出。
 - `edits.rs` 校验写入确认、备份完整性、外部冲突和多步回退。
 - `queries.rs` 通过实际二进制校验参数、JSON 结果与失败退出码。
 

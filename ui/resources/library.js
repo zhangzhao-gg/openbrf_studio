@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 资源定义、使用位置、DDS 解码器与页面跳转
- * [OUTPUT]: 独立材质与贴图检查器
+ * [OUTPUT]: 材质、静态贴图与序列贴图检查器
  * [POS]: 资源详情和模型、装备、兵种之间的导航
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -81,7 +81,7 @@ export function createLibrary(invoke, go, channels) {
       const preview = link(channels[slots[i]] + ' · ' + name, () => {
         for (const b of host.querySelectorAll('.layer .active')) b.classList.remove('active')
         preview.classList.add('active')
-        pixels.show(id, data.textures[id])
+        pixels.show(id, data.textures)
       })
       row.append(preview)
       if (id == null) preview.classList.add('unresolved')
@@ -126,8 +126,17 @@ export function createLibrary(invoke, go, channels) {
     if (type) {
       const path =
         (asset.provider === 'mod' ? '模组' : '本体') + ' / ' + asset.folder + ' / ' + asset.file
-      host.append(node('label', '实际文件'), node('div', asset.file ? path : '未匹配', 'field'))
-      pixels.show(id, asset)
+      if (asset.frames?.length) {
+        const missing = asset.frames.flatMap((f, i) => (f == null ? [i] : []))
+        host.append(
+          node('label', '贴图序列'),
+          node('div', asset.frames.length + ' 帧 · 编号从 0 开始', 'field'),
+        )
+        if (missing.length) host.append(node('p', '缺少帧 ' + missing.join('、'), 'warning'))
+      } else {
+        host.append(node('label', '实际文件'), node('div', asset.file ? path : '未匹配', 'field'))
+      }
+      pixels.show(id, data.textures)
     } else renderMaterial(asset, data)
     try {
       const users = await invoke('resource_users', { kind: page, name: asset.name })

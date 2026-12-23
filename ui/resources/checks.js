@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 当前 MOD 的索引、检查结果与页面跳转
- * [OUTPUT]: 按类型分组并可定位的诊断面板
+ * [OUTPUT]: 按类型分组的资源诊断面板，支持缺失帧定位
  * [POS]: 桌面端完整性检查入口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -10,6 +10,7 @@ const labels = {
   missing_mesh: '模型缺失',
   loadout: '穿戴提示',
   missing_dds: '贴图未匹配',
+  missing_frame: '序列缺帧',
   geometry: '网格异常',
   animation: '动作异常',
   texture: '贴图解码失败',
@@ -35,6 +36,8 @@ function describe(row, data) {
         'troop',
         row.troop,
       ]
+    case 'missing_frame':
+      return [row.name + '_' + row.frame + '.dds', 'texture', row.index]
     case 'missing_dds':
       return [
         row.material + ' → ' + row.name,

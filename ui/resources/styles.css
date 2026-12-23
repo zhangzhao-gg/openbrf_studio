@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 材质、贴图像素、引用与诊断的控件
- * [OUTPUT]: 可缩放的图像面板、引用与诊断样式
+ * [OUTPUT]: 可缩放的图像面板、序列播放、引用与诊断样式
  * [POS]: 资源浏览器局部布局
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -9,7 +9,7 @@
 }
 #imageView {
   display: grid;
-  grid-template-rows: 46px minmax(0, 1fr) 40px;
+  grid-template-rows: 46px minmax(0, 1fr) auto 40px;
   min-width: 0;
   min-height: 0;
   background: var(--panel);
@@ -48,7 +48,32 @@
 #imageError:empty {
   display: none;
 }
+#imageSequence {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+#sequencePlay {
+  background: var(--gold);
+  color: var(--panel);
+  width: 30px;
+  height: 26px;
+}
+#sequenceSeek {
+  min-width: 0;
+  flex: 1;
+  accent-color: var(--gold);
+}
+#sequencePosition {
+  min-width: 78px;
+  text-align: right;
+}
 #imageStats {
+  grid-row: 4;
   font:
     12px/40px ui-monospace,
     monospace;

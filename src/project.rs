@@ -146,7 +146,9 @@ impl Project {
         if let Some(g) = &game {
             common = files(&g.join("CommonRes"), "brf")?;
             textures.hd = files(&g.join("TexturesHD"), "dds")?;
-            textures.base = files(&g.join("Textures"), "dds")?;
+            if *g != root {
+                textures.base = files(&g.join("Textures"), "dds")?;
+            }
         }
         // OpenBRF 预览始终检查 MOD 的 Textures，不依赖游戏的扫描开关。
         textures.local = files(&root.join("Textures"), "dds")?;

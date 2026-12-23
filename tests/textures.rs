@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 合成 DXT1、同名本体文件和隔离的 MOD
- * [OUTPUT]: 优先级、反查、深度检测及原尺寸 PNG 导出断言
+ * [OUTPUT]: 优先级、序列缺帧、反查、深度检测及原尺寸 PNG 导出断言
  * [POS]: 贴图索引和输出的端到端测试
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -94,4 +94,107 @@ fn deep_check_reports_a_broken_unregistered_file() {
             .iter()
             .any(|i| i["type"] == "texture" && i["file"] == "broken.dds")
     );
+}
+
+fn animated(root: &Path, omit: Option<usize>) {
+    support::fixture(root);
+    let path = root.join("Resource/example.brf");
+    let mut brf = fs::read(&path).unwrap();
+    brf.truncate(brf.len() - 7);
+    brf.extend(b"\x07\0\0\0texture\x01\0\0\0\x03\0\0\0red");
+    brf.extend(0x01000004_u32.to_le_bytes());
+    brf.extend(b"\x03\0\0\0end");
+    fs::write(path, brf).unwrap();
+    for (frame, color) in [0xf800, 0x07e0, 0x001f, 0xffff].into_iter().enumerate() {
+        if omit != Some(frame) {
+            fs::write(
+                root.join(format!("Textures/RED_{frame}.dds")),
+                dxt1(4, 4, color),
+            )
+            .unwrap();
+        }
+    }
+}
+
+#[test]
+fn animated_texture_selects_and_exports_indexed_frames() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    animated(root, None);
+    let c = Catalog::open(root, Some(root)).unwrap();
+    let id = c.image_id("red").unwrap();
+    assert_eq!(c.images[id].frames.len(), 4);
+    assert_eq!(c.summary.dds_count, 4);
+    assert_eq!(
+        c.trace(0).unwrap().materials[0].maps[0].file.as_deref(),
+        Some("RED_0.dds")
+    );
+    assert_eq!(&c.texture(0, "red").unwrap()[8..12], &[255, 0, 0, 255]);
+    assert_eq!(c.resource_index()["materials"][1]["images"][0], id);
+    let second = c.image_frame(id, 1).unwrap();
+    assert_eq!(
+        &c.image_pixels(second, false).unwrap()[8..12],
+        &[0, 255, 0, 255]
+    );
+    assert!(c.image_frame(id, 4).is_err());
+    assert!(c.image_frame(second, 1).is_err());
+    let path = root.join("blue.png");
+    let cmd = support::invoke(
+        root,
+        &[
+            "texture",
+            "red",
+            "--frame",
+            "2",
+            "--out",
+            path.to_str().unwrap(),
+        ],
+    );
+    assert!(cmd.status.success());
+    let result: Value = serde_json::from_slice(&cmd.stdout).unwrap();
+    assert_eq!(result["frame_count"], 4);
+    assert_eq!(result["image"]["file"], "RED_2.dds");
+    let mut reader = png::Decoder::new(std::io::Cursor::new(fs::read(path).unwrap()))
+        .read_info()
+        .unwrap();
+    let mut bytes = vec![0; reader.output_buffer_size().unwrap()];
+    reader.next_frame(&mut bytes).unwrap();
+    assert_eq!(&bytes[..4], &[0, 0, 255, 255]);
+    let users = support::invoke(root, &["uses", "texture", "RED_2.dds"]);
+    let usage: Value = serde_json::from_slice(&users.stdout).unwrap();
+    assert_eq!(usage["materials"][0]["name"], "red");
+    let report = openbrf_studio::resources::check(&c, true).unwrap();
+    assert_eq!(report["issue_count"], 0);
+}
+
+#[test]
+fn missing_sequence_frames_keep_their_number() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    animated(root, Some(0));
+    let c = Catalog::open(root, Some(root)).unwrap();
+    let id = c.image_id("red").unwrap();
+    assert!(c.image_frame(id, 0).is_err());
+    assert_eq!(c.image_frame(id, 1).unwrap(), c.image_id("red_1").unwrap());
+    let report = openbrf_studio::resources::check(&c, true).unwrap();
+    assert_eq!(report["issue_count"], 1);
+    assert_eq!(report["issues"][0]["type"], "missing_frame");
+    assert_eq!(report["issues"][0]["frame"], 0);
+    let cmd = support::invoke(
+        root,
+        &[
+            "edit",
+            "--archive",
+            "example.brf",
+            "retexture",
+            "--material",
+            "deep_blue",
+            "--slot",
+            "normal",
+            "--to",
+            "red",
+        ],
+    );
+    assert!(!cmd.status.success());
+    assert!(String::from_utf8_lossy(&cmd.stderr).contains("缺帧"));
 }

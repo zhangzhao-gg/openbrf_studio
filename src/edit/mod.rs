@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 已打开的 Catalog、修改请求与可选的确认令牌
- * [OUTPUT]: 可审查的计划或经过校验的本地 BRF 变更
+ * [OUTPUT]: 可用资源、可审查的计划或经过校验的本地 BRF 变更
  * [POS]: 桌面与 CLI 共用的编辑入口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -81,7 +81,16 @@ impl Catalog {
             .materials()
             .map(|m| m.record.name.as_str())
             .collect::<std::collections::BTreeSet<_>>();
-        Ok(serde_json::json!({"materials":names,"textures":self.textures.names(dir)}))
+        let mut textures = self.textures.names(dir);
+        textures.extend(
+            self.images
+                .iter()
+                .filter(|i| !i.frames.is_empty() && i.frames.iter().all(Option::is_some))
+                .map(|i| i.name.as_str()),
+        );
+        textures.sort_unstable();
+        textures.dedup();
+        Ok(serde_json::json!({"materials":names,"textures":textures}))
     }
     fn editable(&self, name: &str) -> Result<(usize, &Source)> {
         let mut matches = self

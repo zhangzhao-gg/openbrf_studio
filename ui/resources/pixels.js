@@ -1,6 +1,6 @@
 /*
  * [INPUT]: DDS 解码像素、通道和缩放模式
- * [OUTPUT]: 原色、无透明度颜色和单通道画布
+ * [OUTPUT]: 单帧与多帧贴图的通道画布、播放和当前帧导出目标
  * [POS]: 材质与贴图共用的平面视口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -21,8 +21,22 @@ export function createPixels(invoke) {
   const canvas = $('imageCanvas')
   let data,
     selected,
-    serial = 0
+    timer,
+    serial = 0,
+    playing = false
+  const controls = $('imageSequence'),
+    play = $('sequencePlay'),
+    seek = $('sequenceSeek')
+  function pause() {
+    playing = false
+    clearTimeout(timer)
+    play.textContent = '▶'
+    play.setAttribute('aria-label', '播放贴图序列')
+  }
   function clear() {
+    pause()
+    controls.hidden = true
+    play.onclick = seek.oninput = null
     serial++
     data = selected = null
     canvas.hidden = true
@@ -46,14 +60,17 @@ export function createPixels(invoke) {
   $('fitImage').onclick = () => fit(true)
   $('pixelSize').onclick = () => fit(false)
   $('channels').onchange = paint
-  async function show(id, entry) {
-    clear()
-    const generation = serial
+  async function read(id, entry, missing) {
+    const generation = ++serial
     if (!entry?.file) {
-      $('imageError').textContent = '未匹配到 DDS 文件'
-      return
+      $('imageError').textContent = missing
+      canvas.hidden = true
+      $('imageStats').textContent = ''
+      data = selected = null
+      pause()
+      return false
     }
-    $('imageError').textContent = '正在解码贴图…'
+    if (!data) $('imageError').textContent = '正在解码贴图…'
     try {
       const [raw, info] = await Promise.all([invoke('read_dds', { id }), invoke('image_info', { id })])
       if (generation !== serial) return
@@ -66,9 +83,50 @@ export function createPixels(invoke) {
       $('imageStats').title = $('imageStats').textContent =
         entry.file + '　·　' + info.format + '　·　' + size + scaled + '　·　' + info.levels + ' 级'
       $('pixelSize').textContent = scaled ? '预览 1∶1' : '1∶1'
+      return true
     } catch (e) {
-      if (generation === serial) $('imageError').textContent = String(e)
+      if (generation !== serial) return
+      pause()
+      selected = data = null
+      canvas.hidden = true
+      $('imageStats').textContent = ''
+      $('imageError').textContent = String(e)
+      return false
     }
+  }
+
+  function show(id, images) {
+    clear()
+    const asset = images[id],
+      frames = asset?.frames
+    if (!frames?.length) return read(id, asset, '未匹配到 DDS 文件')
+    const end = frames.length - 1
+    controls.hidden = false
+    seek.max = end
+    function label(i) {
+      seek.value = i
+      $('sequencePosition').textContent = '帧 ' + i + ' / ' + end
+    }
+    async function render(i) {
+      const current = frames[i]
+      const done = await read(current, images[current], '缺少 ' + asset.name + '_' + i + '.dds')
+      if (done === undefined) return
+      label(i)
+      if (done && playing) timer = setTimeout(() => render((i + 1) % frames.length), 90)
+    }
+    seek.oninput = () => {
+      pause()
+      render(Number(seek.value))
+    }
+    play.onclick = () => {
+      if (playing) return pause()
+      playing = true
+      play.textContent = 'Ⅱ'
+      play.setAttribute('aria-label', '暂停贴图序列')
+      render((Number(seek.value) + 1) % frames.length)
+    }
+    label(0)
+    return render(0)
   }
   return {
     show,

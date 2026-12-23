@@ -1,5 +1,5 @@
 /*
- * [INPUT]: 已校验的修改请求、索引和 BRF 原始字节
+ * [INPUT]: 已校验的修改请求、贴图序列、索引和 BRF 原始字节
  * [OUTPUT]: 限定到单个字段或网格的差异与潜在引用范围
  * [POS]: 编辑层的资源校验与定点替换
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -60,6 +60,11 @@ impl Catalog {
     fn texture_ref(&self, id: usize, name: &str) -> Result<String> {
         if name.eq_ignore_ascii_case("none") {
             return Ok("none".into());
+        }
+        if let Some(index) = self.sequence(name) {
+            let image = &self.images[index];
+            ensure!(image.frames.iter().all(Option::is_some), "贴图序列存在缺帧");
+            return Ok(image.name.clone());
         }
         let file = self.texture_path(id, name).context("未找到目标 DDS")?;
         let stem = file

@@ -1,5 +1,5 @@
 /*
- * [INPUT]: 贴图索引、可选的导出位置与像素来源
+ * [INPUT]: 静态或多帧贴图索引、可选的导出位置与像素来源
  * [OUTPUT]: 贴图元数据与不会覆盖已有文件的本地 PNG
  * [POS]: 命令行和桌面共用的贴图输出
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -31,14 +31,12 @@ impl Catalog {
             return Ok(id);
         }
         let name = key(query);
-        let mut matches = self
-            .images
-            .iter()
-            .enumerate()
-            .filter(|(_, image)| image.path.is_some() && key(&image.name) == name);
+        let mut matches = self.images.iter().enumerate().filter(|(_, image)| {
+            (image.path.is_some() || !image.frames.is_empty()) && key(&image.name) == name
+        });
         let (id, first) = matches.next().context("找不到该贴图的 DDS 文件")?;
         ensure!(
-            matches.all(|(_, i)| i.path == first.path),
+            matches.all(|(_, i)| i.path == first.path && i.frames == first.frames),
             "存在多个同名 DDS，用 list textures 查找后以 #编号 选择"
         );
         Ok(id)

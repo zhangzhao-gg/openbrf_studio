@@ -1,6 +1,6 @@
 /*
  * [INPUT]: project、brf、warband、edit 与 dds
- * [OUTPUT]: Catalog 与资源追踪结果
+ * [OUTPUT]: Catalog、序列贴图索引与资源追踪结果
  * [POS]: 桌面与 CLI 共享的资源库
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -63,6 +63,7 @@ pub struct Catalog {
     pub images: Vec<resources::Image>,
     materials: HashMap<String, Vec<Entry<Material>>>,
     textures: project::Textures,
+    sequences: HashMap<String, usize>,
     root: PathBuf,
 }
 
@@ -173,6 +174,7 @@ impl Catalog {
         let roster = warband::Roster::load(&p.root, &meshes, &animations);
         let texture_count = images.len();
         resources::include_extra_files(&p.root, &p.textures, &mut images);
+        let sequences = resources::link_sequences(&p.textures, &archives, &mut images)?;
         let summary = Summary {
             item_count: roster.items.len(),
             troop_count: roster.troops.len(),
@@ -194,6 +196,7 @@ impl Catalog {
             animations,
             materials,
             images,
+            sequences,
             textures: p.textures,
             root: p.root,
         })
@@ -293,6 +296,9 @@ impl Catalog {
     }
 
     fn texture_path(&self, source: usize, name: &str) -> Option<&PathBuf> {
+        if let Some(id) = self.sequence(name) {
+            return self.images[id].path.as_ref();
+        }
         let dir = self.summary.archives.get(source)?.path.parent()?;
         self.textures.resolve(dir, &key(name))
     }

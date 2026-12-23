@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Catalog 与查询参数
- * [OUTPUT]: 使用指定资源的对象集合
+ * [OUTPUT]: 使用指定资源或其序列帧的对象集合
  * [POS]: 桌面和命令行共用的资源引用查询
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -38,13 +38,17 @@ pub fn users(c: &Catalog, kind: Reference, name: &str) -> Result<Value> {
         Reference::Material | Reference::Texture => {
             let mut materials = BTreeSet::new();
             let target = crate::key(name);
+            let parent = c.frame_parent(name);
             if matches!(kind, Reference::Material) {
                 materials.insert(name.to_ascii_lowercase());
             }
             for (i, m) in c.materials().enumerate() {
                 let hit = match kind {
                     Reference::Texture => m.record.maps.iter().any(|t| {
-                        !t.eq_ignore_ascii_case("none") && !t.is_empty() && crate::key(t) == target
+                        !t.eq_ignore_ascii_case("none")
+                            && !t.is_empty()
+                            && (crate::key(t) == target
+                                || parent.is_some_and(|i| c.sequence(t) == Some(i)))
                     }),
                     _ => m.record.name.eq_ignore_ascii_case(name),
                 };
