@@ -91,9 +91,14 @@ fn inspect_mesh(id: usize, state: State<'_, Shared>) -> Reply<Value> {
 }
 
 #[tauri::command]
-async fn geometry(id: usize, frame: Option<u32>, state: State<'_, Shared>) -> Reply<Geometry> {
+async fn geometry(
+    id: usize,
+    frame: Option<u32>,
+    blend: Option<Vec<(u32, f32)>>,
+    state: State<'_, Shared>,
+) -> Reply<Geometry> {
     current(&state)?
-        .frame(id, frame.unwrap_or(0))
+        .preview_geometry(id, frame.unwrap_or(0), blend.as_deref().unwrap_or_default())
         .map_err(|e| e.to_string())
 }
 

@@ -14,7 +14,9 @@
 
 - 下拉框从原库存中选装备，旁边的加号可以在整个物品库里试穿。箭头跳转到装备详情。金色标签表示兵种标记为必带的装备类型。
 - 初始预览取各槽首件装备，优先显示远程武器。「换一套」对库存候选做可重复抽样，「还原」清除临时替换。实际游戏还会考虑脚本、概率和运行时状态。
-- 点击「固定对比」，再选择另一名兵种或更换装备。两套造型保留各自的动作，在同一时间进度下展示。
+- 如果兵种定义了两组不同的有效面部编码，可在「脸型 A」「脸型 B」之间切换。按皮肤表选择发型、胡须、发色与面部材质，使用头部网格的形变帧还原滑块。
+- 点击「固定对比」，再选择另一名兵种或更换装备。左右视图共用相机、缩放和时间进度，保留各自的动作。切到侧面时也能分开查看。按 F 可根据当前姿态重新取景。
+- 单击人物、武器或马匹上的部件，点击浮出的装备名或网格名可以跳到该资源。拾取依据当前姿势的三角面，透明贴图的空隙也可能命中。
 - 时间轴可播放、暂停、拖动和切换变体。动作段来自 actions.txt，使用对应的 BRF 骨架、权重和动画轨道。有马匹时可切换骑乘，头盔、手套及武器通过骨骼挂点装配。
 
 ### 装备
@@ -41,7 +43,7 @@
 
 ### 预览边界
 
-角色预览近似还原外观。身体、衣物按基础形变帧与蒙皮装配，武器和随身装备采用挂点近似。尚未模拟游戏的所有捏脸、装备修饰、动作混合、战场 AI、特殊着色器或脚本换装。缺失材质会显示预览提示。最终效果需在战团中确认。
+角色预览近似还原外观。身体、衣物按基础形变帧与蒙皮装配，武器和随身装备采用挂点近似。两组脸型之间的随机组合、年龄纹理、装备修饰、动作混合、战场 AI、特殊着色器与脚本换装仍未完整模拟。缺失材质会显示预览提示。最终效果需在战团中确认。
 
 ## 本地构建
 
@@ -49,6 +51,7 @@
 
 ```sh
 npm ci
+npm test
 npm start
 ```
 
@@ -79,7 +82,7 @@ openbrf-studio --module "$MOD" check --deep --json
 ```
 
 - `list` 支持 `troops`、`items`、`meshes`、`materials`、`textures`、`actions` 和 `animations`。可加文本过滤或 `'#42'` 精确查询。物品和兵种按编译表编号定位，网格编号只在当前索引有效。
-- `troop` 和 `item` 接受名称、内部 ID 或编号，重名时请用编号。`outfit.parts`、`references` 和 `materials` 按同一下标关联。`--hand` 取 `auto`、`melee`、`ranged` 或 `none`。`--set` 可重复，支持 head、body、hands、feet、melee、ranged、ammo、shield、horse。
+- `troop` 和 `item` 接受名称、内部 ID 或编号，重名时请用编号。`outfit.parts`、`references` 和 `materials` 按同一下标关联。`--face 0` 或 `--face 1` 选择第一组或第二组脸型。`--hand` 取 `auto`、`melee`、`ranged` 或 `none`。`--set` 可重复，支持 head、body、hands、feet、melee、ranged、ammo、shield、horse。
 - `geometry` 提供展开后的 XYZ、法线、颜色、切线、UV、权重与三角形索引。UV 已翻转 V。`--frame` 取形变帧序号，0 表示基础网格。`trace.mesh.times` 列出附加帧时间。
 - `uses` 支持 `mesh`、`material`、`texture`、`item`。返回可能引用该资源的网格、物品和兵种。同名定义会扩大范围，脚本动态引用不计入。
 - `texture` 返回文件格式、首层尺寸与层级数。`--out` 可将主图导出 PNG。同名文件通过 `list textures` 的 `index` 选择，如 `texture '#42'`。该命令可在无桌面环境下运行。
@@ -111,7 +114,7 @@ openbrf-studio --module "$MOD" render --item 18 --wearer 42 --angle -30 --transp
 openbrf-studio --module "$MOD" render --mesh triangle --mode wire --out mesh.png --json
 ```
 
-`--action` 接受 actions.txt 的动作名或 `bind`，`--variant` 从 0 开始，`--phase` 是 0 至 1 的进度。`--mounted` 要求有马匹。宽高各为 128 至 4096 像素，角度单位为度。输出目录须已存在，拒绝覆盖已有文件。检查返回的 `warnings` 确认是否缺少部件或贴图。
+`--action` 接受 actions.txt 的动作名或 `bind`，`--variant` 从 0 开始，省略时选首个时长为正且匹配骨架的变体。缺少默认动作时会尝试站立或绑定姿势并给出提示。`--phase` 是 0 至 1 的进度。`--mounted` 要求有马匹。宽高各为 128 至 4096 像素，角度单位为度。输出目录须已存在，拒绝覆盖已有文件。检查返回的 `warnings` 确认是否缺少部件或贴图。
 
 ## 对照 OpenBRF 的预览约定
 
@@ -123,4 +126,4 @@ openbrf-studio --module "$MOD" render --mesh triangle --mode wire --out mesh.png
 - 支持 DXT1、DXT3、DXT5、常见未压缩 RGB、灰度 DDS 和 G16R16F，兼容扩展名为 DDS 的 JPEG。DDS 首层边长上限 8192。大图逐块解码，视口上限 4096，人物上限 512，优先选用已有 mip 层。浮点数据按 0 至 1 显示，PNG 为每通道 8 位，立方体贴图仅读首面。项目不含游戏资源。
 - 文件格式参考微软的 [DDS 像素格式](https://learn.microsoft.com/en-us/windows/win32/direct3ddds/dds-pixelformat)、[行宽与压缩块](https://learn.microsoft.com/en-us/windows/win32/direct3ddds/dx-graphics-dds-pguide)和 [Direct3D 9 格式枚举](https://learn.microsoft.com/en-us/windows/win32/direct3d9/d3dformat)。
 
-格式参考 [BRF 文件资料](https://github.com/Swyter/mab-tools/blob/master/mab_brf_file.bt)。对照 [OpenBRF Redux](https://github.com/Swyter/openbrf-redux/tree/c7596ba57a9f9d7f0f5b5c0ded12451ab7011a03) 的 saveLoad.cpp、brfMesh.cpp、glwidgets.cpp、iniData.cpp 和 brfMaterial.cpp 实现静态预览。骨骼和携带位置参考同一版本的 brfSkeleton.cpp、brfAnimation.cpp 和 carry_positions.txt，面部编码参考 [Swyter 的格式研究](https://gist.github.com/Swyter/0b03cdae54886afc5ff2e51f3d8f1223)。尚未做 Windows 原程序逐像素比对。
+格式参考 [BRF 文件资料](https://github.com/Swyter/mab-tools/blob/master/mab_brf_file.bt)。对照 [OpenBRF Redux](https://github.com/Swyter/openbrf-redux/tree/c7596ba57a9f9d7f0f5b5c0ded12451ab7011a03) 的 saveLoad.cpp、brfMesh.cpp、glwidgets.cpp、iniData.cpp 和 brfMaterial.cpp 实现静态预览。骨骼和携带位置参考同一版本的 brfSkeleton.cpp、brfAnimation.cpp 和 carry_positions.txt，面部编码参考 [Swyter 的格式研究](https://gist.github.com/Swyter/0b03cdae54886afc5ff2e51f3d8f1223) 和 [Facegen 参数说明](https://commando.com.ua/mb/minimods/2969-facegen.html)。尚未做 Windows 原程序逐像素比对。

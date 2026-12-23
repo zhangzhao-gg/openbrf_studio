@@ -34,8 +34,9 @@ pub struct Render {
     /// actions.txt 中的动作名，bind 显示绑定姿势
     #[arg(long)]
     action: Option<String>,
-    #[arg(long, default_value_t = 0)]
-    variant: usize,
+    /// 不指定时自动选第一段与骨架匹配的动作
+    #[arg(long)]
+    variant: Option<usize>,
     /// 在动作段中的归一化进度
     #[arg(long, default_value_t = 0.)]
     phase: f32,
@@ -75,10 +76,22 @@ impl Render {
             "输出必须使用 .png 扩展名"
         );
         ensure!(!self.out.try_exists()?, "输出文件已经存在");
+        ensure!(
+            self.action.as_deref() != Some("bind") || self.variant.is_none(),
+            "绑定姿势没有动作变体"
+        );
         let mut plans = vec![];
         let mesh = if let Some(name) = self.mesh {
             ensure!(
-                self.action.is_none() && !self.mounted && self.outfit.changes.is_empty(),
+                self.action.is_none()
+                    && self.variant.is_none()
+                    && self.phase == 0.
+                    && !self.mounted
+                    && self.outfit.changes.is_empty()
+                    && self.outfit.face == 0
+                    && self.outfit.seed == 0
+                    && self.outfit.skin.is_none()
+                    && self.outfit.hand == "auto",
                 "网格出图不能指定动作或装备"
             );
             Some(query::mesh_id(c, &name, self.archive.as_deref())?)

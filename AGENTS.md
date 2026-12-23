@@ -18,16 +18,18 @@ openbrf-studio/
 ├── icon.svg            应用图标源文件
 ├── icons/              macOS、Windows 和 Linux 图标
 ├── src/                文件解析、查询库、命令行和桌面通信
-│   ├── brf/            骨骼、权重与动作轨道
+│   ├── brf/            骨骼、权重、网格形变与动作轨道
+│   ├── dds/            未压缩和特殊编码的图像解码
 │   ├── cli/            检索、检查和 PNG 出图参数
 │   ├── edit/           MOD 修改计划、校验、备份与回退
 │   ├── desktop/        受控的本地 PNG 导出
 │   ├── resources/      材质、贴图、引用和检查
-│   └── warband/        编译表与装备组合
-├── tests/              端到端命令行测试与合成输入
+│   └── warband/        编译表、装备组合与兵种面部参数
+├── tests/              命令行、修改回退与场景回归测试
+│   └── support/        本地合成测试数据
 └── ui/                 资源浏览器与三维视口
     ├── resources/      材质与 DDS 浏览和资源诊断
-    ├── scene/          角色装配与动画求值
+    ├── scene/          角色装配、动画求值、取景与部件选择
     └── workbench/      列表、检视、对比与时间轴
 ```
 
@@ -41,8 +43,10 @@ openbrf-studio/
 - 验证桌面前执行 `npm ci` 和 `npm run build`。执行下列检查并实测一个外部 MOD。
 
 ```sh
+npm test
 cargo fmt --check
 cargo test --locked --no-default-features
+cargo test --locked --features custom-protocol
 cargo clippy --locked --all-targets --features custom-protocol -- -D warnings
 ```
 
@@ -59,3 +63,5 @@ cargo clippy --locked --all-targets --features custom-protocol -- -D warnings
 2026-12-24 在桌面和 CLI 加入材质、贴图通道与模型变换的预览、确认、备份及多步回退。
 
 2026-12-24 加入材质和贴图独立浏览、反向定位、诊断、分块纹理解码及原尺寸导出。
+
+2026-12-24 实现兵种两组脸型、形变帧混合、并排共用相机和部件定位，补充场景与纹理通道测试。

@@ -4,7 +4,7 @@
 - `lib.rs` 通过 Catalog 提供统一的资源索引与依赖查询。
 - `project.rs` 解析 module.ini，定位本体和 MOD 的数据目录。
 - `brf.rs` 解析二进制记录与首帧包围盒，按需加载网格、顶点色和切线。
-- [brf/](brf/AGENTS.md) 解析骨骼、蒙皮和动画轨道。
+- [brf/](brf/AGENTS.md) 解析骨骼、蒙皮、动画轨道与网格形变。
 - [edit/](edit/AGENTS.md) 校验修改请求、计算修改计划并备份和恢复 MOD 文件。
 - `dds.rs` 按预览尺寸选择 DDS 层级并解码为 RGBA8。
 - [dds/](dds/AGENTS.md) 解码非压缩、浮点和扩展名错配的图像。
@@ -13,6 +13,6 @@
 - [cli/](cli/AGENTS.md) 面向用户和 Agent 的命令行查询。
 - `desktop.rs` 管理桌面会话，向 WebView 暴露查询与受控编辑。
 - [desktop/](desktop/AGENTS.md) 管理桌面渲染任务的输出边界。
-- [warband/](warband/AGENTS.md) 读取编译表，关联兵种、物品、皮肤和模型。
+- [warband/](warband/AGENTS.md) 读取编译表，关联兵种、物品、皮肤、面部参数和模型。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md

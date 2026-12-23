@@ -7,6 +7,7 @@
 //! BRF 解析。索引只保存网格偏移，选中时才读取顶点。
 use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
+mod blend;
 mod rig;
 mod transform;
 pub use rig::{Animation, Bone, Clip, Skeleton};

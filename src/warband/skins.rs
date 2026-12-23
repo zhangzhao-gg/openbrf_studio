@@ -1,5 +1,5 @@
 /*
- * [INPUT]: skins.txt 和首组面部参数
+ * [INPUT]: skins.txt 中的体型、脸部材质与滑块范围
  * [OUTPUT]: Skin、Face 及可用的部件与材质
  * [POS]: 战团角色外观的基础定义
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -24,6 +24,7 @@ pub struct Skin {
     pub calf: String,
     pub hand: String,
     pub head: String,
+    pub shapes: Vec<super::Shape>,
     pub hair: Vec<String>,
     pub beard: Vec<String>,
     pub hair_materials: Vec<String>,
@@ -55,6 +56,24 @@ impl<'a> Tokens<'a> {
     fn list(&mut self) -> Result<Vec<String>> {
         (0..self.n()?).map(|_| self.text()).collect()
     }
+    fn shape(&mut self) -> Result<super::Shape> {
+        let name = self.text()?;
+        let time = self.word()?.parse()?;
+        self.skip(1)?;
+        let min: f32 = self.word()?.parse()?;
+        let max: f32 = self.word()?.parse()?;
+        ensure!(
+            min.is_finite() && max.is_finite() && (max - min).is_finite(),
+            "无效面部滑块范围"
+        );
+        self.skip(1)?;
+        Ok(super::Shape {
+            name,
+            time,
+            min,
+            max,
+        })
+    }
     fn face(&mut self) -> Result<Face> {
         let material = self.text()?;
         let tint = self.word()?.parse::<i64>()? as u32;
@@ -74,8 +93,9 @@ impl<'a> Tokens<'a> {
         let name = self.text()?;
         let flags = self.word()?.parse()?;
         let (body, calf, hand, head) = (self.text()?, self.text()?, self.text()?, self.text()?);
-        let shapes = self.n()?;
-        self.skip(shapes * 6)?;
+        let shapes = (0..self.n()?)
+            .map(|_| self.shape())
+            .collect::<Result<_>>()?;
         let (hair, beard, hair_materials, beard_materials) =
             (self.list()?, self.list()?, self.list()?, self.list()?);
         let faces = (0..self.n()?).map(|_| self.face()).collect::<Result<_>>()?;
@@ -97,6 +117,7 @@ impl<'a> Tokens<'a> {
             calf,
             hand,
             head,
+            shapes,
             hair,
             beard,
             hair_materials,

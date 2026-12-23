@@ -262,6 +262,30 @@ impl Catalog {
     pub fn geometry(&self, id: usize) -> Result<Geometry> {
         self.frame(id, 0)
     }
+    pub fn preview_geometry(
+        &self,
+        id: usize,
+        frame: u32,
+        blend: &[(u32, f32)],
+    ) -> Result<Geometry> {
+        if blend.is_empty() {
+            return self.frame(id, frame);
+        }
+        let entry = self.meshes.get(id).context("无此网格")?;
+        ensure!(
+            frame == 0
+                && self
+                    .roster
+                    .skins
+                    .iter()
+                    .any(|s| self.roster.mesh_parts(&s.head).contains(&id)),
+            "仅允许混合头部网格的基础帧"
+        );
+        entry
+            .record
+            .blend(&self.summary.archives[entry.source].path, blend)
+    }
+
     pub fn frame(&self, id: usize, frame: u32) -> Result<Geometry> {
         let e = self.meshes.get(id).context("无此网格")?;
         let p = &self.summary.archives[e.source].path;

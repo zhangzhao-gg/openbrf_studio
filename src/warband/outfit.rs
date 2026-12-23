@@ -4,6 +4,7 @@
  * [POS]: 战团角色与物品预览的公共层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
+use super::face::FaceCode;
 use super::{Item, Roster, Skin, Troop};
 use crate::Catalog;
 use anyhow::{Context, Result, ensure};
@@ -18,6 +19,7 @@ pub struct Selection {
     pub wearer: Option<usize>,
     pub skin: Option<usize>,
     pub seed: u32,
+    pub face: u8,
     pub hand: String,
     pub overrides: BTreeMap<String, Option<usize>>,
 }
@@ -29,6 +31,8 @@ pub struct Part {
     pub item: Option<usize>,
     pub bone: Option<&'static str>,
     pub frame: u32,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub blend: Vec<(u32, f32)>,
     pub mirror: bool,
     pub material: Option<String>,
     pub tint: Option<u32>,
@@ -65,6 +69,7 @@ fn pick(values: &[usize], seed: u32, slot: usize) -> usize {
 
 impl Selection {
     fn choose(&self, r: &Roster, troop: Option<&Troop>, item: Option<&Item>) -> Result<Outfit> {
+        ensure!(self.face <= 1, "脸型只能选择 0 或 1");
         let skin = self.skin.or(troop.map(|t| t.skin)).unwrap_or(0);
         let mut out = Outfit {
             skin,
@@ -145,7 +150,8 @@ impl Catalog {
         };
         if let Some(skin) = skin {
             builder.out.scale = skin.scale;
-            builder.base(skin, troop);
+            let key = troop.and_then(|t| FaceCode::parse(&t.face[s.face as usize]));
+            builder.base(skin, key);
         } else {
             builder.out.warnings.push("没有对应皮肤，只显示装备".into());
         }
@@ -167,6 +173,7 @@ struct Style<'a> {
     material: Option<&'a str>,
     tint: Option<u32>,
     symmetric: bool,
+    face: Option<FaceCode>,
     carried: bool,
 }
 
@@ -219,6 +226,10 @@ impl Builder<'_> {
                 item: style.item.map(|it| it.index),
                 bone,
                 frame,
+                blend: style
+                    .face
+                    .zip(self.catalog.roster.skins.get(self.out.skin))
+                    .map_or_else(Vec::new, |(code, skin)| code.blend(skin, &m.times)),
                 mirror: style.symmetric && half,
                 material: style.material.map(String::from),
                 tint: style.tint,
@@ -264,14 +275,9 @@ impl Builder<'_> {
             .get(slot)
             .map_or(0, |&i| self.catalog.roster.items[i].flags)
     }
-    fn base(&mut self, skin: &Skin, t: Option<&Troop>) {
-        let key = t
-            .and_then(|t| u64::from_str_radix(&t.face[0][..16], 16).ok())
-            .unwrap_or(0);
-        let face = skin
-            .faces
-            .get(((key >> 12) & 63) as usize)
-            .or(skin.faces.first());
+    fn base(&mut self, skin: &Skin, code: Option<FaceCode>) {
+        let key = code.unwrap_or_default();
+        let face = skin.faces.get(key.face()).or(skin.faces.first());
         let body = self.flags("body");
         let head = self.flags("head");
         let hands = self.flags("hands");
@@ -317,8 +323,15 @@ impl Builder<'_> {
             symmetric: true,
             ..Default::default()
         };
-        self.add("face", &skin.head, face_style);
-        let tint = face.and_then(|f| f.colors.last().copied());
+        self.add(
+            "face",
+            &skin.head,
+            Style {
+                face: code,
+                ..face_style
+            },
+        );
+        let tint = face.and_then(|f| key.hair_tint(&f.colors));
         let hair = Style {
             tint,
             material: face.and_then(|f| f.hairs.first().map(String::as_str)),
@@ -326,12 +339,12 @@ impl Builder<'_> {
         };
         if (head == 0 || head & (1 << 24) != 0)
             && body & (1 << 39) == 0
-            && let Some(name) = skin.hair.get((key & 63) as usize)
+            && let Some(name) = key.hair(skin)
         {
             self.add("hair", name, hair);
         }
         if head & (1 << 36) == 0
-            && let Some(name) = skin.beard.get(((key >> 6) & 63) as usize)
+            && let Some(name) = key.beard(skin)
         {
             self.add(
                 "beard",

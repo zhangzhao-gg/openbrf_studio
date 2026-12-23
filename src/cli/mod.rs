@@ -22,6 +22,9 @@ pub struct OutfitArgs {
     /// 0 使用各槽第一件，其他数值生成可重复的预览
     #[arg(long, default_value_t = 0)]
     pub seed: u32,
+    /// 采用第一组或第二组兵种面部参数
+    #[arg(long,default_value_t=0,value_parser=clap::value_parser!(u8).range(0..=1))]
+    pub face: u8,
     /// 手持状态
     #[arg(long,default_value="auto",value_parser=["auto","melee","ranged","none"])]
     pub hand: String,
@@ -43,6 +46,7 @@ impl OutfitArgs {
             item: item.map(|q| r.item_id(q)).transpose()?,
             wearer: wearer.map(|q| r.troop_id(q)).transpose()?,
             seed: self.seed,
+            face: self.face,
             hand: self.hand.clone(),
             skin: self.skin,
             ..Default::default()

@@ -5,7 +5,9 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 mod actions;
+mod face;
 pub use actions::{Action, Sequence};
+pub use face::Shape;
 mod outfit;
 pub use outfit::{Outfit, Part, Selection};
 mod skins;

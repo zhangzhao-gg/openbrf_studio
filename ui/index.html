@@ -6,122 +6,204 @@
  -->
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OpenBRF Studio</title><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./workbench/workbench.css"><link rel="stylesheet" href="./workbench/editor.css"><link rel="stylesheet" href="./resources/styles.css"></head>
-<body>
-<header>
-  <div class="brand"><i data-i="cube"></i>OpenBRF <em>Studio</em></div>
-  <nav id="pages" hidden aria-label="资源类别">
-    <button data-page="mesh">资源</button><button data-page="item">装备</button><button data-page="troop">兵种</button>
-  </nav>
-  <span id="module">战团资源浏览器</span>
-  <span class="grow"></span>
-  <button id="saveImage" hidden title="导出视口或原尺寸贴图为 PNG" aria-label="导出 PNG"><i data-i="camera"></i></button>
-  <button id="diagnose" hidden>资源检查</button>
-  <button data-open="game" id="game" hidden><i data-i="game"></i>本体目录</button>
-  <button data-open="reload" title="重新扫描" id="reload" hidden><i data-i="reload"></i></button>
-  <button data-open="module" class="primary"><i data-i="folder"></i>打开 MOD</button>
-</header>
-<main id="welcome">
-  <article>
-    <div class="art"><i data-i="cube"></i></div>
-    <small>OPENBRF STUDIO　 /　 0.1</small>
-    <h1>预览战团兵种与装备</h1>
-    <p>选择包含 <code>module.ini</code> 的 MOD 文件夹。<br>在本地检查模型、试穿装备、对比兵种与动作。</p>
-    <button data-open="module" class="primary"><i data-i="folder"></i>选择 MOD 文件夹</button>
-  </article>
-</main>
-<main id="workspace" hidden>
-  <aside class="browser">
-    <h2><b id="listTitle">资源浏览器</b> <span id="count"></span></h2>
-    <div class="tools">
-      <select id="assetKind" aria-label="资源类型"><option value="mesh">网格</option><option value="material">材质</option><option value="texture">贴图 / DDS</option></select>
-      <div class="tabs" id="scope"><button data-scope="mod" class="active">模组</button><button data-scope="base">本体</button><button data-scope="all">全部</button></div>
-      <label class="search"><i data-i="search"></i><input id="search" type="search" placeholder="搜索网格、材质、BRF" aria-label="搜索"></label>
-      <select id="archive" aria-label="资源包"></select>
-      <label class="check" id="lodRow"><input id="lod" type="checkbox">包含 LOD 网格</label>
-    </div>
-    <div id="list" tabindex="0" role="listbox" aria-label="网格列表"><div id="spacer"></div></div>
-  </aside>
-  <section class="center" id="threeView">
-    <div class="strip">
-      <div class="tabs" id="modes"><button data-view="map" class="active">贴图</button><button data-view="clay">白模</button><button data-view="wire">线框</button></div>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>OpenBRF Studio</title>
+    <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="./workbench/workbench.css" />
+    <link rel="stylesheet" href="./workbench/editor.css" />
+    <link rel="stylesheet" href="./resources/styles.css" />
+  </head>
+  <body>
+    <header>
+      <div class="brand"><i data-i="cube"></i>OpenBRF <em>Studio</em></div>
+      <nav id="pages" hidden aria-label="资源类别">
+        <button data-page="mesh">资源</button><button data-page="item">装备</button
+        ><button data-page="troop">兵种</button>
+      </nav>
+      <span id="module">战团资源浏览器</span>
       <span class="grow"></span>
-      <button id="pin" class="soft" hidden>固定对比</button>
-      <select id="direction" aria-label="角色视角" hidden><option value="0">正面</option><option value="90">侧面</option><option value="180">背面</option><option value="-45">斜侧</option></select>
-      <button id="grid" title="网格地面" class="active"><i data-i="grid"></i></button>
-      <select id="orientation" aria-label="模型视图"><option value="standard">普通视图</option><option value="helmet">头盔视图</option><option value="side">武器侧视</option></select>
-      <button id="axes" title="查看模型相对文件原点的位置，轴长 0.5">原点</button>
-      <button id="reset" title="回到初始视角 (F)"><i data-i="frame"></i></button>
-    </div>
-    <div id="viewport">
-      <div class="data"><strong id="name"></strong><code id="file"></code></div>
-      <div id="notice" role="status"></div><div id="captions" hidden></div><button id="pick" hidden></button>
-      <div class="help">左键旋转　·　滚轮缩放　·　右键平移</div>
-    </div>
-    <section id="transport" hidden>
-      <div class="track">
-        <button id="play" title="播放或暂停（空格）" aria-label="播放动作">▶</button>
-        <select id="action" aria-label="动作"></select>
-        <select id="variant" aria-label="动作变体"></select>
-        <input id="progress" type="range" aria-label="动作进度" min="0" max="1000" value="0">
-        <output id="time">0.00 s</output>
-      </div>
-      <div class="track subtle">
-        <span id="clipName"></span><span class="grow"></span>
-        <label class="check" id="mountedLabel"><input id="mounted" type="checkbox">骑乘</label>
-        <select id="hand" aria-label="手持状态"><option value="auto">自动持械</option><option value="melee">近战</option><option value="ranged">远程</option><option value="none">收起武器</option></select>
-      </div>
-    </section>
-  </section>
-  <section id="imageView" hidden>
-    <div class="strip">
-      <select id="channels" aria-label="贴图通道"><option value="rgba">RGBA</option><option value="rgb">RGB</option><option value="a">Alpha</option><option value="r">红色</option><option value="g">绿色</option><option value="b">蓝色</option></select>
-      <span class="grow"></span><button id="fitImage" class="active">适应窗口</button><button id="pixelSize">1∶1</button>
-    </div>
-    <div id="imageScroll"><canvas id="imageCanvas" hidden></canvas><span id="imageError"></span></div>
-    <div id="imageStats"></div>
-  </section>
-  <aside id="assetProps" hidden><h2><b id="assetTitle"></b><span id="assetNum"></span></h2><div id="assetDetails" class="body"></div></aside>
-  <aside id="loadout" hidden><h2><b id="inspectorTitle"></b><span id="recordNum"></span></h2><div class="body" id="inspector"></div></aside>
-  <aside id="props">
-    <h2><b>模型属性</b><span id="origin"></span><button id="modify" hidden>编辑资源</button></h2>
-    <section id="editor" class="body" hidden>
-      <div class="choice"><select id="operation" aria-label="修改类型"></select><button id="cancelEdit">取消</button></div>
-      <div id="editTarget" class="field"></div>
-      <div id="editInputs">
-        <select id="undoArchive" aria-label="需要回退的资源包" hidden></select>
-        <div id="referenceEdit" hidden>
-          <select id="mapSelect" aria-label="贴图通道"></select>
-          <label class="search"><input id="newName" type="search" autocomplete="off" spellcheck="false"></label>
-          <div id="suggestions"></div>
+      <button id="saveImage" hidden title="导出视口或原尺寸贴图为 PNG" aria-label="导出 PNG">
+        <i data-i="camera"></i>
+      </button>
+      <button id="diagnose" hidden>资源检查</button>
+      <button data-open="game" id="game" hidden><i data-i="game"></i>本体目录</button>
+      <button data-open="reload" title="重新扫描" id="reload" hidden><i data-i="reload"></i></button>
+      <button data-open="module" class="primary"><i data-i="folder"></i>打开 MOD</button>
+    </header>
+    <main id="welcome">
+      <article>
+        <div class="art"><i data-i="cube"></i></div>
+        <small>OPENBRF STUDIO　 /　 0.1</small>
+        <h1>预览战团兵种与装备</h1>
+        <p>
+          选择包含 <code>module.ini</code> 的 MOD 文件夹。<br />在本地检查模型、试穿装备、对比兵种与动作。
+        </p>
+        <button data-open="module" class="primary"><i data-i="folder"></i>选择 MOD 文件夹</button>
+      </article>
+    </main>
+    <main id="workspace" hidden>
+      <aside class="browser">
+        <h2><b id="listTitle">资源浏览器</b> <span id="count"></span></h2>
+        <div class="tools">
+          <select id="assetKind" aria-label="资源类型">
+            <option value="mesh">网格</option>
+            <option value="material">材质</option>
+            <option value="texture">贴图 / DDS</option>
+          </select>
+          <div class="tabs" id="scope">
+            <button data-scope="mod" class="active">模组</button><button data-scope="base">本体</button
+            ><button data-scope="all">全部</button>
+          </div>
+          <label class="search"
+            ><i data-i="search"></i
+            ><input id="search" type="search" placeholder="搜索网格、材质、BRF" aria-label="搜索"
+          /></label>
+          <select id="archive" aria-label="资源包"></select>
+          <label class="check" id="lodRow"><input id="lod" type="checkbox" />包含 LOD 网格</label>
         </div>
-        <div id="transformEdit" hidden>
-          <label>等比缩放<input id="scaleBy" type="number" value="1" step="0.01" min="0.000001"></label>
-          <label>旋转角度 · XYZ <span id="rotateBy"></span></label>
-          <label>平移距离 · XYZ <span id="moveBy"></span></label>
-          <p>绕文件原点缩放、旋转，最后平移。仅改此网格及其形变帧。骨骼、碰撞体和其他 LOD 保持原样。</p>
+        <div id="list" tabindex="0" role="listbox" aria-label="网格列表"><div id="spacer"></div></div>
+      </aside>
+      <section class="center" id="threeView">
+        <div class="strip">
+          <div class="tabs" id="modes">
+            <button data-view="map" class="active">贴图</button><button data-view="clay">白模</button
+            ><button data-view="wire">线框</button>
+          </div>
+          <span class="grow"></span>
+          <button id="pin" class="soft" hidden>固定对比</button>
+          <select id="direction" aria-label="角色视角" hidden>
+            <option value="0">正面</option>
+            <option value="90">侧面</option>
+            <option value="180">背面</option>
+            <option value="-45">斜侧</option>
+          </select>
+          <button id="grid" title="网格地面" class="active"><i data-i="grid"></i></button>
+          <select id="orientation" aria-label="模型视图">
+            <option value="standard">普通视图</option>
+            <option value="helmet">头盔视图</option>
+            <option value="side">武器侧视</option>
+          </select>
+          <button id="axes" title="查看模型相对文件原点的位置，轴长 0.5">原点</button>
+          <button id="reset" title="回到初始视角 (F)"><i data-i="frame"></i></button>
         </div>
+        <div id="viewport">
+          <div class="data"><strong id="name"></strong><code id="file"></code></div>
+          <div id="notice" role="status"></div>
+          <div id="captions" hidden></div>
+          <button id="pick" hidden></button>
+          <div id="pickedPart" hidden></div>
+          <div class="help">左键旋转　·　滚轮缩放　·　右键平移</div>
+        </div>
+        <section id="transport" hidden>
+          <div class="track">
+            <button id="play" title="播放或暂停（空格）" aria-label="播放动作">▶</button>
+            <select id="action" aria-label="动作"></select>
+            <select id="variant" aria-label="动作变体"></select>
+            <input id="progress" type="range" aria-label="动作进度" min="0" max="1000" value="0" />
+            <output id="time">0.00 s</output>
+          </div>
+          <div class="track subtle">
+            <span id="clipName"></span><span class="grow"></span>
+            <label class="check" id="mountedLabel"><input id="mounted" type="checkbox" />骑乘</label>
+            <select id="hand" aria-label="手持状态">
+              <option value="auto">自动持械</option>
+              <option value="melee">近战</option>
+              <option value="ranged">远程</option>
+              <option value="none">收起武器</option>
+            </select>
+          </div>
+        </section>
+      </section>
+      <section id="imageView" hidden>
+        <div class="strip">
+          <select id="channels" aria-label="贴图通道">
+            <option value="rgba">RGBA</option>
+            <option value="rgb">RGB</option>
+            <option value="a">Alpha</option>
+            <option value="r">红色</option>
+            <option value="g">绿色</option>
+            <option value="b">蓝色</option>
+          </select>
+          <span class="grow"></span><button id="fitImage" class="active">适应窗口</button
+          ><button id="pixelSize">1∶1</button>
+        </div>
+        <div id="imageScroll">
+          <canvas id="imageCanvas" hidden></canvas><span id="imageError"></span>
+        </div>
+        <div id="imageStats"></div>
+      </section>
+      <aside id="assetProps" hidden>
+        <h2><b id="assetTitle"></b><span id="assetNum"></span></h2>
+        <div id="assetDetails" class="body"></div>
+      </aside>
+      <aside id="loadout" hidden>
+        <h2><b id="inspectorTitle"></b><span id="recordNum"></span></h2>
+        <div class="body" id="inspector"></div>
+      </aside>
+      <aside id="props">
+        <h2><b>模型属性</b><span id="origin"></span><button id="modify" hidden>编辑资源</button></h2>
+        <section id="editor" class="body" hidden>
+          <div class="choice">
+            <select id="operation" aria-label="修改类型"></select
+            ><button id="cancelEdit">取消</button>
+          </div>
+          <div id="editTarget" class="field"></div>
+          <div id="editInputs">
+            <select id="undoArchive" aria-label="需要回退的资源包" hidden></select>
+            <div id="referenceEdit" hidden>
+              <select id="mapSelect" aria-label="贴图通道"></select>
+              <label class="search"
+                ><input id="newName" type="search" autocomplete="off" spellcheck="false"
+              /></label>
+              <div id="suggestions"></div>
+            </div>
+            <div id="transformEdit" hidden>
+              <label
+                >等比缩放<input id="scaleBy" type="number" value="1" step="0.01" min="0.000001"
+              /></label>
+              <label>旋转角度 · XYZ <span id="rotateBy"></span></label>
+              <label>平移距离 · XYZ <span id="moveBy"></span></label>
+              <p>
+                绕文件原点缩放、旋转，最后平移。仅改此网格及其形变帧。骨骼、碰撞体和其他 LOD 保持原样。
+              </p>
+            </div>
+          </div>
+          <p id="editMessage" role="status"></p>
+          <div id="editReport" hidden></div>
+          <button id="previewEdit">预览改动</button>
+          <button id="applyEdit" class="primary" hidden>写入并备份</button>
+        </section>
+        <div id="meshBody" class="body">
+          <section id="stats"></section>
+          <details id="bounds">
+            <summary>空间范围 · XYZ</summary>
+            <table id="sizes"></table>
+          </details>
+          <h3>材质</h3>
+          <div class="field" id="material"></div>
+          <label for="candidate">定义来源</label>
+          <select id="candidate"></select>
+          <p class="warning" id="conflict"></p>
+          <label>着色器</label>
+          <div class="field" id="shader"></div>
+          <h3>贴图通道 <span id="mapCount"></span></h3>
+          <div id="maps"></div>
+          <div id="uses"></div>
+        </div>
+      </aside>
+    </main>
+    <footer>
+      <span class="dot"></span><span id="status">就绪</span><button id="missing" hidden></button
+      ><span class="grow"></span><span>本地预览　 /　 BRF + DDS</span>
+    </footer>
+    <dialog id="modal">
+      <div class="strip">
+        <strong id="title"></strong><span class="grow"></span><button id="close">关闭 ✕</button>
       </div>
-      <p id="editMessage" role="status"></p>
-      <div id="editReport" hidden></div>
-      <button id="previewEdit">预览改动</button>
-      <button id="applyEdit" class="primary" hidden>写入并备份</button>
-    </section>
-    <div id="meshBody" class="body">
-      <section id="stats"></section>
-      <details id="bounds"><summary>空间范围 · XYZ</summary><table id="sizes"></table></details>
-      <h3>材质</h3>
-      <div class="field" id="material"></div>
-      <label for="candidate">定义来源</label>
-      <select id="candidate"></select>
-      <p class="warning" id="conflict"></p>
-      <label>着色器</label><div class="field" id="shader"></div>
-      <h3>贴图通道 <span id="mapCount"></span></h3>
-      <div id="maps"></div><div id="uses"></div>
-    </div>
-  </aside>
-</main>
-<footer><span class="dot"></span><span id="status">就绪</span><button id="missing" hidden></button><span class="grow"></span><span>本地预览　 /　 BRF + DDS</span></footer>
-<dialog id="modal"><div class="strip"><strong id="title"></strong><span class="grow"></span><button id="close">关闭 ✕</button></div><div id="detail"></div></dialog>
-<script type="module" src="./app.js"></script>
-</body></html>
+      <div id="detail"></div>
+    </dialog>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

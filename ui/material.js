@@ -11,7 +11,9 @@ const attributes = `
 varying vec2 coords;
 varying vec3 tint, facing, along, across;
 `
-const vertexShader = attributes + `
+const vertexShader =
+  attributes +
+  `
 attribute vec4 tangent;
 attribute vec3 rgb;
 uniform vec3 tone;
@@ -35,7 +37,9 @@ void main() {
   across = cross(facing, along) * tangent.w;
   gl_Position = projectionMatrix * modelViewMatrix * skin * vec4(position, 1.0);
 }`
-const fragmentShader = attributes + `
+const fragmentShader =
+  attributes +
+  `
 uniform sampler2D diffuse, normalTex, shine;
 uniform bool textured, hasNormal, hasShine, green, iron, flatLight, blending;
 uniform int mode;
@@ -75,84 +79,99 @@ void main() {
 
 // 部分 DXT5 法线以 A/G 保存斜率。采样时不改动缩略图的原始通道。
 function greenNormal(pixels) {
-  const sum = [0,0,0,0]
-  let count=0
-  const step=4*Math.max(1,Math.floor(pixels.length/4096))
-  for(let i=0;i<pixels.length;i+=step){
-    for(let k=0;k<4;k++)sum[k]+=pixels[i+k]
+  const sum = [0, 0, 0, 0]
+  let count = 0
+  const step = 4 * Math.max(1, Math.floor(pixels.length / 4096))
+  for (let i = 0; i < pixels.length; i += step) {
+    for (let k = 0; k < 4; k++) sum[k] += pixels[i + k]
     count++
   }
-  const [r,g,b,a]=sum.map(v=>v/count/255)
-  return r<=0.1 && b<=0.1 && Math.abs(g-0.5)<=0.1 && Math.abs(a-0.5)<=0.1
+  const [r, g, b, a] = sum.map((v) => v / count / 255)
+  return r <= 0.1 && b <= 0.1 && Math.abs(g - 0.5) <= 0.1 && Math.abs(a - 0.5) <= 0.1
 }
-const slots = {diffuse:['diffuse','textured'],normal:['normalTex','hasNormal'],specular:['shine','hasShine']}
+const slots = {
+  diffuse: ['diffuse', 'textured'],
+  normal: ['normalTex', 'hasNormal'],
+  specular: ['shine', 'hasShine'],
+}
 const blends = [
-  null, [T.SrcAlphaFactor,T.OneMinusSrcAlphaFactor],
-  [T.SrcAlphaFactor,T.OneFactor],[T.ZeroFactor,T.SrcColorFactor],[T.OneFactor,T.OneFactor]
+  null,
+  [T.SrcAlphaFactor, T.OneMinusSrcAlphaFactor],
+  [T.SrcAlphaFactor, T.OneFactor],
+  [T.ZeroFactor, T.SrcColorFactor],
+  [T.OneFactor, T.OneFactor],
 ]
-export function makeTexture(pixels,width,height){
-  const tex=new T.DataTexture(pixels,width,height)
-  tex.wrapS=tex.wrapT=T.RepeatWrapping
-  tex.generateMipmaps=true
-  tex.minFilter=T.LinearMipmapLinearFilter
-  tex.magFilter=T.LinearFilter
-  tex.needsUpdate=true
+export function makeTexture(pixels, width, height) {
+  const tex = new T.DataTexture(pixels, width, height)
+  tex.wrapS = tex.wrapT = T.RepeatWrapping
+  tex.generateMipmaps = true
+  tex.minFilter = T.LinearMipmapLinearFilter
+  tex.magFilter = T.LinearFilter
+  tex.needsUpdate = true
   return tex
 }
 
-export function createSurface(draw,palette,tint=0xffffff){
+export function createSurface(draw, palette, tint = 0xffffff) {
   const uniforms = {}
-  function set(name,value){(uniforms[name]??={}).value=value}
-  const mat = new T.ShaderMaterial({uniforms, vertexShader,fragmentShader})
-  const owned=[]
-  if(palette){mat.defines.JOINTS=palette.length;set('pose',palette)}
-  const color=tint??0xffffff
-  set('tone',new T.Vector3((color>>16)&255,(color>>8)&255,color&255).divideScalar(255))
-  let flags=0, mode='map'
-  function material(next=mode){
-    mode=next
-    set('mode',{map:0,clay:1,wire:2}[mode])
-    mat.wireframe=mode==='wire'
-    const f=mode==='map'?flags:0
-    mat.depthWrite=!(f&8)
-    mat.depthTest=!(f&16)
-    const blend=blends[(f>>8)&7]
-    set('blending',!!blend)
-    mat.transparent=!!blend
-    mat.blending=blend?T.CustomBlending:T.NoBlending
-    if(blend)[mat.blendSrc,mat.blendDst]=blend
-    mat.needsUpdate=true
+  function set(name, value) {
+    ;(uniforms[name] ??= {}).value = value
+  }
+  const mat = new T.ShaderMaterial({ uniforms, vertexShader, fragmentShader })
+  const owned = []
+  if (palette) {
+    mat.defines.JOINTS = palette.length
+    set('pose', palette)
+  }
+  const color = tint ?? 0xffffff
+  set('tone', new T.Vector3((color >> 16) & 255, (color >> 8) & 255, color & 255).divideScalar(255))
+  let flags = 0,
+    mode = 'map'
+  function material(next = mode) {
+    mode = next
+    set('mode', { map: 0, clay: 1, wire: 2 }[mode])
+    mat.wireframe = mode === 'wire'
+    const f = mode === 'map' ? flags : 0
+    mat.depthWrite = !(f & 8)
+    mat.depthTest = !(f & 16)
+    const blend = blends[(f >> 8) & 7]
+    set('blending', !!blend)
+    mat.transparent = !!blend
+    mat.blending = blend ? T.CustomBlending : T.NoBlending
+    if (blend) [mat.blendSrc, mat.blendDst] = blend
+    mat.needsUpdate = true
     draw()
   }
-  function configure(def){
-    for(const tex of owned.splice(0))tex.dispose()
-    for(const [name,on] of Object.values(slots)){
-      set(name,null); set(on,false)
+  function configure(def) {
+    for (const tex of owned.splice(0)) tex.dispose()
+    for (const [name, on] of Object.values(slots)) {
+      set(name, null)
+      set(on, false)
     }
-    flags=def?.flags??0
-    set('cutoff',[-1,8/256,136/256,251/256][(flags>>12)&3])
-    set('flatLight',!!(flags&64))
-    set('iron',/iron/i.test(def?.shader??'') && !def.maps.some(m=>m.slot==='specular'))
-    set('gloss',new T.Vector4(...(def?.specular??[1,0,0,0])))
-    set('green',false)
+    flags = def?.flags ?? 0
+    set('cutoff', [-1, 8 / 256, 136 / 256, 251 / 256][(flags >> 12) & 3])
+    set('flatLight', !!(flags & 64))
+    set('iron', /iron/i.test(def?.shader ?? '') && !def.maps.some((m) => m.slot === 'specular'))
+    set('gloss', new T.Vector4(...(def?.specular ?? [1, 0, 0, 0])))
+    set('green', false)
     material()
   }
-  function apply(slot,tex){
-    if(!slots[slot])return
-    const [name,on]=slots[slot]
-    set(name,tex); set(on,true)
-    if(slot==='normal')set('green',greenNormal(tex.image.data))
+  function apply(slot, tex) {
+    if (!slots[slot]) return
+    const [name, on] = slots[slot]
+    set(name, tex)
+    set(on, true)
+    if (slot === 'normal') set('green', greenNormal(tex.image.data))
     draw()
   }
-  function paint(slot,pixels,width,height){
-    if(!slots[slot])return
-    const tex=makeTexture(pixels,width,height)
+  function paint(slot, pixels, width, height) {
+    if (!slots[slot]) return
+    const tex = makeTexture(pixels, width, height)
     owned.push(tex)
-    apply(slot,tex)
+    apply(slot, tex)
   }
-  function dispose(){
-    for(const tex of owned.splice(0))tex.dispose()
+  function dispose() {
+    for (const tex of owned.splice(0)) tex.dispose()
     mat.dispose()
   }
-  return {mat,material,configure,paint,apply,dispose}
+  return { mat, material, configure, paint, apply, dispose }
 }
