@@ -189,4 +189,10 @@ async function thumbnail(tex,gen){
     row.onclick=()=>dialog(tex.file,canvas)
   }catch(e){d.lastChild.textContent=String(e);row.disabled=true}
 }
-openProject('startup')
+async function start(){
+  const job=await invoke('export_job')
+  if(!job)return openProject('startup')
+  const {exportScene}=await import('./scene/export.js')
+  await exportScene(job,invoke,$('viewport'))
+}
+start().catch(e=>dialog('启动失败',String(e)))

@@ -171,6 +171,12 @@ impl Catalog {
         })
     }
 
+    pub fn materials(&self) -> impl Iterator<Item = &Entry<Material>> {
+        let mut all = self.materials.values().flatten().collect::<Vec<_>>();
+        all.sort_by_key(|e| (e.source, &e.record.name));
+        all.into_iter()
+    }
+
     pub fn trace(&self, id: usize) -> Result<Trace<'_>> {
         let entry = self.meshes.get(id).context("无此网格")?;
         let mesh = &entry.record;

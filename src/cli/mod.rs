@@ -1,0 +1,212 @@
+/*
+ * [INPUT]: clap 参数与统一的 Catalog
+ * [OUTPUT]: 文本、结构化查询和可复用的试穿请求
+ * [POS]: CLI 命令分发层
+ * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+ */
+mod query;
+#[cfg(feature = "desktop")]
+mod render;
+
+use anyhow::{Context, Result, ensure};
+use clap::{Args, Subcommand};
+use openbrf_studio::{Catalog, warband::Selection};
+use serde_json::{Value, json};
+
+#[derive(Args, Debug, Default)]
+pub struct OutfitArgs {
+    /// 可重复使用，比如 --set head=23 --set horse=none
+    #[arg(long = "set", value_name = "SLOT=ITEM")]
+    pub changes: Vec<String>,
+    /// 0 使用各槽第一件，其他数值生成可重复的预览
+    #[arg(long, default_value_t = 0)]
+    pub seed: u32,
+    /// 手持状态
+    #[arg(long,default_value="auto",value_parser=["auto","melee","ranged","none"])]
+    pub hand: String,
+    /// 可选的皮肤编号
+    #[arg(long)]
+    pub skin: Option<usize>,
+}
+impl OutfitArgs {
+    pub fn selection(
+        &self,
+        c: &Catalog,
+        troop: Option<&str>,
+        item: Option<&str>,
+        wearer: Option<&str>,
+    ) -> Result<Selection> {
+        let r = &c.roster;
+        let mut out = Selection {
+            troop: troop.map(|q| r.troop_id(q)).transpose()?,
+            item: item.map(|q| r.item_id(q)).transpose()?,
+            wearer: wearer.map(|q| r.troop_id(q)).transpose()?,
+            seed: self.seed,
+            hand: self.hand.clone(),
+            skin: self.skin,
+            ..Default::default()
+        };
+        for change in &self.changes {
+            let (slot, id) = change.split_once('=').context("--set 需要 SLOT=ITEM")?;
+            let value = if id == "none" {
+                None
+            } else {
+                Some(r.item_id(id)?)
+            };
+            ensure!(
+                out.overrides.insert(slot.to_owned(), value).is_none(),
+                "重复的装备槽 {slot}"
+            );
+        }
+        Ok(out)
+    }
+}
+
+#[derive(Subcommand)]
+pub enum Action {
+    /// 通过桌面 WebView 将兵种、物品或网格渲染为 PNG
+    #[cfg(feature = "desktop")]
+    Render(Box<render::Render>),
+    /// 统计定义与缺失包
+    Scan,
+    /// 按网格全名追踪材质和贴图
+    Trace { mesh: String },
+    /// 列出资源，按名称、编号或内部 ID 过滤
+    List {
+        kind: query::Kind,
+        #[arg(default_value = "")]
+        query: String,
+    },
+    /// 按编号、名称或内部 ID 组合兵种
+    Troop {
+        troop: String,
+        #[command(flatten)]
+        outfit: OutfitArgs,
+    },
+    /// 查看物品，可指定试穿兵种
+    Item {
+        item: String,
+        #[arg(long)]
+        wearer: Option<String>,
+        #[command(flatten)]
+        outfit: OutfitArgs,
+    },
+    /// 反查可能受影响的网格、物品和兵种
+    Uses {
+        kind: query::Reference,
+        name: String,
+    },
+    /// 检查模型、装备和贴图，--deep 额外解码所有网格和骨骼动画
+    Check {
+        #[arg(long)]
+        deep: bool,
+    },
+    /// 导出单个网格的原始几何、材质和蒙皮信息到标准输出
+    Geometry {
+        mesh: String,
+        #[arg(long)]
+        archive: Option<String>,
+        /// 形变帧序号，0 为基础网格，1 为首个额外形变帧
+        #[arg(long, default_value_t = 0)]
+        frame: u32,
+    },
+}
+
+impl Action {
+    fn query(&self, c: &Catalog) -> Result<Value> {
+        Ok(match self {
+            #[cfg(feature = "desktop")]
+            Self::Render(_) => anyhow::bail!("需要桌面渲染器"),
+            Self::Scan => json!(c.summary),
+            Self::Trace { mesh } => json!(c.lookup(mesh)?),
+            Self::List { kind, query } => json!(query::list(c, *kind, query)),
+            Self::Troop { troop, outfit } => {
+                c.preview(&outfit.selection(c, Some(troop), None, None)?)?
+            }
+            Self::Item {
+                item,
+                wearer,
+                outfit,
+            } => c.preview(&outfit.selection(c, None, Some(item), wearer.as_deref())?)?,
+            Self::Uses { kind, name } => query::users(c, *kind, name)?,
+            Self::Check { deep } => query::check(c, *deep)?,
+            Self::Geometry {
+                mesh,
+                archive,
+                frame,
+            } => {
+                let id = query::mesh_id(c, mesh, archive.as_deref())?;
+                json!({"trace":c.trace(id)?,"geometry":c.frame(id,*frame)?})
+            }
+        })
+    }
+    pub fn run(self, c: &Catalog, as_json: bool) -> Result<()> {
+        if as_json {
+            println!("{}", self.query(c)?);
+            return Ok(());
+        }
+        match &self {
+            Self::Scan => {
+                let s = &c.summary;
+                println!(
+                    "{} · {} BRF · {} 网格 · {} 材质 · {} 贴图定义 · {} 物品 · {} 兵种 · {} 缺包",
+                    s.module,
+                    s.archives.len(),
+                    s.mesh_count,
+                    s.material_count,
+                    s.texture_count,
+                    s.item_count,
+                    s.troop_count,
+                    s.missing.len()
+                );
+                for m in s.missing.iter().chain(&s.warnings) {
+                    println!("? {m}");
+                }
+            }
+            Self::Trace { mesh } => {
+                for t in c.lookup(mesh)? {
+                    println!("{} / {} → {}", t.source.file, t.mesh.name, t.mesh.material);
+                    for m in t.materials {
+                        println!("  {} · {}", m.source.file, m.shader);
+                        for map in m.maps {
+                            println!(
+                                "    {} → {}",
+                                map.slot,
+                                map.file.as_deref().unwrap_or("未匹配")
+                            );
+                        }
+                    }
+                }
+            }
+            Self::List { kind, query } => {
+                for row in query::list(c, *kind, query) {
+                    println!(
+                        "#{}  {}  {}",
+                        row["index"],
+                        row["name"].as_str().unwrap_or(""),
+                        row["id"].as_str().or(row["source"].as_str()).unwrap_or("")
+                    );
+                }
+            }
+            Self::Item { .. } | Self::Troop { .. } => {
+                let plan = self.query(c)?;
+                if let Some(t) = plan["troop"]["name"].as_str() {
+                    println!("{t}  Lv.{}", plan["troop"]["level"]);
+                }
+                for (slot, it) in plan["equipment"].as_object().context("缺少装备表")? {
+                    println!(
+                        "  {slot:<8}  #{}  {}  {}",
+                        it["index"],
+                        it["name"].as_str().unwrap_or(""),
+                        it["id"].as_str().unwrap_or("")
+                    );
+                }
+                for warning in plan["outfit"]["warnings"].as_array().into_iter().flatten() {
+                    println!("? {warning}");
+                }
+            }
+            _ => println!("{}", serde_json::to_string_pretty(&self.query(c)?)?),
+        }
+        Ok(())
+    }
+}

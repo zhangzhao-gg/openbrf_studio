@@ -19,7 +19,10 @@ openbrf-studio/
 ├── icons/              macOS、Windows 和 Linux 图标
 ├── src/                文件解析、查询库、命令行和桌面通信
 │   ├── brf/            骨骼、权重与动作轨道
+│   ├── cli/            检索、检查和 PNG 出图参数
+│   ├── desktop/        受控的本地 PNG 导出
 │   └── warband/        编译表与装备组合
+├── tests/              端到端命令行测试与合成输入
 └── ui/                 资源浏览器与三维视口
     ├── scene/          角色装配与动画求值
     └── workbench/      列表、检视、对比与时间轴
@@ -47,3 +50,5 @@ cargo clippy --locked --all-targets --features custom-protocol -- -D warnings
 2026-12-24 新增兵种与物品索引，保留编译表编号以区分同名对象。
 
 2026-12-24 引入装备试穿、兵种对比、武器挂点和动作时间轴。
+
+2026-12-24 提供面向 Agent 的查询、反查、检查与渲染命令。

@@ -5,7 +5,9 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 use anyhow::{Context, Result};
-use clap::{Parser, Subcommand};
+use clap::Parser;
+mod cli;
+use cli::Action;
 use openbrf_studio::Catalog;
 use std::path::PathBuf;
 #[cfg(feature = "desktop")]
@@ -25,64 +27,23 @@ struct Args {
     #[command(subcommand)]
     action: Option<Action>,
 }
-#[derive(Subcommand)]
-enum Action {
-    /// 统计已解析资源及缺失声明
-    Scan,
-    /// 按网格名列出全部同名定义、材质与贴图候选
-    Trace { mesh: String },
-}
-
 fn run(args: Args) -> Result<()> {
     let Some(action) = args.action else {
         #[cfg(feature = "desktop")]
-        return desktop::launch(args.module, args.game);
+        return desktop::launch(args.module, args.game, None);
         #[cfg(not(feature = "desktop"))]
-        anyhow::bail!("请选择 scan 或 trace");
+        anyhow::bail!("请指定命令，使用 --help 查看列表");
     };
     let cat = Catalog::open(
         args.module.as_deref().context("需要 --module 目录")?,
         args.game.as_deref(),
     )?;
-    match action {
-        Action::Scan if args.json => println!("{}", serde_json::to_string(&cat.summary)?),
-        Action::Scan => {
-            let s = &cat.summary;
-            println!(
-                "{} · {} BRF · {} 网格 · {} 材质 · {} 贴图定义 · {} 缺包",
-                s.module,
-                s.archives.len(),
-                s.mesh_count,
-                s.material_count,
-                s.texture_count,
-                s.missing.len()
-            );
-            for m in &s.missing {
-                println!("? {m}");
-            }
-        }
-        Action::Trace { mesh } => {
-            let traces = cat.lookup(&mesh)?;
-            if args.json {
-                println!("{}", serde_json::to_string(&traces)?);
-                return Ok(());
-            }
-            for t in traces {
-                println!("{} / {} → {}", t.source.file, t.mesh.name, t.mesh.material);
-                for m in t.materials {
-                    println!("  {} · {}", m.source.file, m.shader);
-                    for map in m.maps {
-                        println!(
-                            "    {} → {}",
-                            map.slot,
-                            map.file.as_deref().unwrap_or("未匹配")
-                        );
-                    }
-                }
-            }
-        }
+    #[cfg(feature = "desktop")]
+    if let Action::Render(render) = action {
+        let job = render.prepare(&cat, args.json)?;
+        return desktop::launch(args.module, args.game, Some((cat, job)));
     }
-    Ok(())
+    action.run(&cat, args.json)
 }
 fn main() {
     let args = Args::parse();

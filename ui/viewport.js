@@ -114,6 +114,22 @@ export function createViewport(host) {
   }
   return {show,clear,reset,draw,display,frameActors,
     material(next){shade=next;surface.material(next);for(const a of actors)a.material(next)},configure:surface.configure,paint:surface.paint,
+    exportImage({width,height,angle,transparent}){
+      renderer.setPixelRatio(1)
+      renderer.setSize(width,height,false)
+      renderer.setClearColor(transparent?0x000000:0x29323e,transparent?0:1)
+      camera.aspect=width/height
+      grid.visible=false
+      if(actors.length)frameActors(angle*Math.PI/180)
+      else{
+        reset()
+        camera.position.sub(controls.target).applyAxisAngle(new T.Vector3(0,1,0),angle*Math.PI/180)
+          .multiplyScalar(1.24/Math.min(1,camera.aspect)).add(controls.target)
+        controls.update()
+      }
+      renderer.render(scene,camera)
+      return renderer.domElement.toDataURL('image/png')
+    },
     capture(){
       renderer.render(scene,camera)
       return renderer.domElement.toDataURL('image/png')

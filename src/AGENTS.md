@@ -7,8 +7,9 @@
 - [brf/](brf/AGENTS.md) 解析骨骼、蒙皮和动画轨道。
 - `dds.rs` 按预览尺寸选择 DDS 层级并解码为 RGBA8。
 - `main.rs` 分发桌面启动和 CLI 命令，管理 JSON 输出和退出码。
+- [cli/](cli/AGENTS.md) 面向用户和 Agent 的命令行查询。
 - `desktop.rs` 管理桌面会话，向 WebView 暴露只读查询。
-
+- [desktop/](desktop/AGENTS.md) 管理桌面渲染任务的输出边界。
 - [warband/](warband/AGENTS.md) 读取编译表，关联兵种、物品、皮肤和模型。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md

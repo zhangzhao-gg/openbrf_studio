@@ -2344,6 +2344,7 @@ name = "openbrf-studio"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.23.1",
  "clap",
  "encoding_rs",
  "rfd",
@@ -2351,6 +2352,7 @@ dependencies = [
  "serde_json",
  "tauri",
  "tauri-build",
+ "tempfile",
  "texpresso",
 ]
 

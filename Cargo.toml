@@ -7,6 +7,8 @@ publish = false
 
 [dependencies]
 anyhow = "1"
+base64 = {version = "0.23", optional = true}
+tempfile = "3"
 clap = { version = "4.5", features = ["derive"] }
 encoding_rs = "0.8"
 serde = { version = "1", features = ["derive"] }
@@ -20,7 +22,7 @@ tauri-build = {version = "2", optional = true, features = [] }
 
 [features]
 default = ["desktop"]
-desktop = ["dep:tauri", "dep:tauri-build", "dep:rfd"]
+desktop = ["dep:tauri", "dep:tauri-build", "dep:rfd", "dep:base64"]
 custom-protocol = ["desktop", "tauri/custom-protocol"]
 
 [profile.release]

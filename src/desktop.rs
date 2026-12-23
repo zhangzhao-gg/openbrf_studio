@@ -12,6 +12,8 @@ use std::{
     sync::{Arc, Mutex},
 };
 use tauri::State;
+mod export;
+pub use export::Export;
 type Reply<T> = Result<T, String>;
 
 struct Session {
@@ -31,6 +33,11 @@ fn current(state: &Shared) -> Reply<Arc<Catalog>> {
 
 #[tauri::command]
 async fn load_project(mode: String, state: State<'_, Shared>) -> Reply<Option<Value>> {
+    if mode == "startup"
+        && let Ok(c) = current(&state)
+    {
+        return Ok(Some(c.library()));
+    }
     let (mut module, mut game) = {
         let s = state.lock().unwrap();
         (s.module.clone(), s.game.clone())
@@ -120,14 +127,44 @@ async fn texture(
     .map_err(|e| e.to_string())?
 }
 
-pub fn launch(module: Option<PathBuf>, game: Option<PathBuf>) -> anyhow::Result<()> {
+pub fn launch(
+    module: Option<PathBuf>,
+    game: Option<PathBuf>,
+    task: Option<(Catalog, Export)>,
+) -> anyhow::Result<()> {
+    let mut ctx = tauri::generate_context!();
+    let exporting = task.is_some();
+    if exporting {
+        let w = &mut ctx.config_mut().app.windows[0];
+        w.visible = false;
+        w.focus = false;
+    }
+    let (catalog, export) = task
+        .map(|(c, j)| (Some(Arc::new(c)), Some(j)))
+        .unwrap_or_default();
     tauri::Builder::default()
+        .manage(export)
+        .setup(move |app| {
+            if exporting {
+                #[cfg(target_os = "macos")]
+                app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(90));
+                    eprintln!("{}", json!({"error":"渲染超时"}));
+                    handle.exit(1);
+                });
+            }
+            Ok(())
+        })
         .manage(Mutex::new(Session {
             module,
             game,
-            catalog: None,
+            catalog,
         }))
         .invoke_handler(tauri::generate_handler![
+            export::export_job,
+            export::finish_export,
             load_project,
             inspect_mesh,
             geometry,
@@ -135,6 +172,6 @@ pub fn launch(module: Option<PathBuf>, game: Option<PathBuf>) -> anyhow::Result<
             animation,
             texture
         ])
-        .run(tauri::generate_context!())?;
+        .run(ctx)?;
     Ok(())
 }

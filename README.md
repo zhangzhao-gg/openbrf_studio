@@ -42,7 +42,7 @@ npm start
 
 ## 给脚本和 Agent
 
-只用命令行时仅需 Rust。将下列路径和网格名换成本机资源。
+查询和检查只需 Rust。将下列路径和网格名换成本机资源。
 
 ```sh
 cargo build --release --locked --no-default-features
@@ -50,9 +50,38 @@ cargo build --release --locked --no-default-features
 ./target/release/openbrf-studio trace mesh_name --module "/path/to/mod" --json
 ```
 
+以下示例假设 `openbrf-studio` 在 PATH 内，`$MOD` 指向 MOD 目录。先查列表，按结果替换示例名称和编号。
+
+```sh
+openbrf-studio --module "$MOD" list troops --json
+openbrf-studio --module "$MOD" list items sword --json
+openbrf-studio --module "$MOD" troop 42 --seed 7 --set head=18 --set horse=none --json
+openbrf-studio --module "$MOD" item 18 --wearer 42 --json
+openbrf-studio --module "$MOD" geometry triangle --archive example.brf --frame 0 --json
+openbrf-studio --module "$MOD" uses texture cloth.dds --json
+openbrf-studio --module "$MOD" check --deep --json
+```
+
+- `list` 支持 `troops`、`items`、`meshes`、`materials`、`actions` 和 `animations`。可加文本过滤或 `'#42'` 精确查询。物品和兵种按编译表编号定位，网格编号只在当前索引有效。
+- `troop` 和 `item` 接受名称、内部 ID 或编号，重名时请用编号。`outfit.parts`、`references` 和 `materials` 按同一下标关联。`--hand` 取 `auto`、`melee`、`ranged` 或 `none`。`--set` 可重复，支持 head、body、hands、feet、melee、ranged、ammo、shield、horse。
+- `geometry` 提供展开后的 XYZ、法线、颜色、切线、UV、权重与三角形索引。UV 已翻转 V。`--frame` 取形变帧序号，0 表示基础网格。`trace.mesh.times` 列出附加帧时间。
+- `uses` 支持 `mesh`、`material`、`texture`、`item`。返回可能引用该资源的网格、物品和兵种。同名定义会扩大范围，脚本动态引用不计入。
+- `check` 返回缺包、装备、贴图和引用统计。`--deep` 额外解码全部基础网格与骨骼动画。检查成功时即使有提示也返回 0，请检查 `issues`、`warnings`、`missing_packages` 等字段。空网格和未解析材质可能来自占位记录。
 - `scan` 返回资源包及其来源、数量统计和缺包清单。缺包会列入 `missing`，不阻止其余资源的索引。
 - `trace` 按网格全名匹配，忽略 ASCII 大小写，返回所有匹配的网格、材质候选及对应的贴图通道。`file` 为空表示没有匹配到文件。
 - 省略 `--json` 可读文本。查询成功退出码为 0。运行时失败退出码为 1，JSON 模式下错误写入标准错误流。参数用法错误退出码为 2。
+
+### 生成预览图
+
+`render` 使用桌面版的同一套 WebGL 渲染器。需要桌面会话与 WebGL 2，纯命令行构建不包含此命令。
+
+```sh
+openbrf-studio --module "$MOD" render --troop 42 --compare 43 --width 1400 --height 900 --out pair.png --json
+openbrf-studio --module "$MOD" render --item 18 --wearer 42 --angle -30 --transparent --out kit.png --json
+openbrf-studio --module "$MOD" render --mesh triangle --mode wire --out mesh.png --json
+```
+
+`--action` 接受 actions.txt 的动作名或 `bind`，`--variant` 从 0 开始，`--phase` 是 0 至 1 的进度。`--mounted` 要求有马匹。宽高各为 128 至 4096 像素，角度单位为度。输出目录须已存在，拒绝覆盖已有文件。检查返回的 `warnings` 确认是否缺少部件或贴图。
 
 ## 对照 OpenBRF 的预览约定
 
