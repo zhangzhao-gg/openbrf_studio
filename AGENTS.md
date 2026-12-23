@@ -18,7 +18,11 @@ openbrf-studio/
 ├── icon.svg            应用图标源文件
 ├── icons/              macOS、Windows 和 Linux 图标
 ├── src/                文件解析、查询库、命令行和桌面通信
+│   ├── brf/            骨骼、权重与动作轨道
+│   └── warband/        编译表与装备组合
 └── ui/                 资源浏览器与三维视口
+    ├── scene/          角色装配与动画求值
+    └── workbench/      列表、检视、对比与时间轴
 ```
 
 ## 开发约定
@@ -39,3 +43,7 @@ cargo clippy --locked --all-targets --features custom-protocol -- -D warnings
 2026-12-24 建立只读查询库、JSON CLI 与桌面预览。
 
 2026-12-24 补齐首帧空间范围、OpenBRF 视角、材质优先级和多通道着色。
+
+2026-12-24 新增兵种与物品索引，保留编译表编号以区分同名对象。
+
+2026-12-24 引入装备试穿、兵种对比、武器挂点和动作时间轴。

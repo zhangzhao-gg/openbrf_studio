@@ -60,7 +60,7 @@ async fn load_project(mode: String, state: State<'_, Shared>) -> Reply<Option<Va
     let base = game.clone();
     let (catalog, data) = tauri::async_runtime::spawn_blocking(move || {
         let c = Catalog::open(&folder, base.as_deref()).map_err(|e| format!("{e:#}"))?;
-        let data = json!({"summary":c.summary,"meshes":c.meshes});
+        let data = c.library();
         Ok::<_, String>((Arc::new(c), data))
     })
     .await
@@ -82,15 +82,37 @@ fn inspect_mesh(id: usize, state: State<'_, Shared>) -> Reply<Value> {
 }
 
 #[tauri::command]
-async fn geometry(id: usize, state: State<'_, Shared>) -> Reply<Geometry> {
-    current(&state)?.geometry(id).map_err(|e| e.to_string())
+async fn geometry(id: usize, frame: Option<u32>, state: State<'_, Shared>) -> Reply<Geometry> {
+    current(&state)?
+        .frame(id, frame.unwrap_or(0))
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-async fn texture(id: usize, name: String, state: State<'_, Shared>) -> Reply<tauri::ipc::Response> {
+async fn preview(
+    selection: openbrf_studio::warband::Selection,
+    state: State<'_, Shared>,
+) -> Reply<Value> {
+    current(&state)?
+        .preview(&selection)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn animation(id: usize, state: State<'_, Shared>) -> Reply<openbrf_studio::Clip> {
+    current(&state)?.clip(id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn texture(
+    id: usize,
+    name: String,
+    small: Option<bool>,
+    state: State<'_, Shared>,
+) -> Reply<tauri::ipc::Response> {
     let c = current(&state)?;
     tauri::async_runtime::spawn_blocking(move || {
-        c.texture(id, &name)
+        c.map_pixels(id, &name, small.unwrap_or(false))
             .map(tauri::ipc::Response::new)
             .map_err(|e| e.to_string())
     })
@@ -109,6 +131,8 @@ pub fn launch(module: Option<PathBuf>, game: Option<PathBuf>) -> anyhow::Result<
             load_project,
             inspect_mesh,
             geometry,
+            preview,
+            animation,
             texture
         ])
         .run(tauri::generate_context!())?;

@@ -1,6 +1,6 @@
 /*
  * [INPUT]: BRF 顶点色、切线、材质标志与 DDS 像素
- * [OUTPUT]: createSurface 管理静态材质和纹理生命周期
+ * [OUTPUT]: createSurface 管理网格、角色蒙皮与多通道材质
  * [POS]: 视口的着色层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -14,13 +14,26 @@ varying vec3 tint, facing, along, across;
 const vertexShader = attributes + `
 attribute vec4 tangent;
 attribute vec3 rgb;
+uniform vec3 tone;
+#ifdef JOINTS
+attribute vec4 joints;
+attribute vec4 weights;
+uniform mat4 pose[JOINTS];
+#endif
 void main() {
   coords = uv;
-  tint = rgb;
-  facing = normalize(normalMatrix * normal);
-  along = normalMatrix * tangent.xyz;
+  tint = rgb * tone;
+  mat4 skin = mat4(1.0);
+#ifdef JOINTS
+  if (dot(weights,vec4(1.0)) > 0.0) {
+    skin = pose[int(joints.x)] * weights.x + pose[int(joints.y)] * weights.y
+         + pose[int(joints.z)] * weights.z + pose[int(joints.w)] * weights.w;
+  }
+#endif
+  facing = normalize(normalMatrix * mat3(skin) * normal);
+  along = normalMatrix * mat3(skin) * tangent.xyz;
   across = cross(facing, along) * tangent.w;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * modelViewMatrix * skin * vec4(position, 1.0);
 }`
 const fragmentShader = attributes + `
 uniform sampler2D diffuse, normalTex, shine;
@@ -77,10 +90,24 @@ const blends = [
   null, [T.SrcAlphaFactor,T.OneMinusSrcAlphaFactor],
   [T.SrcAlphaFactor,T.OneFactor],[T.ZeroFactor,T.SrcColorFactor],[T.OneFactor,T.OneFactor]
 ]
-export function createSurface(draw){
+export function makeTexture(pixels,width,height){
+  const tex=new T.DataTexture(pixels,width,height)
+  tex.wrapS=tex.wrapT=T.RepeatWrapping
+  tex.generateMipmaps=true
+  tex.minFilter=T.LinearMipmapLinearFilter
+  tex.magFilter=T.LinearFilter
+  tex.needsUpdate=true
+  return tex
+}
+
+export function createSurface(draw,palette,tint=0xffffff){
   const uniforms = {}
   function set(name,value){(uniforms[name]??={}).value=value}
   const mat = new T.ShaderMaterial({uniforms, vertexShader,fragmentShader})
+  const owned=[]
+  if(palette){mat.defines.JOINTS=palette.length;set('pose',palette)}
+  const color=tint??0xffffff
+  set('tone',new T.Vector3((color>>16)&255,(color>>8)&255,color&255).divideScalar(255))
   let flags=0, mode='map'
   function material(next=mode){
     mode=next
@@ -98,8 +125,8 @@ export function createSurface(draw){
     draw()
   }
   function configure(def){
+    for(const tex of owned.splice(0))tex.dispose()
     for(const [name,on] of Object.values(slots)){
-      uniforms[name]?.value?.dispose()
       set(name,null); set(on,false)
     }
     flags=def?.flags??0
@@ -110,18 +137,22 @@ export function createSurface(draw){
     set('green',false)
     material()
   }
-  function paint(slot,pixels,width,height){
+  function apply(slot,tex){
     if(!slots[slot])return
     const [name,on]=slots[slot]
-    const tex=new T.DataTexture(pixels,width,height)
-    tex.wrapS=tex.wrapT=T.RepeatWrapping
-    tex.generateMipmaps=true
-    tex.minFilter=T.LinearMipmapLinearFilter
-    tex.magFilter=T.LinearFilter
-    tex.needsUpdate=true
     set(name,tex); set(on,true)
-    if(slot==='normal')set('green',greenNormal(pixels))
+    if(slot==='normal')set('green',greenNormal(tex.image.data))
     draw()
   }
-  return {mat,material,configure,paint}
+  function paint(slot,pixels,width,height){
+    if(!slots[slot])return
+    const tex=makeTexture(pixels,width,height)
+    owned.push(tex)
+    apply(slot,tex)
+  }
+  function dispose(){
+    for(const tex of owned.splice(0))tex.dispose()
+    mat.dispose()
+  }
+  return {mat,material,configure,paint,apply,dispose}
 }

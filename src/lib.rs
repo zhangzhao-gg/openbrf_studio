@@ -1,5 +1,5 @@
 /*
- * [INPUT]: project、brf 与 dds
+ * [INPUT]: project、brf、warband 与 dds
  * [OUTPUT]: Catalog 与资源追踪结果
  * [POS]: 桌面与 CLI 共享的只读资源库
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -8,8 +8,9 @@
 mod brf;
 mod dds;
 mod project;
+pub mod warband;
 use anyhow::{Context, Result, ensure};
-pub use brf::{Bounds, Geometry, Material, Mesh};
+pub use brf::{Animation, Bone, Bounds, Clip, Geometry, Material, Mesh, Skeleton};
 use serde::Serialize;
 use std::{
     collections::HashMap,
@@ -42,11 +43,17 @@ pub struct Summary {
     pub mesh_count: usize,
     pub material_count: usize,
     pub texture_count: usize,
+    pub item_count: usize,
+    pub troop_count: usize,
+    pub warnings: Vec<String>,
 }
 
 pub struct Catalog {
     pub summary: Summary,
+    pub roster: warband::Roster,
     pub meshes: Vec<Entry<Mesh>>,
+    pub skeletons: Vec<Entry<Skeleton>>,
+    pub animations: Vec<Entry<Animation>>,
     materials: HashMap<String, Vec<Entry<Material>>>,
     textures: project::Textures,
     root: PathBuf,
@@ -100,6 +107,8 @@ impl Catalog {
     pub fn open(dir: &Path, game: Option<&Path>) -> Result<Self> {
         let p = project::Project::open(dir, game)?;
         let mut meshes = vec![];
+        let mut skeletons = vec![];
+        let mut animations = vec![];
         let mut materials: HashMap<String, Vec<Entry<Material>>> = HashMap::new();
         let mut archives = vec![];
         let (mut material_count, mut texture_count) = (0, 0);
@@ -113,6 +122,16 @@ impl Catalog {
                 line,
                 path,
             });
+            skeletons.extend(
+                bank.skeletons
+                    .into_iter()
+                    .map(|record| Entry { source, record }),
+            );
+            animations.extend(
+                bank.animations
+                    .into_iter()
+                    .map(|record| Entry { source, record }),
+            );
             meshes.extend(
                 bank.meshes
                     .into_iter()
@@ -127,7 +146,11 @@ impl Catalog {
                     .push(Entry { source, record });
             }
         }
+        let roster = warband::Roster::load(&p.root, &meshes, &animations);
         let summary = Summary {
+            item_count: roster.items.len(),
+            troop_count: roster.troops.len(),
+            warnings: roster.warnings.clone(),
             module: filename(&p.root),
             game_found: p.game.is_some(),
             archives,
@@ -138,7 +161,10 @@ impl Catalog {
         };
         Ok(Self {
             summary,
+            roster,
             meshes,
+            skeletons,
+            animations,
             materials,
             textures: p.textures,
             root: p.root,
@@ -148,17 +174,7 @@ impl Catalog {
     pub fn trace(&self, id: usize) -> Result<Trace<'_>> {
         let entry = self.meshes.get(id).context("无此网格")?;
         let mesh = &entry.record;
-        let definitions = self
-            .materials
-            .get(&mesh.material.to_ascii_lowercase())
-            .map_or(&[][..], Vec::as_slice);
-        let mut materials: Vec<_> = definitions
-            .iter()
-            .map(|e| self.candidate(e, entry.source))
-            .collect();
-        if let Some(index) = preferred(definitions, entry.source, &mesh.material) {
-            materials[..=index].rotate_right(1);
-        }
+        let materials = self.candidates(entry.source, &mesh.material);
         Ok(Trace {
             source: &self.summary.archives[entry.source],
             mesh,
@@ -166,6 +182,20 @@ impl Catalog {
         })
     }
 
+    pub fn candidates(&self, source: usize, name: &str) -> Vec<Candidate<'_>> {
+        let definitions = self
+            .materials
+            .get(&name.to_ascii_lowercase())
+            .map_or(&[][..], Vec::as_slice);
+        let mut materials: Vec<_> = definitions
+            .iter()
+            .map(|e| self.candidate(e, source))
+            .collect();
+        if let Some(index) = preferred(definitions, source, name) {
+            materials[..=index].rotate_right(1);
+        }
+        materials
+    }
     fn candidate<'a>(&'a self, e: &'a Entry<Material>, source: usize) -> Candidate<'a> {
         let names = ["diffuse", "diffuse2", "normal", "environment", "specular"];
         let maps = names
@@ -192,10 +222,17 @@ impl Catalog {
         }
     }
 
+    pub fn clip(&self, id: usize) -> Result<Clip> {
+        let e = self.animations.get(id).context("无此动作")?;
+        e.record.clip(&self.summary.archives[e.source].path)
+    }
     pub fn geometry(&self, id: usize) -> Result<Geometry> {
+        self.frame(id, 0)
+    }
+    pub fn frame(&self, id: usize, frame: u32) -> Result<Geometry> {
         let e = self.meshes.get(id).context("无此网格")?;
         let p = &self.summary.archives[e.source].path;
-        e.record.geometry(p)
+        e.record.geometry(p, frame)
     }
 
     fn texture_path(&self, source: usize, name: &str) -> Option<&PathBuf> {
@@ -203,9 +240,12 @@ impl Catalog {
         self.textures.resolve(dir, &key(name))
     }
     pub fn texture(&self, id: usize, name: &str) -> Result<Vec<u8>> {
+        self.map_pixels(id, name, false)
+    }
+    pub fn map_pixels(&self, id: usize, name: &str, preview: bool) -> Result<Vec<u8>> {
         let source = self.meshes.get(id).context("无此网格")?.source;
         let path = self.texture_path(source, name).context("找不到贴图")?;
-        dds::rgba(path)
+        dds::rgba(path, preview)
     }
 
     pub fn lookup(&self, name: &str) -> Result<Vec<Trace<'_>>> {

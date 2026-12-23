@@ -15,17 +15,7 @@ function orient(mode) {
   return new T.Matrix4()
 }
 
-function geometry(data){
-  const geo = new T.BufferGeometry()
-  geo.setAttribute('position',new T.Float32BufferAttribute(data.positions,3))
-  geo.setAttribute('normal',new T.Float32BufferAttribute(data.normals,3))
-  geo.setAttribute('uv',new T.Float32BufferAttribute(data.uv,2))
-  geo.setAttribute('rgb',new T.Uint8BufferAttribute(data.colors,3,true))
-  geo.setIndex(data.indices)
-  if(data.tangents.length)geo.setAttribute('tangent',new T.Float32BufferAttribute(data.tangents,4))
-  else geo.computeTangents()
-  return geo
-}
+import {geometry} from './scene/assets.js'
 export function createViewport(host) {
   const renderer = new T.WebGLRenderer({ antialias: true, alpha: true })
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
@@ -43,7 +33,7 @@ export function createViewport(host) {
   const mesh=new T.Mesh(new T.BufferGeometry(),surface.mat)
   mesh.visible=false
   scene.add(grid,mesh,axes)
-  let bounds,frame,mode='standard'
+  let actors=[],shade='map',bounds,frame,mode='standard'
   function draw(){
     if(frame)return
     frame=requestAnimationFrame(()=>{frame=0;renderer.render(scene,camera)})
@@ -59,7 +49,37 @@ export function createViewport(host) {
   }).observe(host)
 
   // OpenBRF 先缩放模型再投影。等价地改变相机距离，保留原点与原始单位。
+  function frameActors(angle=0){
+    const wide=actors.length>1
+    const mounted=actors.some(a=>a.mounted)
+    const height=mounted?1.35:1.03
+    const distance=Math.max(mounted?4.25:2.99,(wide?2.85:1.35)/camera.aspect)
+    camera.fov=48
+    camera.near=.01
+    camera.far=100
+    controls.minDistance=.12
+    controls.maxDistance=18
+    controls.target.set(0,height,0)
+    camera.position.set(distance*Math.sin(angle),height+.15,distance*Math.cos(angle))
+    camera.updateProjectionMatrix()
+    controls.update()
+    draw()
+  }
+  function display(next,keep=false){
+    for(const a of actors)if(!next.includes(a))a.dispose()
+    actors=next
+    actors.forEach((a,i)=>{
+      a.group.quaternion.setFromRotationMatrix(orient('standard'))
+      a.group.position.x=(i-(actors.length-1)/2)*1.35
+      a.material(shade)
+      scene.add(a.group)
+    })
+    if(!keep)frameActors()
+    draw()
+  }
   function reset(){
+    if(actors.length)return frameActors()
+    camera.fov=60
     if(!mesh.visible)return
     const transform=orient(mode)
     mesh.quaternion.setFromRotationMatrix(transform)
@@ -79,6 +99,8 @@ export function createViewport(host) {
     draw()
   }
   function clear(){
+    for(const a of actors)a.dispose()
+    actors=[]
     mesh.visible=false
     mesh.geometry.dispose()
     surface.configure()
@@ -90,7 +112,12 @@ export function createViewport(host) {
     mesh.visible=true
     reset()
   }
-  return {show,clear,reset,material:surface.material,configure:surface.configure,paint:surface.paint,
+  return {show,clear,reset,draw,display,frameActors,
+    material(next){shade=next;surface.material(next);for(const a of actors)a.material(next)},configure:surface.configure,paint:surface.paint,
+    capture(){
+      renderer.render(scene,camera)
+      return renderer.domElement.toDataURL('image/png')
+    },
     orientation(next){mode=next;reset()},
     toggleOrigin(){axes.visible=!axes.visible;reset()},
     toggleGrid(){grid.visible=!grid.visible;draw()}

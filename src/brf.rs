@@ -1,12 +1,14 @@
 /*
  * [INPUT]: BRF 二进制流
- * [OUTPUT]: 资源记录和按需解码的网格
+ * [OUTPUT]: 资源记录、骨架、动作及按帧解码的网格
  * [POS]: 解析库的模型读取层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 //! BRF 只读解析。索引只保存网格偏移，选中时才读取顶点。
 use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
+mod rig;
+pub use rig::{Animation, Bone, Clip, Skeleton};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
@@ -20,6 +22,7 @@ pub struct Mesh {
     pub triangles: u32,
     pub bones: u32,
     pub morphs: u32,
+    pub times: Vec<i32>,
     #[serde(skip)]
     offset: usize,
     #[serde(skip)]
@@ -76,6 +79,8 @@ pub struct Bank {
     pub meshes: Vec<Mesh>,
     pub materials: Vec<Material>,
     pub textures: Vec<String>,
+    pub skeletons: Vec<Skeleton>,
+    pub animations: Vec<Animation>,
 }
 
 #[derive(Default, Serialize)]
@@ -85,6 +90,8 @@ pub struct Geometry {
     pub uv: Vec<f32>,
     pub colors: Vec<u8>,
     pub tangents: Vec<f32>,
+    pub joints: Vec<u16>,
+    pub weights: Vec<f32>,
     pub indices: Vec<u32>,
 }
 
@@ -153,7 +160,7 @@ impl<'a> Reader<'a> {
         let offset = size - self.0.len();
         let points = self.int()?;
         let bounds = bounds(self.take((points as usize).checked_mul(12).context("位置表过长")?)?)?;
-        let (bones, morphs) = self.skip_frames()?;
+        let (bones, times) = self.index_frames()?;
         let vertices = self.table(stride)?;
         let triangles = self.table(12)?;
         Ok(Mesh {
@@ -164,42 +171,30 @@ impl<'a> Reader<'a> {
             vertices,
             triangles,
             bones,
-            morphs,
+            morphs: times.len() as u32,
+            times,
             offset,
             length: size - self.0.len() - offset,
             stride,
         })
     }
-    fn skip_frames(&mut self) -> Result<(u32, u32)> {
+    fn index_frames(&mut self) -> Result<(u32, Vec<i32>)> {
         let bones = self.int()?;
         for _ in 0..bones {
             self.take(4)?;
             self.table(8)?;
         }
-        let morphs = self.int()?;
-        for _ in 0..morphs {
-            self.take(4)?;
+        let mut times = Vec::new();
+        for _ in 0..self.int()? {
+            times.push(self.int()? as i32);
             self.table(12)?;
             self.table(12)?;
         }
-        Ok((bones, morphs))
+        Ok((bones, times))
     }
     fn skip_record(&mut self, kind: &str) -> Result<()> {
         match kind {
             "body" => self.body(0)?,
-            "skeleton" => {
-                for _ in 0..self.int()? {
-                    self.take(4)?;
-                    self.text()?;
-                    self.take(52)?;
-                }
-            }
-            "skeleton_anim" => {
-                for _ in 0..self.int()? {
-                    self.table(20)?;
-                }
-                self.table(16)?;
-            }
             "shader" => {
                 self.take(8)?;
                 self.text()?;
@@ -233,6 +228,8 @@ pub fn parse(bytes: &[u8]) -> Result<Bank> {
         for _ in 0..r.int()? {
             let name = r.text()?;
             match kind {
+                "skeleton" => bank.skeletons.push(r.skeleton(name)?),
+                "skeleton_anim" => bank.animations.push(r.animation(name, bytes.len())?),
                 "mesh" => bank.meshes.push(r.mesh(name, warband, bytes.len())?),
                 "texture" => {
                     r.take(4)?;
@@ -269,30 +266,50 @@ fn floats(bytes: &[u8], dst: &mut Vec<f32>) -> Result<()> {
     Ok(())
 }
 
+fn read_record(path: &Path, offset: usize, length: usize) -> Result<Vec<u8>> {
+    let mut file = std::fs::File::open(path)?;
+    file.seek(SeekFrom::Start(offset as u64))?;
+    let mut bytes = vec![0; length];
+    file.read_exact(&mut bytes)?;
+    Ok(bytes)
+}
 impl Mesh {
-    pub fn geometry(&self, path: &Path) -> Result<Geometry> {
-        let mut file = std::fs::File::open(path)?;
-        file.seek(SeekFrom::Start(self.offset as u64))?;
-        let mut bytes = vec![0; self.length];
-        file.read_exact(&mut bytes)?;
-        self.decode(&bytes)
+    pub(crate) fn geometry(&self, path: &Path, frame: u32) -> Result<Geometry> {
+        let bytes = read_record(path, self.offset, self.length)?;
+        self.decode(&bytes, frame)
     }
-
-    fn decode(&self, bytes: &[u8]) -> Result<Geometry> {
+    fn decode(&self, bytes: &[u8], frame: u32) -> Result<Geometry> {
         let mut r = Reader(bytes);
         let n = r.int()? as usize;
         ensure!(n == self.points as usize, "位置表已改变，请重新载入");
         let points = r.take(n.checked_mul(12).context("位置表过长")?)?;
-        r.skip_frames()?;
+        let weights = r.weights(n)?;
+        let morph = r.morph(frame)?;
+        let mut normals = &[][..];
+        let mut positions = points;
+        if let Some((p, n)) = morph {
+            ensure!(
+                p.len() == points.len() && (n.is_empty() || n.len() / 12 == self.vertices as usize),
+                "形变帧与网格不匹配"
+            );
+            positions = p;
+            normals = n;
+        }
         ensure!(r.int()? == self.vertices, "网格已改变，请重新载入");
         let mut geo = Geometry::default();
-        for _ in 0..self.vertices {
+        for vertex in 0..self.vertices as usize {
             let idx = r.int()? as usize;
             ensure!(idx < n, "位置索引越界");
-            floats(&points[idx * 12..idx * 12 + 12], &mut geo.positions)?;
+            floats(&positions[idx * 12..idx * 12 + 12], &mut geo.positions)?;
+            if let Some(w) = weights.get(idx) {
+                geo.joints.extend(w.ids);
+                geo.weights.extend(w.weights);
+            }
             let color = r.take(4)?;
             geo.colors.extend([color[2], color[1], color[0]]);
-            floats(r.take(12)?, &mut geo.normals)?;
+            let normal = r.take(12)?;
+            let normal = normals.get(vertex * 12..vertex * 12 + 12).unwrap_or(normal);
+            floats(normal, &mut geo.normals)?;
             if self.stride == 41 {
                 floats(r.take(12)?, &mut geo.tangents)?;
                 // BRF 轴交换会反转叉积的方向。
@@ -358,17 +375,18 @@ mod tests {
             triangles: 1,
             bones: 0,
             morphs: 0,
+            times: vec![],
             offset: 0,
             length: data.len(),
             stride: 28,
         };
-        let g = mesh.decode(&data).unwrap();
+        let g = mesh.decode(&data, 0).unwrap();
         assert_eq!(g.positions, [1., 0., 0., 1., 0., 0.]);
         assert_eq!(g.uv, [0., 1., 1., 1.]);
         assert_eq!(g.indices, [0, 1, 0]);
         let last = data.len() - 4;
         data[last] = 2;
-        assert!(mesh.decode(&data).is_err());
+        assert!(mesh.decode(&data, 0).is_err());
     }
 
     #[test]

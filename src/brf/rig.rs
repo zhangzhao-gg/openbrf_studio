@@ -1,0 +1,192 @@
+/*
+ * [INPUT]: brf::Reader 和 BRF 文件偏移
+ * [OUTPUT]: Skeleton、Animation、Clip 以及按位置索引的顶点权重
+ * [POS]: BRF 骨骼、逐帧形变与动作的解码层
+ * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+ */
+use super::{Context, Path, Reader, Result, Serialize, ensure};
+
+#[derive(Serialize, Debug)]
+pub struct Bone {
+    pub name: String,
+    pub parent: i32,
+    pub axes: [f32; 9],
+    pub position: [f32; 3],
+}
+#[derive(Serialize, Debug)]
+pub struct Skeleton {
+    pub name: String,
+    pub bones: Vec<Bone>,
+}
+#[derive(Serialize, Debug)]
+pub struct Animation {
+    pub name: String,
+    pub bones: u32,
+    #[serde(skip)]
+    offset: usize,
+    #[serde(skip)]
+    length: usize,
+}
+#[derive(Serialize, Debug)]
+pub struct Clip {
+    pub rotations: Vec<Vec<(i32, [f32; 4])>>,
+    pub translation: Vec<(i32, [f32; 3])>,
+}
+
+impl Reader<'_> {
+    fn values<const N: usize>(&mut self) -> Result<[f32; N]> {
+        let mut v = [0.; N];
+        for value in &mut v {
+            *value = f32::from_bits(self.int()?);
+            ensure!(value.is_finite(), "骨架包含非有限值");
+        }
+        Ok(v)
+    }
+    pub(super) fn skeleton(&mut self, name: String) -> Result<Skeleton> {
+        let n = self.int()?;
+        ensure!(n <= 1024, "骨架过大");
+        let mut bones = vec![];
+        for _ in 0..n {
+            let parent = self.int()? as i32;
+            let name = self.text()?;
+            self.take(4)?;
+            bones.push(Bone {
+                parent,
+                name,
+                axes: self.values()?,
+                position: self.values()?,
+            });
+        }
+        for b in &bones {
+            let mut parent = b.parent;
+            let mut depth = 0;
+            while parent >= 0 {
+                ensure!(depth < n, "骨骼层级成环");
+                parent = bones.get(parent as usize).context("父骨骼超出范围")?.parent;
+                depth += 1;
+            }
+        }
+        Ok(Skeleton { name, bones })
+    }
+    pub(super) fn animation(&mut self, name: String, size: usize) -> Result<Animation> {
+        let bones = self.int()?;
+        let offset = size - self.0.len();
+        for _ in 0..bones {
+            self.table(20)?;
+        }
+        self.table(16)?;
+        Ok(Animation {
+            name,
+            bones,
+            offset,
+            length: size - self.0.len() - offset,
+        })
+    }
+    fn keys<const N: usize>(&mut self) -> Result<Vec<(i32, [f32; N])>> {
+        let count = self.int()?;
+        ensure!(count <= 1_000_000, "关键帧数量过大");
+        let mut keys = vec![];
+        for _ in 0..count {
+            keys.push((self.int()? as i32, self.values()?));
+        }
+        keys.sort_by_key(|k| k.0);
+        Ok(keys)
+    }
+}
+
+impl Animation {
+    pub(crate) fn clip(&self, path: &Path) -> Result<Clip> {
+        ensure!(
+            self.bones <= 1024 && self.length <= 128 * 1024 * 1024,
+            "动画数据过大"
+        );
+        let bytes = super::read_record(path, self.offset, self.length)?;
+        let mut r = Reader(&bytes);
+        let rotations = (0..self.bones).map(|_| r.keys()).collect::<Result<_>>()?;
+        let translation = r.keys()?;
+        ensure!(r.0.is_empty(), "动画数据已改变");
+        Ok(Clip {
+            rotations,
+            translation,
+        })
+    }
+}
+
+#[derive(Default, Clone)]
+pub(super) struct Weights {
+    pub ids: [u16; 4],
+    pub weights: [f32; 4],
+}
+impl Weights {
+    fn add(&mut self, bone: u16, w: f32) {
+        let i = (0..4)
+            .min_by(|&a, &b| self.weights[a].total_cmp(&self.weights[b]))
+            .unwrap();
+        if w > self.weights[i] {
+            self.ids[i] = bone;
+            self.weights[i] = w;
+        }
+    }
+    fn normalize(&mut self) {
+        let sum = self.weights.iter().sum::<f32>();
+        if sum > 0.0 {
+            for v in &mut self.weights {
+                *v /= sum;
+            }
+        }
+    }
+}
+
+impl<'a> Reader<'a> {
+    pub(super) fn weights(&mut self, points: usize) -> Result<Vec<Weights>> {
+        let n = self.int()?;
+        if n == 0 {
+            return Ok(vec![]);
+        }
+        ensure!(points <= 4_000_000, "蒙皮位置过多");
+        let mut out = vec![Weights::default(); points];
+        for _ in 0..n {
+            let bone = u16::try_from(self.int()?).context("骨骼编号过大")?;
+            for _ in 0..self.int()? {
+                let idx = self.int()? as usize;
+                let [w] = self.values()?;
+                out.get_mut(idx).context("蒙皮位置越界")?.add(bone, w);
+            }
+        }
+        out.iter_mut().for_each(Weights::normalize);
+        Ok(out)
+    }
+    fn vectors(&mut self) -> Result<&'a [u8]> {
+        let size = (self.int()? as usize)
+            .checked_mul(12)
+            .context("向量表过大")?;
+        self.take(size)
+    }
+    pub(super) fn morph(&mut self, frame: u32) -> Result<Option<(&'a [u8], &'a [u8])>> {
+        let count = self.int()?;
+        ensure!(frame <= count, "形变帧越界");
+        let mut result = None;
+        for i in 1..=count {
+            self.take(4)?;
+            let positions = self.vectors()?;
+            let normals = self.vectors()?;
+            if frame == i {
+                result = Some((positions, normals));
+            }
+        }
+        Ok(result)
+    }
+}
+
+#[test]
+fn weights_follow_point_indices() {
+    let words = [2, 2, 1, 0, 0.25f32.to_bits(), 8, 1, 0, 0.75f32.to_bits()];
+    let raw = words
+        .into_iter()
+        .flat_map(u32::to_le_bytes)
+        .collect::<Vec<_>>();
+    let weights = Reader(&raw).weights(1).unwrap();
+    assert_eq!(weights[0].ids, [2, 8, 0, 0]);
+    assert_eq!(weights[0].weights, [0.25, 0.75, 0., 0.]);
+    assert!(Reader(&raw).weights(0).is_err());
+}

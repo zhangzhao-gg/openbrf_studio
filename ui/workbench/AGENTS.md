@@ -1,0 +1,10 @@
+# ui/workbench/
+> L2 | 父级 [界面地图](../AGENTS.md)
+
+- `browser.js` 管理资源、装备和兵种的过滤、定位、键盘导航与虚拟列表。
+- `stage.js` 管理换装、对比和预览请求的生命周期。
+- `inspector.js` 显示穿戴清单、可选装备、使用者和原始网格。
+- `player.js` 按动作区间播放与定位姿势。
+- `workbench.css` 布局兵种与装备的控件。
+
+[PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md

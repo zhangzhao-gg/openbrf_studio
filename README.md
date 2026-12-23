@@ -1,13 +1,33 @@
 # OpenBRF Studio
 
-面向《骑马与砍杀：战团》MOD 开发的桌面资源浏览器。Rust 负责 BRF 索引、材质查找和 DDS 解码。Tauri 2 使用系统 WebView，Three.js 通过 WebGL 2 绘制预览。命令行和桌面共用同一份解析逻辑。
+面向《骑马与砍杀：战团》MOD 开发的桌面资源浏览器。查看资源、试穿装备、预览兵种并对比动作。Rust 负责 BRF、编译表和 DDS 解码。Tauri 2 使用系统 WebView，Three.js 通过 WebGL 2 绘制预览。命令行和桌面共用同一份解析逻辑。
 
 ## 打开 MOD
 
 1. 点击「打开 MOD」，选择包含 `module.ini` 的目录。也可以在启动时传入 `--module`。
 2. 程序会尝试从 `WARBAND_DIR`、MOD 的上两级目录及常见 Steam 路径定位本体。找不到时，点击「本体目录」选择包含 `CommonRes` 的游戏文件夹。
-3. 在「模组」「本体」「全部」之间切换，按网格名、材质名或 BRF 文件名搜索。默认隐藏 LOD，左侧列表支持上下键。
-4. 左键旋转、右键平移、滚轮缩放、F 键重新取景。右侧可切换同名材质定义，点击缩略图查看贴图。文件有变动时点击重新扫描。
+3. 左键旋转、右键平移、滚轮缩放、F 键重新取景。文件有变动时点击重新扫描。
+
+### 兵种
+
+需要已编译的 troops.txt 和 item_kinds1.txt。可用简中名称、英文名、内部 ID 或 `#编号` 搜索。阵营与皮肤来自 factions.txt、skins.txt，简中名称来自本 MOD 的 languages/cns。没有某张表时，其余可用资源仍能浏览。
+
+- 下拉框从原库存中选装备，旁边的加号可以在整个物品库里试穿。箭头跳转到装备详情。金色标签表示兵种标记为必带的装备类型。
+- 初始预览取各槽首件装备，优先显示远程武器。「换一套」对库存候选做可重复抽样，「还原」清除临时替换。实际游戏还会考虑脚本、概率和运行时状态。
+- 点击「固定对比」，再选择另一名兵种或更换装备。两套造型保留各自的动作，在同一时间进度下展示。
+- 时间轴可播放、暂停、拖动和切换变体。动作段来自 actions.txt，使用对应的 BRF 骨架、权重和动画轨道。有马匹时可切换骑乘，头盔、手套及武器通过骨骼挂点装配。
+
+### 装备
+
+按类型筛选，检查普通、背负、库存和飞行模型。可选择携带该物品的兵种试穿或切换基础体型。相同内部 ID 的物品仍按编译表编号区分。点击模型名进入资源页。
+
+### 资源
+
+在「模组」「本体」「全部」之间切换，按网格、材质或 BRF 名搜索。默认隐藏 LOD，左侧列表支持上下键。右侧可切换同名材质定义，点击缩略图查看贴图。使用该网格的物品可从右侧反查。
+
+### 预览边界
+
+角色预览近似还原外观。身体、衣物按基础形变帧与蒙皮装配，武器和随身装备采用挂点近似。尚未模拟游戏的所有捏脸、装备修饰、动作混合、战场 AI、特殊着色器或脚本换装。缺失材质会显示预览提示。最终效果需在战团中确认。
 
 ## 本地构建
 
@@ -41,6 +61,6 @@ cargo build --release --locked --no-default-features
 - 位置和法线按原索引展开。纹理纵坐标翻转一次。使用顶点色、首张底色、法线、高光和常见的透明度标志。第二底色和环境贴图可单独检查。光照和特殊着色器仍为近似。
 - 核心包依次查找 MOD 的 Data、Resource 和本体的 CommonRes，再按 module.ini 声明加载资源。材质在当前 BRF 内取首个不区分大小写的同名定义，跨包取最后一个精确匹配。额外的同名候选可手动选择。
 - DDS 依次查找 MOD 的 Textures、本体的 Textures、当前 BRF 所在目录。额外支持本体 TexturesHD 兜底。预览不依赖游戏的 scan_module_textures 开关。
-- 支持 DXT1、DXT3、DXT5 的首级 DDS，单边上限 8192，总像素上限 16,777,216。项目不含游戏资源。
+- 支持 DXT1、DXT3、DXT5 的 DDS，人物预览优先使用较小的 mip 层，单边上限 8192，总像素上限 16,777,216。项目不含游戏资源。
 
-格式参考 [BRF 文件资料](https://github.com/Swyter/mab-tools/blob/master/mab_brf_file.bt)。对照 [OpenBRF Redux](https://github.com/Swyter/openbrf-redux/tree/c7596ba57a9f9d7f0f5b5c0ded12451ab7011a03) 的 saveLoad.cpp、brfMesh.cpp、glwidgets.cpp、iniData.cpp 和 brfMaterial.cpp 实现静态预览。尚未做 Windows 原程序逐像素比对。
+格式参考 [BRF 文件资料](https://github.com/Swyter/mab-tools/blob/master/mab_brf_file.bt)。对照 [OpenBRF Redux](https://github.com/Swyter/openbrf-redux/tree/c7596ba57a9f9d7f0f5b5c0ded12451ab7011a03) 的 saveLoad.cpp、brfMesh.cpp、glwidgets.cpp、iniData.cpp 和 brfMaterial.cpp 实现静态预览。骨骼和携带位置参考同一版本的 brfSkeleton.cpp、brfAnimation.cpp 和 carry_positions.txt，面部编码参考 [Swyter 的格式研究](https://gist.github.com/Swyter/0b03cdae54886afc5ff2e51f3d8f1223)。尚未做 Windows 原程序逐像素比对。
