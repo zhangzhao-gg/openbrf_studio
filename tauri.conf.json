@@ -1,0 +1,13 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "OpenBRF Studio",
+  "version": "0.1.0",
+  "identifier": "studio.openbrf.desktop",
+  "build": { "frontendDist": "dist", "beforeBuildCommand": "npm run build" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{"title":"OpenBRF Studio","width":1280,"height":820,"minWidth":980,"minHeight":640}],
+    "security": {"csp":"default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'"}
+  },
+  "bundle": {"active":true, "targets":"all", "icon":["icons/icon.icns","icons/icon.ico","icons/icon.png"]}
+}

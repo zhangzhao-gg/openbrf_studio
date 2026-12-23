@@ -1,0 +1,18 @@
+{
+ "name": "openbrf-studio",
+ "version": "0.1.0",
+ "private": true,
+ "type": "module",
+ "scripts": {
+  "build": "vite build ui --base ./ --outDir ../dist --emptyOutDir",
+  "desktop": "tauri build",
+  "start": "npm run build && cargo run --features custom-protocol --"
+ },
+ "dependencies": {
+  "three": "^0.180.0"
+ },
+ "devDependencies": {
+  "@tauri-apps/cli": "^2.13.1",
+  "vite": "^7.3.8"
+ }
+}

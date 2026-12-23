@@ -1,0 +1,39 @@
+# OpenBRF Studio 协作规范
+
+独立的战团资源工具，Rust + Tauri 2 + Three.js。首版只读。游戏安装和 MOD 均是外部输入。
+
+## 仓库地图
+
+```text
+openbrf-studio/
+├── AGENTS.md           协作规范和全局导航
+├── README.md           使用方法和验证边界
+├── .gitignore          排除构建目录、本地设置和游戏资源
+├── Cargo.toml          Rust 包、桌面功能和发布配置
+├── Cargo.lock          Rust 依赖版本
+├── build.rs            桌面构建入口
+├── tauri.conf.json     窗口、安全策略和打包参数
+├── package.json        前端依赖和构建命令
+├── package-lock.json   npm 依赖版本
+├── icon.svg            应用图标源文件
+├── icons/              macOS、Windows 和 Linux 图标
+├── src/                文件解析、查询库、命令行和桌面通信
+└── ui/                 资源浏览器与三维视口
+```
+
+## 开发约定
+
+- 在本仓库从最新 main 开短分支，独立提交，合并前核对改动。不要在父目录建立项目规范。
+- 文件解析和来源判断放在 Rust 库，桌面与 CLI 共用查询。前端只接收资源 ID 和索引里的名称。
+- 保留同名定义和来源，区分预览选择与引擎实际生效结果。不要改写输入资源。
+- 不提交游戏文件、个人路径、私有样本或上游检出目录。测试使用合成记录。
+- 接口与目录变化同步更新使用文档和对应模块清单。
+- 验证桌面前执行 `npm ci` 和 `npm run build`。执行下列检查并实测一个外部 MOD。
+
+```sh
+cargo fmt --check
+cargo test --locked --no-default-features
+cargo clippy --locked --all-targets --features custom-protocol -- -D warnings
+```
+
+2026-12-24 建立只读查询库、JSON CLI 与桌面预览。

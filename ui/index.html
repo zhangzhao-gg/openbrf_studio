@@ -1,0 +1,71 @@
+<!--
+ * [INPUT]: 样式表与 app.js
+ * [OUTPUT]: 桌面控件与视口容器
+ * [POS]: 前端入口
+ * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+ -->
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OpenBRF Studio</title><link rel="stylesheet" href="./style.css"></head>
+<body>
+<header>
+  <div class="brand"><i data-i="cube"></i>OpenBRF <em>Studio</em></div>
+  <span id="module">战团资源浏览器</span>
+  <span class="grow"></span>
+  <button data-open="game" id="game" hidden><i data-i="game"></i>本体目录</button>
+  <button data-open="reload" title="重新扫描" id="reload" hidden><i data-i="reload"></i></button>
+  <button data-open="module" class="primary"><i data-i="folder"></i>打开 MOD</button>
+</header>
+<main id="welcome">
+  <article>
+    <div class="art"><i data-i="cube"></i></div>
+    <small>OPENBRF STUDIO　 /　 0.1</small>
+    <h1>浏览战团资源</h1>
+    <p>选择包含 <code>module.ini</code> 的 MOD 文件夹。<br>本地读取模型、材质与贴图，原文件保持不变。</p>
+    <button data-open="module" class="primary"><i data-i="folder"></i>选择 MOD 文件夹</button>
+  </article>
+</main>
+<main id="workspace" hidden>
+  <aside class="browser">
+    <h2>资源浏览器 <span id="count"></span></h2>
+    <div class="tools">
+      <div class="tabs" id="scope"><button data-scope="mod" class="active">模组</button><button data-scope="base">本体</button><button data-scope="all">全部</button></div>
+      <label class="search"><i data-i="search"></i><input id="search" type="search" placeholder="搜索网格、材质、BRF" aria-label="搜索"></label>
+      <select id="archive" aria-label="资源包"></select>
+      <label class="check"><input id="lod" type="checkbox">包含 LOD 网格</label>
+    </div>
+    <div id="list" tabindex="0" role="listbox" aria-label="网格列表"><div id="spacer"></div></div>
+  </aside>
+  <section class="center">
+    <div class="strip">
+      <div class="tabs" id="modes"><button data-view="map" class="active">贴图</button><button data-view="clay">白模</button><button data-view="wire">线框</button></div>
+      <span class="grow"></span>
+      <button id="grid" title="网格地面" class="active"><i data-i="grid"></i></button>
+      <button id="turn" title="旋转模型 90°"><i data-i="turn"></i></button>
+      <button id="reset" title="回到初始视角 (F)"><i data-i="frame"></i></button>
+    </div>
+    <div id="viewport">
+      <div class="data"><strong id="name"></strong><code id="file"></code></div>
+      <div id="notice"></div>
+      <div class="help">左键旋转　·　滚轮缩放　·　右键平移</div>
+    </div>
+  </section>
+  <aside id="props">
+    <h2>模型属性 <span id="origin"></span></h2>
+    <div class="body">
+      <section id="stats"></section>
+      <h3>材质</h3>
+      <div class="field" id="material"></div>
+      <label for="candidate">定义来源</label>
+      <select id="candidate"></select>
+      <p class="warning" id="conflict"></p>
+      <label>着色器</label><div class="field" id="shader"></div>
+      <h3>贴图通道 <span id="mapCount"></span></h3>
+      <div id="maps"></div>
+    </div>
+  </aside>
+</main>
+<footer><span class="dot"></span><span id="status">就绪</span><button id="missing" hidden></button><span class="grow"></span><span>只读　 /　 BRF + DDS</span></footer>
+<dialog id="modal"><div class="strip"><strong id="title"></strong><span class="grow"></span><button id="close">关闭 ✕</button></div><div id="detail"></div></dialog>
+<script type="module" src="./app.js"></script>
+</body></html>

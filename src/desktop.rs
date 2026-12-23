@@ -1,0 +1,116 @@
+/*
+ * [INPUT]: Tauri、rfd 与 Catalog
+ * [OUTPUT]: 窗口、目录选择与只读命令
+ * [POS]: 界面与资源库的通信层
+ * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+ */
+//! 桌面前端只能访问选中的目录与已索引的资源。
+use openbrf_studio::{Catalog, Geometry};
+use serde_json::{Value, json};
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
+use tauri::State;
+type Reply<T> = Result<T, String>;
+
+struct Session {
+    module: Option<PathBuf>,
+    game: Option<PathBuf>,
+    catalog: Option<Arc<Catalog>>,
+}
+type Shared = Mutex<Session>;
+fn current(state: &Shared) -> Reply<Arc<Catalog>> {
+    state
+        .lock()
+        .unwrap()
+        .catalog
+        .clone()
+        .ok_or_else(|| "请先打开 MOD".into())
+}
+
+#[tauri::command]
+async fn load_project(mode: String, state: State<'_, Shared>) -> Reply<Option<Value>> {
+    let (mut module, mut game) = {
+        let s = state.lock().unwrap();
+        (s.module.clone(), s.game.clone())
+    };
+    if matches!(mode.as_str(), "module" | "game") {
+        let title = if mode == "game" {
+            "选择含 CommonRes 的战团本体目录"
+        } else {
+            "选择含 module.ini 的 MOD 目录"
+        };
+        let Some(p) = rfd::AsyncFileDialog::new()
+            .set_title(title)
+            .pick_folder()
+            .await
+        else {
+            return Ok(None);
+        };
+        if mode == "game" {
+            game = Some(p.path().into())
+        } else {
+            module = Some(p.path().into())
+        }
+    }
+    let Some(folder) = module.clone() else {
+        return Ok(None);
+    };
+    let base = game.clone();
+    let (catalog, data) = tauri::async_runtime::spawn_blocking(move || {
+        let c = Catalog::open(&folder, base.as_deref()).map_err(|e| format!("{e:#}"))?;
+        let data = json!({"summary":c.summary,"meshes":c.meshes});
+        Ok::<_, String>((Arc::new(c), data))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    *state.lock().unwrap() = Session {
+        module,
+        game,
+        catalog: Some(catalog),
+    };
+    Ok(Some(data))
+}
+
+#[tauri::command]
+fn inspect_mesh(id: usize, state: State<'_, Shared>) -> Reply<Value> {
+    current(&state)?
+        .trace(id)
+        .map(|t| json!(t))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn geometry(id: usize, state: State<'_, Shared>) -> Reply<Geometry> {
+    current(&state)?.geometry(id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn texture(name: String, state: State<'_, Shared>) -> Reply<tauri::ipc::Response> {
+    let c = current(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        c.texture(&name)
+            .map(tauri::ipc::Response::new)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+pub fn launch(module: Option<PathBuf>, game: Option<PathBuf>) -> anyhow::Result<()> {
+    tauri::Builder::default()
+        .manage(Mutex::new(Session {
+            module,
+            game,
+            catalog: None,
+        }))
+        .invoke_handler(tauri::generate_handler![
+            load_project,
+            inspect_mesh,
+            geometry,
+            texture
+        ])
+        .run(tauri::generate_context!())?;
+    Ok(())
+}
