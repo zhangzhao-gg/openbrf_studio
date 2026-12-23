@@ -6,6 +6,8 @@
  */
 import { createViewport } from './viewport.js'
 
+import {createLibrary} from './resources/library.js'
+import {openChecks} from './resources/checks.js'
 import {createEditor} from './workbench/editor.js'
 import {createBrowser} from './workbench/browser.js'
 import {createStage} from './workbench/stage.js'
@@ -13,6 +15,9 @@ import {decodePixels} from './scene/assets.js'
 
 const icons = {
   cube:'M12 2 3 7v10l9 5 9-5V7L12 2Zm0 10L3 7m9 5 9-5m-9 5v10M7.5 4.5l9 5',
+  camera:'M3 7h4l2-3h6l2 3h4v13H3ZM16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z',
+  picture:'M3 4h18v16H3ZM3 16l5-5 3 3 4-5 6 7M9 8h1',
+  ball:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM5 16c3 2 11-3 13-9M10 9l2-2',
   search:'M18 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 5 6',
   folder:'M2 6h8l2 3h10v11H2ZM2 6V4h8l2 2h8v3',
   game:'M3 4h18v13H3Zm9 13v4m-5 0h10',
@@ -28,6 +33,8 @@ document.querySelectorAll('[data-i]').forEach(i => i.innerHTML = icon(i.dataset.
 const channels = {diffuse:'底色 A', diffuse2:'底色 B', normal:'法线', environment:'环境', specular:'高光'}
 let view,result,selected=-1,active,revision=0,stage
 const browser=createBrowser(choose,icon)
+const library=createLibrary(invoke,browser.go,channels)
+$('diagnose').onclick=()=>openChecks(result,invoke,browser.go,dialog)
 const editor=createEditor(invoke,channels,stageDraft,refreshEdited)
 function stageDraft(change,mat){
   view?.applyDraft(change)
@@ -41,7 +48,18 @@ async function refreshEdited(plan){
 function choose(page,id){
   editor.reset()
   revision++
-  const mesh=page==='mesh'
+  const mesh=page==='mesh',flat=page==='material'||page==='texture'
+  $('threeView').hidden=flat
+  $('imageView').hidden=$('assetProps').hidden=!flat
+  library.clear()
+  if(flat){
+    stage.clear()
+    view?.clear()
+    $('props').hidden=$('loadout').hidden=true
+    $('transport').hidden=true
+    selected=-1
+    return library.show(page,id,result)
+  }
   for(const k of ['props','orientation','axes'])$(k).hidden=!mesh
   for(const k of ['loadout','direction','transport','pin'])$(k).hidden=mesh
   if(mesh||id<0)stage.clear()
@@ -65,6 +83,17 @@ function dialog(title, content) {
   $('detail').replaceChildren(content)
   $('modal').showModal()
 }
+$('saveImage').onclick=async()=>{
+  const flat=!$('imageView').hidden
+  const params=flat?library.selected:{name:$('name').textContent,image:view?.capture()}
+  if(!params||(!flat&&(!params.image||!params.name)))return dialog('无法导出','请先选中可预览的资源。')
+  $('saveImage').disabled=true
+  try{
+    const file=await invoke('save_preview',params)
+    if(file)info('已导出 '+file)
+  }catch(e){dialog('导出失败',String(e))}
+  finally{$('saveImage').disabled=false}
+}
 $('close').onclick = () => $('modal').close()
 $('missing').onclick=()=>dialog('资源加载提示',[...result.summary.warnings,...result.summary.missing].join('\n'))
 
@@ -76,9 +105,10 @@ async function openProject(mode,focus) {
   try {
     const data = await invoke('load_project',{mode})
     if (!data) return info(previous)
+    Object.assign(data,await invoke('asset_index'))
     result = data
     const s = data.summary
-    for (const id of ['workspace','reload','game','pages']) $(id).hidden = false
+    for (const id of ['workspace','reload','game','pages','diagnose','saveImage']) $(id).hidden = false
     $('welcome').hidden = true
     $('module').textContent = s.module
     $('missing').hidden = !s.missing.length&&!s.warnings.length
@@ -104,7 +134,7 @@ $('orientation').onchange=e=>view?.orientation(e.target.value)
 $('axes').onclick=()=>{$('axes').classList.toggle('active');view?.toggleOrigin()}
 $('reset').onclick=()=>view?.reset()
 window.onkeydown=e=>{
-  if(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)||$('modal').open)return
+  if(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)||$('modal').open||!$('imageView').hidden)return
   if(e.key==='f' && !e.metaKey && !e.ctrlKey)view?.reset()
   if(e.code==='Space'&&!$('transport').hidden&&e.target.tagName!=='BUTTON'){e.preventDefault();stage?.toggle()}
 }

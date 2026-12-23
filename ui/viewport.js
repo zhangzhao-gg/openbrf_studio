@@ -149,8 +149,13 @@ export function createViewport(host) {
       return renderer.domElement.toDataURL('image/png')
     },
     capture(){
+      if(!mesh.visible&&!actors.length)return null
+      renderer.setClearColor(0x29323e,1)
       renderer.render(scene,camera)
-      return renderer.domElement.toDataURL('image/png')
+      const image=renderer.domElement.toDataURL('image/png')
+      renderer.setClearColor(0,0)
+      draw()
+      return image
     },
     orientation(next){mode=next;reset()},
     toggleOrigin(){axes.visible=!axes.visible;reset()},

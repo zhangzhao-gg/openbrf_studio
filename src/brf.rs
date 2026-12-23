@@ -83,7 +83,7 @@ fn bounds(bytes: &[u8]) -> Result<Option<Bounds>> {
 pub struct Bank {
     pub meshes: Vec<Mesh>,
     pub materials: Vec<Material>,
-    pub textures: Vec<String>,
+    pub textures: Vec<(String, u32)>,
     pub skeletons: Vec<Skeleton>,
     pub animations: Vec<Animation>,
 }
@@ -239,8 +239,7 @@ pub fn parse(bytes: &[u8]) -> Result<Bank> {
                 "skeleton_anim" => bank.animations.push(r.animation(name, bytes.len())?),
                 "mesh" => bank.meshes.push(r.mesh(name, warband, bytes.len())?),
                 "texture" => {
-                    r.take(4)?;
-                    bank.textures.push(name);
+                    bank.textures.push((name, r.int()?));
                 }
                 "material" => {
                     let flags = r.int()?;
@@ -362,7 +361,7 @@ mod tests {
     fn reads_texture() {
         let bank =
             parse(b"\x07\0\0\0texture\x01\0\0\0\x05\0\0\0a.dds\0\0\0\0\x03\0\0\0end").unwrap();
-        assert_eq!(bank.textures, ["a.dds"]);
+        assert_eq!(bank.textures, [("a.dds".to_owned(), 0)]);
     }
 
     #[test]

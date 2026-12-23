@@ -6,7 +6,7 @@
  -->
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OpenBRF Studio</title><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./workbench/workbench.css"><link rel="stylesheet" href="./workbench/editor.css"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OpenBRF Studio</title><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./workbench/workbench.css"><link rel="stylesheet" href="./workbench/editor.css"><link rel="stylesheet" href="./resources/styles.css"></head>
 <body>
 <header>
   <div class="brand"><i data-i="cube"></i>OpenBRF <em>Studio</em></div>
@@ -15,6 +15,8 @@
   </nav>
   <span id="module">战团资源浏览器</span>
   <span class="grow"></span>
+  <button id="saveImage" hidden title="导出视口或原尺寸贴图为 PNG" aria-label="导出 PNG"><i data-i="camera"></i></button>
+  <button id="diagnose" hidden>资源检查</button>
   <button data-open="game" id="game" hidden><i data-i="game"></i>本体目录</button>
   <button data-open="reload" title="重新扫描" id="reload" hidden><i data-i="reload"></i></button>
   <button data-open="module" class="primary"><i data-i="folder"></i>打开 MOD</button>
@@ -32,6 +34,7 @@
   <aside class="browser">
     <h2><b id="listTitle">资源浏览器</b> <span id="count"></span></h2>
     <div class="tools">
+      <select id="assetKind" aria-label="资源类型"><option value="mesh">网格</option><option value="material">材质</option><option value="texture">贴图 / DDS</option></select>
       <div class="tabs" id="scope"><button data-scope="mod" class="active">模组</button><button data-scope="base">本体</button><button data-scope="all">全部</button></div>
       <label class="search"><i data-i="search"></i><input id="search" type="search" placeholder="搜索网格、材质、BRF" aria-label="搜索"></label>
       <select id="archive" aria-label="资源包"></select>
@@ -39,7 +42,7 @@
     </div>
     <div id="list" tabindex="0" role="listbox" aria-label="网格列表"><div id="spacer"></div></div>
   </aside>
-  <section class="center">
+  <section class="center" id="threeView">
     <div class="strip">
       <div class="tabs" id="modes"><button data-view="map" class="active">贴图</button><button data-view="clay">白模</button><button data-view="wire">线框</button></div>
       <span class="grow"></span>
@@ -70,6 +73,15 @@
       </div>
     </section>
   </section>
+  <section id="imageView" hidden>
+    <div class="strip">
+      <select id="channels" aria-label="贴图通道"><option value="rgba">RGBA</option><option value="rgb">RGB</option><option value="a">Alpha</option><option value="r">红色</option><option value="g">绿色</option><option value="b">蓝色</option></select>
+      <span class="grow"></span><button id="fitImage" class="active">适应窗口</button><button id="pixelSize">1∶1</button>
+    </div>
+    <div id="imageScroll"><canvas id="imageCanvas" hidden></canvas><span id="imageError"></span></div>
+    <div id="imageStats"></div>
+  </section>
+  <aside id="assetProps" hidden><h2><b id="assetTitle"></b><span id="assetNum"></span></h2><div id="assetDetails" class="body"></div></aside>
   <aside id="loadout" hidden><h2><b id="inspectorTitle"></b><span id="recordNum"></span></h2><div class="body" id="inspector"></div></aside>
   <aside id="props">
     <h2><b>模型属性</b><span id="origin"></span><button id="modify" hidden>编辑资源</button></h2>

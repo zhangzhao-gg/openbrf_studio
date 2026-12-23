@@ -70,7 +70,8 @@ fn find_game(module: &Path) -> Option<PathBuf> {
 
 #[derive(Default)]
 pub(crate) struct Textures {
-    shared: Files,
+    local: Files,
+    base: Files,
     adjacent: BTreeMap<PathBuf, Files>,
     hd: Files,
 }
@@ -78,8 +79,9 @@ impl Textures {
     pub fn names(&self, dir: &Path) -> Vec<&str> {
         let adjacent = self.adjacent.get(dir).into_iter().flat_map(|f| f.values());
         let names = self
-            .shared
+            .local
             .values()
+            .chain(self.base.values())
             .chain(adjacent)
             .chain(self.hd.values())
             .filter_map(|p| p.file_stem()?.to_str())
@@ -87,9 +89,17 @@ impl Textures {
         names.into_iter().collect()
     }
 
+    pub fn all(&self) -> impl Iterator<Item = &PathBuf> {
+        self.local
+            .values()
+            .chain(self.base.values())
+            .chain(self.adjacent.values().flat_map(|f| f.values()))
+            .chain(self.hd.values())
+    }
     pub fn resolve(&self, dir: &Path, name: &str) -> Option<&PathBuf> {
-        self.shared
+        self.local
             .get(name)
+            .or_else(|| self.base.get(name))
             .or_else(|| self.adjacent.get(dir)?.get(name))
             .or_else(|| self.hd.get(name))
     }
@@ -136,12 +146,10 @@ impl Project {
         if let Some(g) = &game {
             common = files(&g.join("CommonRes"), "brf")?;
             textures.hd = files(&g.join("TexturesHD"), "dds")?;
-            textures.shared = files(&g.join("Textures"), "dds")?;
+            textures.base = files(&g.join("Textures"), "dds")?;
         }
         // OpenBRF 预览始终检查 MOD 的 Textures，不依赖游戏的扫描开关。
-        textures
-            .shared
-            .extend(files(&root.join("Textures"), "dds")?);
+        textures.local = files(&root.join("Textures"), "dds")?;
         let local = files(&root.join("Resource"), "brf")?;
         let special = files(&root.join("Data"), "brf")?;
         let mut project = Self {

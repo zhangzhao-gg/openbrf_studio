@@ -22,9 +22,11 @@ openbrf-studio/
 │   ├── cli/            检索、检查和 PNG 出图参数
 │   ├── edit/           MOD 修改计划、校验、备份与回退
 │   ├── desktop/        受控的本地 PNG 导出
+│   ├── resources/      材质、贴图、引用和检查
 │   └── warband/        编译表与装备组合
 ├── tests/              端到端命令行测试与合成输入
 └── ui/                 资源浏览器与三维视口
+    ├── resources/      材质与 DDS 浏览和资源诊断
     ├── scene/          角色装配与动画求值
     └── workbench/      列表、检视、对比与时间轴
 ```
@@ -55,3 +57,5 @@ cargo clippy --locked --all-targets --features custom-protocol -- -D warnings
 2026-12-24 提供面向 Agent 的查询、反查、检查与渲染命令。
 
 2026-12-24 在桌面和 CLI 加入材质、贴图通道与模型变换的预览、确认、备份及多步回退。
+
+2026-12-24 加入材质和贴图独立浏览、反向定位、诊断、分块纹理解码及原尺寸导出。

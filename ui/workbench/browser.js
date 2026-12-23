@@ -7,19 +7,23 @@
 const $=id=>document.getElementById(id)
 export const slots={head:'头部',body:'身体',hands:'手部',feet:'腿部',melee:'近战',ranged:'远程',ammo:'弹药',shield:'盾牌',horse:'坐骑',other:'其他',face:'面部',hair:'发型',beard:'胡须'}
 export const kinds=['未分类','坐骑','单手武器','双手武器','长杆武器','箭','弩矢','盾牌','弓','弩','投掷武器','货物','头盔','护甲','靴子','手套','手枪','火枪','弹药','动物','书籍']
-const names={mesh:'资源浏览器',item:'装备列表',troop:'兵种列表'}
-const tabs={mesh:{mod:'模组',base:'本体',all:'全部'},item:{all:'全部',weapon:'武器',armor:'防具'},troop:{unit:'士兵',hero:'英雄',all:'全部'}}
-const prompts={mesh:'搜索网格、材质、BRF',item:'搜索装备、模型、编号',troop:'搜索兵种、阵营、编号'}
-const defaultScope={mesh:'mod',item:'all',troop:'unit'}
+const isAsset=page=>['mesh','material','texture'].includes(page)
+const names={mesh:'资源浏览器',material:'材质库',texture:'贴图库',item:'装备列表',troop:'兵种列表'}
+const sources={mod:'模组',base:'本体',all:'全部'}
+const tabs={mesh:sources,material:sources,texture:sources,item:{all:'全部',weapon:'武器',armor:'防具'},troop:{unit:'士兵',hero:'英雄',all:'全部'}}
+const prompts={material:'搜索材质、着色器、贴图',texture:'搜索贴图、DDS 文件、BRF',mesh:'搜索网格、材质、BRF',item:'搜索装备、模型、编号',troop:'搜索兵种、阵营、编号'}
+const defaultScope={mesh:'mod',material:'mod',texture:'mod',item:'all',troop:'unit'}
 export const normalize=s=>String(s).toLowerCase().replace(/\s+/g,'')
 export function createBrowser(onSelect,icon){
   const box=$('list')
   const memory={}
-  let data,roster,groups,page,scope,filtered=[],selected=-1,height=35
+  let data,roster,groups,page,scope,libraryPage='mesh',filtered=[],selected=-1,height=35
   function load(next,focus){
     data=next;roster=data.roster
-    groups={mesh:data.meshes,item:roster.items,troop:roster.troops}
-    for(const b of $('pages').children)b.disabled=!groups[b.dataset.page].length
+    groups={mesh:data.meshes,material:data.materials,texture:data.textures,item:roster.items,troop:roster.troops}
+    libraryPage=['mesh','material','texture'].find(k=>groups[k].length)??'mesh'
+    for(const b of $('pages').children)b.disabled=!groups[b.dataset.page==='mesh'?libraryPage:b.dataset.page].length
+    for(const b of $('assetKind').children)b.disabled=!groups[b.value].length
     for(const k of Object.keys(memory))delete memory[k]
     page=null
     if(focus){
@@ -28,19 +32,23 @@ export function createBrowser(onSelect,icon){
     }
     const example=roster.troops.find(t=>!(t.flags&0x30)&&t.level>0&&t.guaranteed.includes('body')&&t.inventory.some(i=>roster.items[i]?.kind===17)&&t.inventory.some(i=>roster.items[i]?.slot==='head'))
     if(example && data.skeletons.length)go('troop',example.index)
-    else go('mesh')
+    else go(libraryPage)
   }
   function go(to,id){
     if(page)memory[page]={scope,q:$('search').value,pack:$('archive').value,selected}
     page=to
     const prior=memory[to]
-    height=page==='mesh'?35:49
-    for(const b of $('pages').children)b.classList.toggle('active',b.dataset.page===page)
+    const asset=isAsset(page)
+    if(asset)libraryPage=page
+    $('assetKind').hidden=!asset
+    $('assetKind').value=libraryPage
+    height=asset?35:49
+    for(const b of $('pages').children)b.classList.toggle('active',b.dataset.page===(asset?'mesh':page))
     $('listTitle').textContent=names[page]
     $('search').placeholder=prompts[page]
     $('lodRow').hidden=page!=='mesh'
     $('search').value=id==null?prior?.q??'':''
-    const scope0=page==='mesh'&&!data.summary.archives.some(a=>a.origin==='mod')?'all':defaultScope[page]
+    const scope0=asset&&!groups[page].some(m=>assetOrigin(m)==='mod')?'all':defaultScope[page]
     const target=id==null?prior?.selected:id
     if(id!=null && page==='mesh' && /\.lod\d/i.test(groups.mesh[id]?.name))$('lod').checked=true
     const start=id==null?prior?.scope??scope0:page==='troop'?(groups.troop[id]?.flags&16?'hero':'unit'):'all'
@@ -56,23 +64,28 @@ export function createBrowser(onSelect,icon){
       return b
     }))
     const combo=$('archive')
-    combo.replaceChildren(new Option({mesh:'所有资源包',item:'全部类型',troop:'全部阵营'}[page],''))
-    if(page==='mesh')data.summary.archives.forEach((a,i)=>{
-      if(scope==='all'||scope===a.origin)combo.add(new Option(a.file,String(i)))
-    })
+    combo.replaceChildren(new Option(isAsset(page)?'所有资源包':page==='item'?'全部类型':'全部阵营',''))
+    if(isAsset(page)){
+      const sources=new Set(groups[page].filter(inScope).map(m=>m.source))
+      if(sources.has(null))combo.add(new Option('独立 DDS 文件','-1'))
+      data.summary.archives.forEach((a,i)=>{if(sources.has(i))combo.add(new Option(a.file,String(i)))})
+    }
     if(page==='troop')for(const f of roster.factions)combo.add(new Option(f.name,String(f.index)))
     if(page==='item')kinds.forEach((k,i)=>{if(roster.items.some(it=>it.kind===i&&inScope(it)))combo.add(new Option(k,String(i)))})
     combo.value=pack??''
     filter(id)
   }
+  function assetOrigin(m){
+    return m.origin??data.summary.archives[m.source]?.origin
+  }
   function inScope(m){
     if(scope==='all')return true
-    if(page==='mesh')return data.summary.archives[m.source].origin===scope
+    if(isAsset(page))return assetOrigin(m)===scope
     if(page==='troop')return !!(m.flags&16)===(scope==='hero')
     return scope==='weapon'?['melee','ranged','ammo','shield'].includes(m.slot):m.kind>=12&&m.kind<=15
   }
   function searchText(m){
-    if(page==='mesh')return [m.name,m.material,data.summary.archives[m.source].file]
+    if(isAsset(page))return [m.name,m.material,m.shader,m.file,...(m.maps??[]),data.summary.archives[m.source]?.file]
     const extra=page==='item'?[kinds[m.kind],...m.models.map(x=>x.name)]:[roster.factions[m.faction]?.name]
     return [m.id,m.label,m.name,...extra]
   }
@@ -81,7 +94,7 @@ export function createBrowser(onSelect,icon){
     filtered=[]
     groups[page].forEach((m,i)=>{
       if(!inScope(m))return
-      const group=page==='mesh'?m.source:page==='troop'?m.faction:m.kind
+      const group=isAsset(page)?(m.source??-1):page==='troop'?m.faction:m.kind
       if(pack!=='' && group!==Number(pack))return
       if(page==='mesh'&&!$('lod').checked&&/\.lod\d/i.test(m.name))return
       if(q && String(i)!==q.replace(/^#/,'') && !searchText(m).some(s=>s&&normalize(s).includes(q)))return
@@ -105,10 +118,11 @@ export function createBrowser(onSelect,icon){
     b.style.height=height+'px'
     b.setAttribute('role','option')
     b.setAttribute('aria-selected',String(id===selected))
-    b.title=page==='mesh'?record.name+' / '+data.summary.archives[record.source].file:record.id+' / '+record.label
+    b.title=isAsset(page)?record.name+' / '+(data.summary.archives[record.source]?.file??record.folder):record.id+' / '+record.label
     b.onclick=()=>{choose(id);box.focus({preventScroll:true})}
-    if(page==='mesh'){
-      b.innerHTML='<i>'+icon('cube')+'</i><span></span>'
+    if(isAsset(page)){
+      b.innerHTML='<i>'+icon({mesh:'cube',texture:'picture',material:'ball'}[page])+'</i><span></span>'
+      if(page==='texture'&&!record.file)b.classList.add('unresolved')
       b.lastChild.textContent=record.name
     }else{
       const faction=roster.factions[record.faction]
@@ -136,6 +150,7 @@ export function createBrowser(onSelect,icon){
     choose(filtered[i])
   }
   $('archive').onchange=$('lod').onchange=$('search').oninput=()=>filter()
-  for(const b of $('pages').children)b.onclick=()=>go(b.dataset.page)
+  for(const b of $('pages').children)b.onclick=()=>go(b.dataset.page==='mesh'?libraryPage:b.dataset.page)
+  $('assetKind').onchange=()=>go($('assetKind').value)
   return {load,go}
 }

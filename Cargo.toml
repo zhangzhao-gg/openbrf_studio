@@ -17,6 +17,8 @@ sha2 = "0.11"
 tauri = { version = "2", optional = true, features = ["wry"] }
 rfd = { version = "0.15", optional = true }
 texpresso = "2"
+png = "0.18"
+zune-jpeg = { version = "0.5", default-features = false, features = ["std"] }
 
 [build-dependencies]
 tauri-build = {version = "2", optional = true, features = [] }

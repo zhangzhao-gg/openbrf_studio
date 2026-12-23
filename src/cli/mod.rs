@@ -11,7 +11,7 @@ mod render;
 
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Subcommand};
-use openbrf_studio::{Catalog, warband::Selection};
+use openbrf_studio::{Catalog, resources, warband::Selection};
 use serde_json::{Value, json};
 
 #[derive(Args, Debug, Default)]
@@ -96,13 +96,19 @@ pub enum Action {
     },
     /// 反查可能受影响的网格、物品和兵种
     Uses {
-        kind: query::Reference,
+        kind: resources::Reference,
         name: String,
     },
-    /// 检查模型、装备和贴图，--deep 额外解码所有网格和骨骼动画
+    /// 检查模型、装备和贴图，--deep 额外解码所有基础网格、贴图和骨骼动画
     Check {
         #[arg(long)]
         deep: bool,
+    },
+    /// 查看原始纹理元数据，可按原始分辨率导出 PNG
+    Texture {
+        name: String,
+        #[arg(long)]
+        out: Option<std::path::PathBuf>,
     },
     /// 导出单个网格的原始几何、材质和蒙皮信息到标准输出
     Geometry {
@@ -132,8 +138,13 @@ impl Action {
                 wearer,
                 outfit,
             } => c.preview(&outfit.selection(c, None, Some(item), wearer.as_deref())?)?,
-            Self::Uses { kind, name } => query::users(c, *kind, name)?,
-            Self::Check { deep } => query::check(c, *deep)?,
+            Self::Uses { kind, name } => resources::users(c, *kind, name)?,
+            Self::Check { deep } => resources::check(c, *deep)?,
+            Self::Texture { name, out } => {
+                let id = c.image_id(name)?;
+                let meta = c.image_info(id, out.as_deref())?;
+                json!({"index":id,"image":c.images[id],"info":meta,"path":out})
+            }
             Self::Geometry {
                 mesh,
                 archive,

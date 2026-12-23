@@ -9,6 +9,7 @@ mod brf;
 mod dds;
 pub mod edit;
 mod project;
+pub mod resources;
 pub mod warband;
 use anyhow::{Context, Result, ensure};
 pub use brf::{Animation, Bone, Bounds, Clip, Geometry, Material, Mesh, Skeleton};
@@ -47,6 +48,7 @@ pub struct Summary {
     pub mesh_count: usize,
     pub material_count: usize,
     pub texture_count: usize,
+    pub dds_count: usize,
     pub item_count: usize,
     pub troop_count: usize,
     pub warnings: Vec<String>,
@@ -58,6 +60,7 @@ pub struct Catalog {
     pub meshes: Vec<Entry<Mesh>>,
     pub skeletons: Vec<Entry<Skeleton>>,
     pub animations: Vec<Entry<Animation>>,
+    pub images: Vec<resources::Image>,
     materials: HashMap<String, Vec<Entry<Material>>>,
     textures: project::Textures,
     root: PathBuf,
@@ -117,7 +120,8 @@ impl Catalog {
         let mut animations = vec![];
         let mut materials: HashMap<String, Vec<Entry<Material>>> = HashMap::new();
         let mut archives = vec![];
-        let (mut material_count, mut texture_count) = (0, 0);
+        let mut material_count = 0;
+        let mut images = vec![];
         for (path, line) in p.archives {
             let source = archives.len();
             let bytes = fs::read(&path).with_context(|| path.display().to_string())?;
@@ -146,7 +150,18 @@ impl Catalog {
                     .into_iter()
                     .map(|record| Entry { source, record }),
             );
-            texture_count += bank.textures.len();
+            for (name, flags) in bank.textures {
+                let dir = archives[source].path.parent().context("BRF 缺少父目录")?;
+                let file = p.textures.resolve(dir, &key(&name));
+                images.push(resources::Image::definition(
+                    &p.root,
+                    &archives[source],
+                    source,
+                    name,
+                    flags,
+                    file,
+                ));
+            }
             material_count += bank.materials.len();
             for record in bank.materials {
                 materials
@@ -156,6 +171,8 @@ impl Catalog {
             }
         }
         let roster = warband::Roster::load(&p.root, &meshes, &animations);
+        let texture_count = images.len();
+        resources::include_extra_files(&p.root, &p.textures, &mut images);
         let summary = Summary {
             item_count: roster.items.len(),
             troop_count: roster.troops.len(),
@@ -167,6 +184,7 @@ impl Catalog {
             mesh_count: meshes.len(),
             material_count,
             texture_count,
+            dds_count: p.textures.all().count(),
         };
         Ok(Self {
             summary,
@@ -175,6 +193,7 @@ impl Catalog {
             skeletons,
             animations,
             materials,
+            images,
             textures: p.textures,
             root: p.root,
         })

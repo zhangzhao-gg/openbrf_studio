@@ -14,6 +14,7 @@ use std::{
 use tauri::State;
 mod edit;
 mod export;
+mod resources;
 pub use export::Export;
 type Reply<T> = Result<T, String>;
 
@@ -164,11 +165,17 @@ pub fn launch(
             catalog,
         }))
         .invoke_handler(tauri::generate_handler![
+            resources::asset_index,
+            resources::read_dds,
+            resources::image_info,
+            resources::resource_users,
+            resources::diagnostics,
             edit::edit_options,
             edit::edit_plan,
             edit::material_preview,
             export::export_job,
             export::finish_export,
+            export::save_preview,
             load_project,
             inspect_mesh,
             geometry,
