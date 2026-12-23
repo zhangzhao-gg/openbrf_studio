@@ -14,7 +14,9 @@ use std::path::Path;
 pub struct Mesh {
     pub name: String,
     pub material: String,
+    pub points: u32,
     pub vertices: u32,
+    pub bounds: Option<Bounds>,
     pub triangles: u32,
     pub bones: u32,
     pub morphs: u32,
@@ -32,6 +34,41 @@ pub struct Material {
     pub shader: String,
     pub maps: [String; 5],
     pub flags: u32,
+    pub specular: [f32; 4],
+}
+
+// 首帧所有位置点都参与计算，包括未被三角面引用的点。对外使用磁盘 XYZ。
+#[derive(Serialize, Debug)]
+pub struct Bounds {
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+    pub size: [f32; 3],
+    pub center: [f32; 3],
+}
+
+fn bounds(bytes: &[u8]) -> Result<Option<Bounds>> {
+    if bytes.is_empty() {
+        return Ok(None);
+    }
+    let mut min = [f32::INFINITY; 3];
+    let mut max = [f32::NEG_INFINITY; 3];
+    for point in bytes.chunks_exact(12) {
+        for (axis, value) in point.chunks_exact(4).enumerate() {
+            let n = f32::from_le_bytes(value.try_into()?);
+            ensure!(n.is_finite(), "非有限位置");
+            min[axis] = min[axis].min(n);
+            max[axis] = max[axis].max(n);
+        }
+    }
+    let size: [f32; 3] = std::array::from_fn(|i| max[i] - min[i]);
+    ensure!(size.iter().all(|x| x.is_finite()), "包围盒尺寸溢出");
+    let center = std::array::from_fn(|i| min[i] + size[i] * 0.5);
+    Ok(Some(Bounds {
+        min,
+        max,
+        size,
+        center,
+    }))
 }
 
 #[derive(Default, Debug)]
@@ -46,6 +83,8 @@ pub struct Geometry {
     pub positions: Vec<f32>,
     pub normals: Vec<f32>,
     pub uv: Vec<f32>,
+    pub colors: Vec<u8>,
+    pub tangents: Vec<f32>,
     pub indices: Vec<u32>,
 }
 
@@ -112,13 +151,16 @@ impl<'a> Reader<'a> {
         };
         let material = self.text()?;
         let offset = size - self.0.len();
-        self.table(12)?;
+        let points = self.int()?;
+        let bounds = bounds(self.take((points as usize).checked_mul(12).context("位置表过长")?)?)?;
         let (bones, morphs) = self.skip_frames()?;
         let vertices = self.table(stride)?;
         let triangles = self.table(12)?;
         Ok(Mesh {
             name,
             material,
+            points,
+            bounds,
             vertices,
             triangles,
             bones,
@@ -200,12 +242,16 @@ pub fn parse(bytes: &[u8]) -> Result<Bank> {
                     let flags = r.int()?;
                     let shader = r.text()?;
                     let maps = [r.text()?, r.text()?, r.text()?, r.text()?, r.text()?];
-                    r.take(16)?;
+                    let mut specular = [0.0; 4];
+                    for value in &mut specular {
+                        *value = f32::from_bits(r.int()?);
+                    }
                     bank.materials.push(Material {
                         name,
                         shader,
                         maps,
                         flags,
+                        specular,
                     });
                 }
                 _ => r.skip_record(kind)?,
@@ -235,7 +281,8 @@ impl Mesh {
     fn decode(&self, bytes: &[u8]) -> Result<Geometry> {
         let mut r = Reader(bytes);
         let n = r.int()? as usize;
-        let points = r.take(n * 12)?;
+        ensure!(n == self.points as usize, "位置表已改变，请重新载入");
+        let points = r.take(n.checked_mul(12).context("位置表过长")?)?;
         r.skip_frames()?;
         ensure!(r.int()? == self.vertices, "网格已改变，请重新载入");
         let mut geo = Geometry::default();
@@ -243,12 +290,18 @@ impl Mesh {
             let idx = r.int()? as usize;
             ensure!(idx < n, "位置索引越界");
             floats(&points[idx * 12..idx * 12 + 12], &mut geo.positions)?;
-            r.take(4)?;
+            let color = r.take(4)?;
+            geo.colors.extend([color[2], color[1], color[0]]);
             floats(r.take(12)?, &mut geo.normals)?;
             if self.stride == 41 {
-                r.take(13)?;
+                floats(r.take(12)?, &mut geo.tangents)?;
+                // BRF 轴交换会反转叉积的方向。
+                geo.tangents
+                    .push(if r.take(1)?[0] == 0 { 1.0 } else { -1.0 });
             }
             floats(r.take(8)?, &mut geo.uv)?;
+            let v = geo.uv.last_mut().unwrap();
+            *v = 1.0 - *v;
             if self.stride == 36 {
                 r.take(8)?;
             }
@@ -299,6 +352,8 @@ mod tests {
         let mesh = Mesh {
             name: "sample".into(),
             material: "cloth".into(),
+            points: 1,
+            bounds: None,
             vertices: 2,
             triangles: 1,
             bones: 0,
@@ -309,10 +364,22 @@ mod tests {
         };
         let g = mesh.decode(&data).unwrap();
         assert_eq!(g.positions, [1., 0., 0., 1., 0., 0.]);
-        assert_eq!(g.uv, [0., 0., 1., 0.]);
+        assert_eq!(g.uv, [0., 1., 1., 1.]);
         assert_eq!(g.indices, [0, 1, 0]);
         let last = data.len() - 4;
         data[last] = 2;
         assert!(mesh.decode(&data).is_err());
+    }
+
+    #[test]
+    fn bounds_keep_file_axes_and_offset() {
+        let data: Vec<u8> = [2.0f32, -4., 7., 6., 2., -1.]
+            .into_iter()
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        let b = bounds(&data).unwrap().unwrap();
+        assert_eq!(b.center, [4., -1., 3.]);
+        assert_eq!(b.size, [4., 6., 8.]);
+        assert!(bounds(&[]).unwrap().is_none());
     }
 }

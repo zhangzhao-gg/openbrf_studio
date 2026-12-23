@@ -87,10 +87,10 @@ async fn geometry(id: usize, state: State<'_, Shared>) -> Reply<Geometry> {
 }
 
 #[tauri::command]
-async fn texture(name: String, state: State<'_, Shared>) -> Reply<tauri::ipc::Response> {
+async fn texture(id: usize, name: String, state: State<'_, Shared>) -> Reply<tauri::ipc::Response> {
     let c = current(&state)?;
     tauri::async_runtime::spawn_blocking(move || {
-        c.texture(&name)
+        c.texture(id, &name)
             .map(tauri::ipc::Response::new)
             .map_err(|e| e.to_string())
     })

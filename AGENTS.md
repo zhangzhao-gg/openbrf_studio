@@ -37,3 +37,5 @@ cargo clippy --locked --all-targets --features custom-protocol -- -D warnings
 ```
 
 2026-12-24 建立只读查询库、JSON CLI 与桌面预览。
+
+2026-12-24 补齐首帧空间范围、OpenBRF 视角、材质优先级和多通道着色。

@@ -5,5 +5,6 @@
 - `style.css` 定义桌面布局、视觉样式和控件状态。
 - `app.js` 通过 Tauri 调用资源查询，管理选择状态并过滤过期响应。
 - `viewport.js` 使用 Three.js 按需绘制选中网格并回收 GPU 资源。
+- `material.js` 处理纹理通道、顶点色、透明和光照。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md

@@ -34,9 +34,13 @@ cargo build --release --locked --no-default-features
 - `trace` 按网格全名匹配，忽略 ASCII 大小写，返回所有匹配的网格、材质候选及对应的贴图通道。`file` 为空表示没有匹配到文件。
 - 省略 `--json` 可读文本。查询成功退出码为 0。运行时失败退出码为 1，JSON 模式下错误写入标准错误流。参数用法错误退出码为 2。
 
-## 范围与限制
+## 对照 OpenBRF 的预览约定
 
-- 首版只读，支持静态网格、白模、线框和第一张底色贴图。支持 DXT1、DXT3、DXT5 的首级 DDS，单边上限 8192，总像素上限 16,777,216。其余贴图通道用于检查，暂未模拟游戏着色器、骨骼动画和形变。
-- 先查找核心包，再按 `module.ini` 的声明顺序读取本体和 MOD 的资源包。材质默认展示首个候选，保留同名来源供核对。该顺序不保证等同于游戏运行时的最终选择。
-- 本体同名贴图优先用 `Textures`，缺失时查 `TexturesHD`。启用 `scan_module_textures = 1` 后，MOD 的同名贴图优先。
-- 项目不含游戏资源。格式和加载规则参考 [BRF 文件格式资料](https://github.com/Swyter/mab-tools/blob/master/mab_brf_file.bt) 与 [OpenBRF Redux](https://github.com/Swyter/openbrf-redux)。
+- 首帧中全部位置点参与包围盒计算，包括无三角面引用的位置。展开「空间范围」查看磁盘 XYZ 的尺寸、中心和上下界。点击「原点」显示真实偏移，坐标轴长 0.5。
+- 普通视图把文件坐标变为 `(-X,Z,Y)`，头盔视图保留 `(X,Y,Z)`。默认视野角 60°，相机距离为包围盒对角线的 0.78 倍。武器侧视是额外的便捷取景。切换视图不修改网格。
+- 位置和法线按原索引展开。纹理纵坐标翻转一次。使用顶点色、首张底色、法线、高光和常见的透明度标志。第二底色和环境贴图可单独检查。光照和特殊着色器仍为近似。
+- 核心包依次查找 MOD 的 Data、Resource 和本体的 CommonRes，再按 module.ini 声明加载资源。材质在当前 BRF 内取首个不区分大小写的同名定义，跨包取最后一个精确匹配。额外的同名候选可手动选择。
+- DDS 依次查找 MOD 的 Textures、本体的 Textures、当前 BRF 所在目录。额外支持本体 TexturesHD 兜底。预览不依赖游戏的 scan_module_textures 开关。
+- 支持 DXT1、DXT3、DXT5 的首级 DDS，单边上限 8192，总像素上限 16,777,216。项目不含游戏资源。
+
+格式参考 [BRF 文件资料](https://github.com/Swyter/mab-tools/blob/master/mab_brf_file.bt)。对照 [OpenBRF Redux](https://github.com/Swyter/openbrf-redux/tree/c7596ba57a9f9d7f0f5b5c0ded12451ab7011a03) 的 saveLoad.cpp、brfMesh.cpp、glwidgets.cpp、iniData.cpp 和 brfMaterial.cpp 实现静态预览。尚未做 Windows 原程序逐像素比对。

@@ -14,7 +14,7 @@ const icons = {
   grid:'M3 3h18v18H3Zm0 6h18M3 15h18M9 3v18m6-18v18',
   reload:'M20 4v6h-6m6 0a8 8 0 1 0 0 5',
   frame:'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6',
-  turn:'M3 10a9 9 0 1 1 5 10M3 4v6h6M9 10h6v6H9Z'
+
 }
 const icon = k => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"><path d="'+icons[k]+'"/></svg>'
 const $ = id => document.getElementById(id)
@@ -117,12 +117,27 @@ for(const b of $('modes').children) b.onclick=()=>{
   view?.material(b.dataset.view)
 }
 $('grid').onclick=()=>{$('grid').classList.toggle('active');view?.toggleGrid()}
-$('turn').onclick=()=>view?.turn()
+$('orientation').onchange=e=>view?.orientation(e.target.value)
+$('axes').onclick=()=>{$('axes').classList.toggle('active');view?.toggleOrigin()}
 $('reset').onclick=()=>view?.reset()
 window.onkeydown=e=>{
   if(e.target.tagName!=='INPUT' && e.key==='f' && !e.metaKey && !e.ctrlKey)view?.reset()
 }
 
+function showBounds(box) {
+  $('bounds').hidden=!box
+  if(!box)return
+  const table=$('sizes')
+  table.replaceChildren()
+  for(const [label,...values] of [['','X','Y','Z'],['尺寸',...box.size],['中心',...box.center],['最小',...box.min],['最大',...box.max]]){
+    const row=table.insertRow()
+    for(const v of [label,...values]){
+      const cell=row.insertCell()
+      cell.textContent=typeof v==='number'?v.toFixed(4):v
+      cell.title=String(v)
+    }
+  }
+}
 async function select(id){
   selected=id
   const gen=++revision
@@ -145,6 +160,7 @@ async function select(id){
       b.textContent=[mesh.vertices,mesh.triangles,mesh.bones,mesh.morphs][i].toLocaleString()
       d.append(label,b);return d
     }))
+    showBounds(mesh.bounds)
     $('material').textContent=mesh.material
     $('candidate').replaceChildren(...materials.map((m,i)=>new Option((i+1)+' · '+m.source.file,i)))
     $('candidate').disabled=materials.length<2
@@ -152,7 +168,7 @@ async function select(id){
     if(view) {
       try {
         const data = await invoke('geometry',{id})
-        if(gen===revision) view.show(data)
+        if(gen===revision) view.show(data,mesh.bounds)
       } catch(e){ if(gen===revision) $('notice').textContent=String(e) }
     }
     if(gen!==revision)return
@@ -163,7 +179,7 @@ async function select(id){
 function showMaterial(){
   const mat=active.materials[$('candidate').selectedIndex]
   const gen=++revision
-  view?.paint()
+  view?.configure(mat)
   $('maps').replaceChildren()
   $('shader').textContent=mat?.shader||'—'
   $('mapCount').textContent=mat?.maps.length||'0'
@@ -179,12 +195,12 @@ async function thumbnail(tex,gen){
   d.children[1].textContent=tex.file||tex.name
   $('maps').append(row)
   try {
-    const raw=await invoke('texture',{name:tex.name})
+    const raw=await invoke('texture',{id:selected,name:tex.name})
     const bytes=raw instanceof ArrayBuffer ? raw : Uint8Array.from(raw).buffer
     if(gen!==revision)return
     const h=new DataView(bytes),w=h.getUint32(0,true),y=h.getUint32(4,true)
     const pixels=new Uint8Array(bytes,8)
-    if(tex.slot==='diffuse')view?.paint(pixels,w,y)
+    view?.paint(tex.slot,pixels,w,y)
     const canvas=document.createElement('canvas')
     canvas.width=w;canvas.height=y
     canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(bytes,8),w,y),0,0)

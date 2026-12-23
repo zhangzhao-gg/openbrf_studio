@@ -68,12 +68,27 @@ fn find_game(module: &Path) -> Option<PathBuf> {
         .find(|p| p.join("CommonRes").is_dir())
 }
 
+#[derive(Default)]
+pub(crate) struct Textures {
+    shared: Files,
+    adjacent: BTreeMap<PathBuf, Files>,
+    hd: Files,
+}
+impl Textures {
+    pub fn resolve(&self, dir: &Path, name: &str) -> Option<&PathBuf> {
+        self.shared
+            .get(name)
+            .or_else(|| self.adjacent.get(dir)?.get(name))
+            .or_else(|| self.hd.get(name))
+    }
+}
+
 pub(crate) struct Project {
     pub root: PathBuf,
     pub game: Option<PathBuf>,
     pub archives: Vec<(PathBuf, Option<usize>)>,
     pub missing: Vec<String>,
-    pub textures: Files,
+    pub textures: Textures,
 }
 
 fn directives(ini: &str) -> impl Iterator<Item = (usize, bool, &str)> {
@@ -105,19 +120,16 @@ impl Project {
             None => find_game(&root),
         };
         let mut common = Files::new();
-        let mut textures = Files::new();
+        let mut textures = Textures::default();
         if let Some(g) = &game {
             common = files(&g.join("CommonRes"), "brf")?;
-            textures.extend(files(&g.join("TexturesHD"), "dds")?);
-            textures.extend(files(&g.join("Textures"), "dds")?);
+            textures.hd = files(&g.join("TexturesHD"), "dds")?;
+            textures.shared = files(&g.join("Textures"), "dds")?;
         }
-        let scan = ini
-            .lines()
-            .filter_map(|s| s.split('#').next()?.split_once('='))
-            .any(|(k, v)| k.trim() == "scan_module_textures" && v.trim() == "1");
-        if scan {
-            textures.extend(files(&root.join("Textures"), "dds")?);
-        }
+        // OpenBRF 预览始终检查 MOD 的 Textures，不依赖游戏的扫描开关。
+        textures
+            .shared
+            .extend(files(&root.join("Textures"), "dds")?);
         let local = files(&root.join("Resource"), "brf")?;
         let special = files(&root.join("Data"), "brf")?;
         let mut project = Self {
@@ -143,6 +155,15 @@ impl Project {
         for (line, is_mod, name) in directives(&ini) {
             let bank = if is_mod { &local } else { &common };
             project.add(bank.get(&name.to_ascii_lowercase()), name, Some(line));
+        }
+        for (path, _) in &project.archives {
+            let dir = path.parent().context("BRF 缺少父目录")?;
+            if !project.textures.adjacent.contains_key(dir) {
+                project
+                    .textures
+                    .adjacent
+                    .insert(dir.to_owned(), files(dir, "dds")?);
+            }
         }
         Ok(project)
     }

@@ -9,7 +9,7 @@ mod brf;
 mod dds;
 mod project;
 use anyhow::{Context, Result, ensure};
-pub use brf::{Geometry, Material, Mesh};
+pub use brf::{Bounds, Geometry, Material, Mesh};
 use serde::Serialize;
 use std::{
     collections::HashMap,
@@ -48,7 +48,7 @@ pub struct Catalog {
     pub summary: Summary,
     pub meshes: Vec<Entry<Mesh>>,
     materials: HashMap<String, Vec<Entry<Material>>>,
-    textures: project::Files,
+    textures: project::Textures,
     root: PathBuf,
 }
 
@@ -65,6 +65,8 @@ pub struct Candidate<'a> {
     pub source: &'a Source,
     pub name: &'a str,
     pub shader: &'a str,
+    pub flags: u32,
+    pub specular: [f32; 4],
     pub maps: Vec<Map<'a>>,
 }
 
@@ -146,13 +148,17 @@ impl Catalog {
     pub fn trace(&self, id: usize) -> Result<Trace<'_>> {
         let entry = self.meshes.get(id).context("无此网格")?;
         let mesh = &entry.record;
-        let materials = self
+        let definitions = self
             .materials
             .get(&mesh.material.to_ascii_lowercase())
-            .into_iter()
-            .flatten()
-            .map(|e| self.candidate(e))
+            .map_or(&[][..], Vec::as_slice);
+        let mut materials: Vec<_> = definitions
+            .iter()
+            .map(|e| self.candidate(e, entry.source))
             .collect();
+        if let Some(index) = preferred(definitions, entry.source, &mesh.material) {
+            materials[..=index].rotate_right(1);
+        }
         Ok(Trace {
             source: &self.summary.archives[entry.source],
             mesh,
@@ -160,14 +166,14 @@ impl Catalog {
         })
     }
 
-    fn candidate<'a>(&'a self, e: &'a Entry<Material>) -> Candidate<'a> {
+    fn candidate<'a>(&'a self, e: &'a Entry<Material>, source: usize) -> Candidate<'a> {
         let names = ["diffuse", "diffuse2", "normal", "environment", "specular"];
         let maps = names
             .into_iter()
             .zip(&e.record.maps)
             .filter(|(_, s)| !s.is_empty() && !s.eq_ignore_ascii_case("none"))
             .map(|(slot, name)| {
-                let file = self.textures.get(&key(name));
+                let file = self.texture_path(source, name);
                 Map {
                     slot,
                     name,
@@ -180,6 +186,8 @@ impl Catalog {
             source: &self.summary.archives[e.source],
             name: &e.record.name,
             shader: &e.record.shader,
+            flags: e.record.flags,
+            specular: e.record.specular,
             maps,
         }
     }
@@ -190,8 +198,13 @@ impl Catalog {
         e.record.geometry(p)
     }
 
-    pub fn texture(&self, name: &str) -> Result<Vec<u8>> {
-        let path = self.textures.get(&key(name)).context("找不到贴图")?;
+    fn texture_path(&self, source: usize, name: &str) -> Option<&PathBuf> {
+        let dir = self.summary.archives.get(source)?.path.parent()?;
+        self.textures.resolve(dir, &key(name))
+    }
+    pub fn texture(&self, id: usize, name: &str) -> Result<Vec<u8>> {
+        let source = self.meshes.get(id).context("无此网格")?.source;
+        let path = self.texture_path(source, name).context("找不到贴图")?;
         dds::rgba(path)
     }
 
@@ -206,4 +219,29 @@ impl Catalog {
         ensure!(!hits.is_empty(), "找不到网格 {name}");
         Ok(hits)
     }
+}
+
+// 当前 BRF 取首个不区分大小写的匹配，跨包索引取最后一个精确匹配。
+fn preferred(items: &[Entry<Material>], source: usize, name: &str) -> Option<usize> {
+    items
+        .iter()
+        .position(|e| e.source == source)
+        .or_else(|| items.iter().rposition(|e| e.record.name == name))
+}
+
+#[test]
+fn same_archive_beats_last_global_definition() {
+    let item = |source, name: &str| Entry {
+        source,
+        record: Material {
+            name: name.into(),
+            shader: String::new(),
+            maps: Default::default(),
+            flags: 0,
+            specular: [0.; 4],
+        },
+    };
+    let defs = [item(0, "a"), item(1, "A"), item(2, "a"), item(3, "A")];
+    assert_eq!(preferred(&defs, 1, "a"), Some(1));
+    assert_eq!(preferred(&defs, 4, "a"), Some(2));
 }

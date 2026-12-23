@@ -41,7 +41,8 @@
       <div class="tabs" id="modes"><button data-view="map" class="active">贴图</button><button data-view="clay">白模</button><button data-view="wire">线框</button></div>
       <span class="grow"></span>
       <button id="grid" title="网格地面" class="active"><i data-i="grid"></i></button>
-      <button id="turn" title="旋转模型 90°"><i data-i="turn"></i></button>
+      <select id="orientation" aria-label="模型视图"><option value="standard">普通视图</option><option value="helmet">头盔视图</option><option value="side">武器侧视</option></select>
+      <button id="axes" title="查看模型相对文件原点的位置，轴长 0.5">原点</button>
       <button id="reset" title="回到初始视角 (F)"><i data-i="frame"></i></button>
     </div>
     <div id="viewport">
@@ -54,6 +55,7 @@
     <h2>模型属性 <span id="origin"></span></h2>
     <div class="body">
       <section id="stats"></section>
+      <details id="bounds"><summary>空间范围 · XYZ</summary><table id="sizes"></table></details>
       <h3>材质</h3>
       <div class="field" id="material"></div>
       <label for="candidate">定义来源</label>

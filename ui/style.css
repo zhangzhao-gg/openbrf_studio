@@ -82,3 +82,10 @@ dialog{background:var(--panel);border:1px solid #515d69;border-radius:10px;paddi
 dialog::backdrop{background:#080d15aa}
 #detail{max-height:74vh;overflow:auto;white-space:pre-line;user-select:text;padding:16px}
 #detail canvas{display:block;max-width:76vw;max-height:65vh;margin:auto;object-fit:contain}
+#orientation{width:98px;height:30px}
+#bounds{margin-top:14px;font-size:12px;color:var(--muted)}
+summary{cursor:pointer}
+#sizes{width:100%;text-align:right;font:11px ui-monospace,monospace;margin-top:8px;user-select:text}
+#sizes td:first-child{white-space:nowrap;text-align:left}
+#sizes tr:nth-child(2){color:var(--gold)}
+@media(max-width:1060px){.center .strip button{padding:6px}.center .tabs button{padding:4px 8px}}
