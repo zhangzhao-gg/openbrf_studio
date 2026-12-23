@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 进程参数或系统保存窗口、WebGL 画布及 DDS 图像
- * [OUTPUT]: 新建的本地 PNG、结构化状态、进程退出码
+ * [OUTPUT]: 新建的本地 PNG、指定网格编号、结构化状态和进程退出码
  * [POS]: 桌面和 render 子命令共用的 PNG 文件输出
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -113,7 +113,7 @@ pub(super) fn finish_export(
             if j.as_json {
                 println!(
                     "{}",
-                    json!({"path":j.path,"width":j.job["width"],"height":j.job["height"],"warnings":warnings})
+                    json!({"path":j.path,"width":j.job["width"],"height":j.job["height"],"meshes":j.job["meshes"],"warnings":warnings})
                 );
             } else {
                 println!("已导出 {}", j.path.display());

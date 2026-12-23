@@ -1,30 +1,22 @@
 /*
- * [INPUT]: Rust 一次性出图请求、角色和网格
+ * [INPUT]: Rust 一次性出图请求、角色与共享坐标的网格组
  * [OUTPUT]: PNG 像素或明确的失败原因
  * [POS]: 无界面出图与桌面共用同一套场景和着色器
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 import { createViewport } from '../viewport.js'
 import { createActor } from './actor.js'
-import { createAssets, decodePixels } from './assets.js'
+import { createAssets } from './assets.js'
+import { assemble } from '../meshes/assembly.js'
 import { suggested, horseAction, supports } from '../workbench/player.js'
 
 async function exportedMesh(job, view, invoke, warnings) {
-  const id = job.mesh
-  const { mesh, materials } = await invoke('inspect_mesh', { id })
-  view.show(await invoke('geometry', { id }), mesh.bounds)
+  const bundle = assemble(job.meshes, invoke, createAssets(invoke), view.draw)
+  await bundle.ready
+  for (const error of bundle.errors) warnings.add(error)
+  if (bundle.small) warnings.add('大量网格使用小尺寸贴图')
   view.orientation(job.orientation)
-  view.configure(materials[0])
-  if (!materials.length) warnings.add('缺少材质 ' + mesh.material)
-  for (const map of materials[0]?.maps ?? []) {
-    if (!['diffuse', 'normal', 'specular'].includes(map.slot)) continue
-    try {
-      const { pixels, width, height } = decodePixels(await invoke('texture', { id, name: map.name }))
-      view.paint(map.slot, pixels, width, height)
-    } catch (e) {
-      warnings.add(map.name + ' · ' + String(e))
-    }
-  }
+  view.show(bundle)
 }
 
 async function exportedActors(job, view, invoke, warnings) {
@@ -74,7 +66,7 @@ export async function exportScene(job, invoke, host) {
     error = ''
   try {
     const view = createViewport(host)
-    if (job.mesh != null) await exportedMesh(job, view, invoke, warnings)
+    if (job.meshes.length) await exportedMesh(job, view, invoke, warnings)
     else await exportedActors(job, view, invoke, warnings)
     view.material(job.mode)
     image = view.exportImage(job)

@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 命令行参数和 Catalog
- * [OUTPUT]: 桌面会话、资源查询、渲染和编辑结果
+ * [OUTPUT]: 带初始网格选集的桌面会话、资源查询、渲染和编辑结果
  * [POS]: 二进制程序入口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -39,10 +39,15 @@ fn run(args: Args) -> Result<()> {
         args.game.as_deref(),
     )?;
     #[cfg(feature = "desktop")]
-    if let Action::Render(render) = action {
-        let job = render.prepare(&cat, args.json)?;
-        return desktop::launch(args.module, args.game, Some((cat, job)));
+    {
+        let task = match action {
+            Action::Render(render) => desktop::Task::Export(render.prepare(&cat, args.json)?),
+            Action::View(meshes) => desktop::Task::View(meshes.resolve(&cat)?),
+            other => return other.run(&cat, args.json),
+        };
+        desktop::launch(args.module, args.game, Some((cat, task)))
     }
+    #[cfg(not(feature = "desktop"))]
     action.run(&cat, args.json)
 }
 fn main() {

@@ -1,0 +1,96 @@
+/*
+ * [INPUT]: 列表选中状态、整组操作、精度和分件属性
+ * [OUTPUT]: 默认多选、当前分件和可用操作的视觉反馈
+ * [POS]: 资源浏览器和模型属性栏共用样式
+ * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+ */
+#lodRow,
+#levelControl {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  min-height: 24px;
+}
+#lodRow .check {
+  white-space: nowrap;
+}
+#meshGroup,
+#isolate,
+#clearMeshes,
+#meshWarnings {
+  color: var(--gold);
+  font-size: 12px;
+  padding: 4px 7px;
+  background: #f3bd7912;
+  border: 1px solid #f3bd7924;
+}
+#meshGroup:disabled {
+  color: var(--muted);
+  opacity: 1;
+  cursor: default;
+  border-color: transparent;
+  background: transparent;
+}
+#meshGroup:hover:enabled,
+#isolate:hover,
+#clearMeshes:hover,
+#meshWarnings:hover {
+  background: #f3bd7925;
+}
+#list .row.mesh {
+  padding-right: 11px;
+}
+.row.mesh::after {
+  content: '';
+  flex: none;
+  margin-left: auto;
+  width: 12px;
+  height: 12px;
+  border: 1px solid #536171;
+  border-radius: 3px;
+}
+.row.mesh.preview {
+  box-shadow: inset 3px 0 #96a8ba;
+  background: #29323c;
+  color: var(--bright);
+}
+.row.mesh.active::after {
+  border-color: var(--gold);
+  background: var(--gold)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath fill='none' stroke='%232b2114' stroke-width='2' d='m2 7 3.5 3.5L12 3.5'/%3E%3C/svg%3E")
+    center / 12px no-repeat;
+}
+.row.mesh.active.secondary {
+  background: #f3bd7912;
+  box-shadow: none;
+  color: #e4c49b;
+}
+.row.mesh:hover {
+  background: #41444a;
+}
+.row.mesh:hover::after {
+  border-color: var(--gold);
+}
+#selectionHint {
+  padding: 9px 12px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+#levelControl {
+  margin-bottom: 12px;
+  white-space: nowrap;
+  gap: 12px;
+}
+#meshWarnings {
+  margin: 10px 0;
+}
+#partSource {
+  color: var(--muted);
+  font-size: 11px;
+  margin: 6px 0 0;
+  line-height: 1.6;
+}

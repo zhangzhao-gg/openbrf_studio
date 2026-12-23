@@ -18,9 +18,9 @@ openbrf-studio/
 ├── icon.svg            应用图标源文件
 ├── icons/              macOS、Windows 和 Linux 图标
 ├── src/                文件解析、查询库、命令行和桌面通信
-│   ├── brf/            骨骼、权重、网格形变与动作轨道
+│   ├── brf/            网格分件、LOD、骨骼、权重、形变与动作轨道
 │   ├── dds/            未压缩和特殊编码的图像解码
-│   ├── cli/            检索、检查和 PNG 出图参数
+│   ├── cli/            检索、检查、交互预览和 PNG 出图参数
 │   ├── edit/           MOD 修改计划、校验、备份与回退
 │   ├── desktop/        受控的本地 PNG 导出
 │   ├── resources/      材质、贴图、引用和检查
@@ -28,6 +28,7 @@ openbrf-studio/
 ├── tests/              命令行、修改回退与场景回归测试
 │   └── support/        本地合成测试数据
 └── ui/                 资源浏览器与三维视口
+    ├── meshes/         网格多选、同级分件、共享坐标合看与组合属性
     ├── resources/      材质、单帧与序列 DDS 浏览和资源诊断
     ├── scene/          角色装配、动画求值、取景与部件选择
     └── workbench/      列表、检视、对比与时间轴
@@ -67,3 +68,5 @@ cargo clippy --locked --all-targets --features custom-protocol -- -D warnings
 2026-12-24 实现兵种两组脸型、形变帧混合、并排共用相机和部件定位，补充场景与纹理通道测试。
 
 2026-12-24 支持 BRF 多帧贴图、缺帧检测、单帧导出和反查，避免同一目录重复统计。
+
+2026-12-24 网格默认点选增减，支持同包同级分件合看和已有 LOD 切换。view 和 render 共用选集与场景。

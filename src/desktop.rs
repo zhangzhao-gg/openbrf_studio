@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Tauri、rfd 与 Catalog
- * [OUTPUT]: 窗口、目录选择、资源查询与确认后编辑
+ * [OUTPUT]: 初始网格选集、窗口、目录选择、资源查询与确认后编辑
  * [POS]: 界面与资源库的通信层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -18,7 +18,13 @@ mod resources;
 pub use export::Export;
 type Reply<T> = Result<T, String>;
 
+pub enum Task {
+    View(Vec<usize>),
+    Export(Export),
+}
+
 struct Session {
+    initial_meshes: Vec<usize>,
     module: Option<PathBuf>,
     game: Option<PathBuf>,
     catalog: Option<Arc<Catalog>>,
@@ -38,7 +44,9 @@ async fn load_project(mode: String, state: State<'_, Shared>) -> Reply<Option<Va
     if mode == "startup"
         && let Ok(c) = current(&state)
     {
-        return Ok(Some(c.library()));
+        let mut data = c.library();
+        data["initial_meshes"] = json!(state.lock().unwrap().initial_meshes);
+        return Ok(Some(data));
     }
     let (mut module, mut game) = {
         let s = state.lock().unwrap();
@@ -75,6 +83,7 @@ async fn load_project(mode: String, state: State<'_, Shared>) -> Reply<Option<Va
     .await
     .map_err(|e| e.to_string())??;
     *state.lock().unwrap() = Session {
+        initial_meshes: Vec::new(),
         module,
         game,
         catalog: Some(catalog),
@@ -137,18 +146,20 @@ async fn texture(
 pub fn launch(
     module: Option<PathBuf>,
     game: Option<PathBuf>,
-    task: Option<(Catalog, Export)>,
+    task: Option<(Catalog, Task)>,
 ) -> anyhow::Result<()> {
     let mut ctx = tauri::generate_context!();
-    let exporting = task.is_some();
+    let (catalog, initial_meshes, export) = match task {
+        Some((c, Task::View(ids))) => (Some(Arc::new(c)), ids, None),
+        Some((c, Task::Export(job))) => (Some(Arc::new(c)), Vec::new(), Some(job)),
+        None => (None, Vec::new(), None),
+    };
+    let exporting = export.is_some();
     if exporting {
         let w = &mut ctx.config_mut().app.windows[0];
         w.visible = false;
         w.focus = false;
     }
-    let (catalog, export) = task
-        .map(|(c, j)| (Some(Arc::new(c)), Some(j)))
-        .unwrap_or_default();
     tauri::Builder::default()
         .manage(export)
         .setup(move |app| {
@@ -165,6 +176,7 @@ pub fn launch(
             Ok(())
         })
         .manage(Mutex::new(Session {
+            initial_meshes,
             module,
             game,
             catalog,

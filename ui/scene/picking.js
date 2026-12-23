@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 画布点击位置、左右视口与当前姿态的世界顶点
- * [OUTPUT]: 最靠近镜头的装备部件
+ * [OUTPUT]: 最靠近镜头的装备部件或静态网格
  * [POS]: 三维选择与界面资源跳转之间的边界
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -44,13 +44,14 @@ export function pickPart(group, camera, uv) {
   return part
 }
 
-export function bindPicking(canvas, camera, getActors) {
+export function bindPicking(canvas, camera, getActors, getMeshes = () => null) {
   let start
   canvas.addEventListener('pointerdown', (e) => {
     start = e.button === 0 ? [e.clientX, e.clientY] : null
   })
   canvas.addEventListener('pointerup', (e) => {
-    const actors = getActors()
+    const group = getMeshes()
+    const actors = group ? [{ group }] : getActors()
     if (!actors.length || !start || Math.hypot(e.clientX - start[0], e.clientY - start[1]) > 4) return
     start = null
     const rect = canvas.getBoundingClientRect()
@@ -59,6 +60,8 @@ export function bindPicking(canvas, camera, getActors) {
     if (!actors[i]) return
     const uv = new T.Vector2((col - i) * 2 - 1, 1 - (2 * (e.clientY - rect.top)) / rect.height)
     const detail = pickPart(actors[i].group, camera, uv)
-    canvas.dispatchEvent(new CustomEvent('studio-part', { detail, bubbles: true }))
+    canvas.dispatchEvent(
+      new CustomEvent(group ? 'studio-mesh' : 'studio-part', { detail, bubbles: true }),
+    )
   })
 }

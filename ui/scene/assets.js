@@ -1,5 +1,5 @@
 /*
- * [INPUT]: Tauri 资源查询返回的顶点和小尺寸 RGBA8
+ * [INPUT]: Tauri 资源查询返回的顶点和不同精度的 RGBA8
  * [OUTPUT]: geometry、decodePixels 与预览资源缓存
  * [POS]: WebGL 共享数据与生命周期
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -74,7 +74,7 @@ export function createAssets(invoke) {
         e.promise = queued(async () => {
           if (!e.refs) throw new Error('预览已更换')
           const [value, size] = await load()
-          if (!pool.has(key)) {
+          if (pool.get(key) !== e) {
             value.dispose()
             throw new Error('资源已释放')
           }
@@ -110,11 +110,11 @@ export function createAssets(invoke) {
         ]
       })
     }
-    function texture(id, map) {
-      const key = ['t', map.origin, map.file ?? map.name].join(':')
+    function texture(id, map, small = true, source = '') {
+      const key = ['t', small, source, map.origin, map.file ?? map.name].join(':')
       return take(key, async () => {
         const { pixels, width, height } = decodePixels(
-          await invoke('texture', { id, name: map.name, small: true }),
+          await invoke('texture', { id, name: map.name, small }),
         )
         return [makeTexture(pixels, width, height), pixels.byteLength * 2]
       })

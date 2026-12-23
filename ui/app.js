@@ -1,17 +1,16 @@
 /*
- * [INPUT]: Tauri 命令、页面控件与视口
- * [OUTPUT]: 列表、模型属性、贴图交互和编辑后重新定位
+ * [INPUT]: Tauri 命令、资源浏览器、分件检视器、三维视口与出图任务
+ * [OUTPUT]: 跨页资源切换、导出和编辑后重新定位
  * [POS]: 前端状态管理
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 import { createViewport } from './viewport.js'
-
+import { exportScene } from './scene/export.js'
 import { createLibrary } from './resources/library.js'
 import { openChecks } from './resources/checks.js'
-import { createEditor } from './workbench/editor.js'
+import { createMeshInspector } from './meshes/inspector.js'
 import { createBrowser } from './workbench/browser.js'
 import { createStage } from './workbench/stage.js'
-import { decodePixels } from './scene/assets.js'
 
 const icons = {
   cube: 'M12 2 3 7v10l9 5 9-5V7L12 2Zm0 10L3 7m9 5 9-5m-9 5v10M7.5 4.5l9 5',
@@ -39,21 +38,13 @@ const channels = {
   environment: '环境',
   specular: '高光',
 }
-let view,
-  result,
-  selected = -1,
-  active,
-  revision = 0,
-  stage
+let view, result, stage, pageShown
 const browser = createBrowser(choose, icon)
 const library = createLibrary(invoke, browser.go, channels)
 $('diagnose').onclick = () => openChecks(result, invoke, browser.go, dialog)
-const editor = createEditor(invoke, channels, stageDraft, refreshEdited)
-function stageDraft(change, mat) {
-  view?.applyDraft(change)
-  if (!change && active) paintMaterial(mat ?? active.materials[$('candidate').selectedIndex])
-}
+const inspector = createMeshInspector(invoke, browser, channels, dialog, refreshEdited)
 async function refreshEdited(plan) {
+  const active = inspector.trace
   const focus = { mesh: active.mesh.name, file: active.source.file }
   await openProject('reload', focus)
   if (!$('modal').open)
@@ -65,37 +56,32 @@ async function refreshEdited(plan) {
         '　·　原件备份位于 Resource/.openbrf-studio/',
     )
 }
-function choose(page, id) {
-  editor.reset()
-  revision++
+function choose(page, id, selection, keep) {
   const mesh = page === 'mesh',
-    flat = page === 'material' || page === 'texture'
+    flat = page === 'material' || page === 'texture',
+    before = pageShown
+  pageShown = page
   $('threeView').hidden = flat
   $('imageView').hidden = $('assetProps').hidden = !flat
   library.clear()
+  if (!mesh) inspector.clear()
   if (flat) {
     stage.clear()
-    view?.clear()
-    $('props').hidden = $('loadout').hidden = true
-    $('transport').hidden = true
-    selected = -1
+    $('props').hidden = $('loadout').hidden = $('transport').hidden = true
     return library.show(page, id, result)
   }
   for (const k of ['props', 'orientation', 'axes']) $(k).hidden = !mesh
   for (const k of ['loadout', 'direction', 'transport', 'pin']) $(k).hidden = mesh
-  if (mesh || id < 0) stage.clear()
-  if (mesh) return select(id)
-  $('inspector').replaceChildren()
-  $('recordNum').textContent = ''
-  $('name').textContent = $('file').textContent = ''
-  if (id >= 0) {
-    if (selected >= 0) view?.clear()
-    selected = -1
-    stage.select(page, id)
-  } else {
-    $('transport').hidden = $('pin').hidden = true
-    $('notice').textContent = '没有匹配结果'
+  if (mesh) {
+    if (before !== 'mesh') stage.clear()
+    return inspector.select(selection, keep)
   }
+  $('inspector').replaceChildren()
+  $('recordNum').textContent = $('name').textContent = $('file').textContent = ''
+  if (id >= 0) return stage.select(page, id)
+  stage.clear()
+  $('transport').hidden = $('pin').hidden = true
+  $('notice').textContent = '没有匹配结果'
 }
 
 function info(message) {
@@ -157,6 +143,8 @@ async function openProject(mode, focus) {
       $('notice').textContent = 'WebGL 2 不可用，只显示资源属性'
     }
     stage?.dispose()
+    pageShown = null
+    inspector.load(data, view)
     stage = createStage(data, view, invoke, browser.go, dialog)
     browser.load(data, focus)
   } catch (e) {
@@ -198,138 +186,9 @@ window.onkeydown = (e) => {
   }
 }
 
-function showBounds(box) {
-  $('bounds').hidden = !box
-  if (!box) return
-  const table = $('sizes')
-  table.replaceChildren()
-  for (const [label, ...values] of [
-    ['', 'X', 'Y', 'Z'],
-    ['尺寸', ...box.size],
-    ['中心', ...box.center],
-    ['最小', ...box.min],
-    ['最大', ...box.max],
-  ]) {
-    const row = table.insertRow()
-    for (const v of [label, ...values]) {
-      const cell = row.insertCell()
-      cell.textContent = typeof v === 'number' ? v.toFixed(4) : v
-      cell.title = String(v)
-    }
-  }
-}
-async function select(id) {
-  selected = id
-  const gen = ++revision
-  view?.clear()
-  $('props').lastElementChild.hidden = true
-  $('origin').textContent = $('name').textContent = $('file').textContent = ''
-  if (view) $('notice').textContent = id < 0 ? '没有匹配的网格' : ''
-  if (id < 0) return
-  try {
-    const trace = await invoke('inspect_mesh', { id })
-    if (gen !== revision) return
-    active = trace
-    const { mesh, source, materials } = trace
-    $('name').textContent = mesh.name
-    $('file').textContent = source.file + (source.line ? ' · module.ini L' + source.line : ' · 核心')
-    $('origin').textContent = source.origin === 'base' ? '本体' : '模组'
-    $('stats').replaceChildren(
-      ...['顶点', '三角面', '骨骼组', '形变帧'].map((label, i) => {
-        const d = document.createElement('div'),
-          b = document.createElement('b')
-        b.textContent = [mesh.vertices, mesh.triangles, mesh.bones, mesh.morphs][i].toLocaleString()
-        d.append(label, b)
-        return d
-      }),
-    )
-    showBounds(mesh.bounds)
-    const users = result.roster.items.filter((it) => it.models.some((m) => m.parts.includes(id)))
-    $('uses').replaceChildren(
-      ...users.map((it) => {
-        const b = document.createElement('button')
-        b.className = 'meshLink'
-        b.textContent = '装备 · ' + it.name + '  #' + it.index + '  ↗'
-        b.onclick = () => browser.go('item', it.index)
-        return b
-      }),
-    )
-    $('material').textContent = mesh.material
-    $('candidate').replaceChildren(
-      ...materials.map((m, i) => new Option(i + 1 + ' · ' + m.source.file, i)),
-    )
-    $('candidate').disabled = materials.length < 2
-    $('conflict').textContent =
-      materials.length > 1 ? '有多份同名定义，可切换预览。' : materials.length ? '' : '未找到材质定义'
-    if (view) {
-      try {
-        const data = await invoke('geometry', { id })
-        if (gen === revision) view.show(data, mesh.bounds)
-      } catch (e) {
-        if (gen === revision) $('notice').textContent = String(e)
-      }
-    }
-    if (gen !== revision) return
-    $('props').lastElementChild.hidden = false
-    showMaterial()
-  } catch (e) {
-    if (gen === revision) $('notice').textContent = String(e)
-  }
-}
-function showMaterial() {
-  const mat = active.materials[$('candidate').selectedIndex]
-  editor.bind(selected, active, mat)
-  paintMaterial(mat)
-}
-function paintMaterial(mat) {
-  const gen = ++revision
-  view?.configure(mat)
-  $('maps').replaceChildren()
-  $('shader').textContent = mat?.shader || '—'
-  $('mapCount').textContent = mat?.maps.length || '0'
-  for (const tex of mat?.maps || []) thumbnail(tex, gen)
-}
-$('candidate').onchange = showMaterial
-async function thumbnail(tex, gen) {
-  const row = document.createElement('button')
-  row.className = 'map'
-  row.innerHTML = '<canvas class="thumb"></canvas><div><span></span><div></div><span></span></div>'
-  const [c, d] = row.children
-  d.firstChild.textContent = channels[tex.slot]
-  d.children[1].textContent = tex.file || tex.name
-  $('maps').append(row)
-  try {
-    const raw = await invoke('texture', { id: selected, name: tex.name })
-    const { pixels, width: w, height: y } = decodePixels(raw)
-    if (gen !== revision) return
-    view?.paint(tex.slot, pixels, w, y)
-    const canvas = document.createElement('canvas')
-    canvas.width = w
-    canvas.height = y
-    canvas
-      .getContext('2d')
-      .putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer, 8), w, y), 0, 0)
-    c.width = 100
-    c.height = 100
-    const ratio = 100 / Math.max(w, y)
-    c.getContext('2d').drawImage(
-      canvas,
-      (100 - w * ratio) / 2,
-      (100 - y * ratio) / 2,
-      w * ratio,
-      y * ratio,
-    )
-    d.lastChild.textContent = w + ' × ' + y + ' · ' + (tex.origin === 'mod' ? '模组' : '本体')
-    row.onclick = () => dialog(tex.file, canvas)
-  } catch (e) {
-    d.lastChild.textContent = String(e)
-    row.disabled = true
-  }
-}
 async function start() {
   const job = await invoke('export_job')
   if (!job) return openProject('startup')
-  const { exportScene } = await import('./scene/export.js')
   await exportScene(job, invoke, $('viewport'))
 }
 start().catch((e) => dialog('启动失败', String(e)))

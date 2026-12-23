@@ -1,6 +1,6 @@
 /*
  * [INPUT]: project、brf、warband、edit 与 dds
- * [OUTPUT]: Catalog、序列贴图索引与资源追踪结果
+ * [OUTPUT]: Catalog、网格组、序列贴图索引与资源追踪结果
  * [POS]: 桌面与 CLI 共享的资源库
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -12,7 +12,9 @@ mod project;
 pub mod resources;
 pub mod warband;
 use anyhow::{Context, Result, ensure};
-pub use brf::{Animation, Bone, Bounds, Clip, Geometry, Material, Mesh, Skeleton};
+pub use brf::{
+    Animation, Bone, Bounds, Clip, Geometry, Material, Mesh, MeshFamily, MeshLevel, Skeleton,
+};
 use serde::Serialize;
 use std::{
     collections::HashMap,

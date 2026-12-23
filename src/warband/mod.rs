@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 编译后的物品、兵种、阵营、皮肤表与 BRF 网格列表
- * [OUTPUT]: Roster 和名称到同包多部件网格的映射
+ * [OUTPUT]: Roster、同包多部件网格与桌面精度索引
  * [POS]: Catalog 的战团领域索引
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -12,7 +12,7 @@ mod outfit;
 pub use outfit::{Outfit, Part, Selection};
 mod skins;
 mod tables;
-use crate::{Entry, Mesh};
+use crate::{Entry, Mesh, brf::group_key};
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 pub use skins::{Face, Skin};
@@ -44,16 +44,6 @@ fn optional<T>(
         warnings.push(format!("{file}  {e:#}"));
         vec![]
     })
-}
-
-fn group_key(name: &str) -> &str {
-    if let Some((base, piece)) = name.rsplit_once('.')
-        && !piece.is_empty()
-        && piece.bytes().all(|x| x.is_ascii_digit())
-    {
-        return base;
-    }
-    name
 }
 
 // 只把同一个 BRF 的同级部件放在一起，排除其他包的同名备选与 LOD。
@@ -187,7 +177,7 @@ impl crate::Catalog {
             .iter()
             .map(|m| json!({"name":m.record.name,"source":m.source,"material":m.record.material}))
             .collect::<Vec<_>>();
-        json!({"summary":self.summary,"meshes":meshes,"roster":self.roster,"skeletons":self.skeletons,"animations":self.animations})
+        json!({"summary":self.summary,"meshes":meshes,"mesh_families":self.mesh_families(),"roster":self.roster,"skeletons":self.skeletons,"animations":self.animations})
     }
     pub fn preview(&self, selection: &Selection) -> Result<serde_json::Value> {
         use serde_json::json;

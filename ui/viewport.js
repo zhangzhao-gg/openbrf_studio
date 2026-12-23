@@ -1,12 +1,13 @@
 /*
- * [INPUT]: Three.js、网格和像素
- * [OUTPUT]: createViewport、相机控制与临时坐标变换
+ * [INPUT]: Three.js、装配好的静态网格组和角色
+ * [OUTPUT]: 共用视口、组合取景、整体视角与单件临时坐标变换
  * [POS]: 统一绘制网格、单人及双人分区视图，连接部件拾取
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { createSurface } from './material.js'
+import { bindPicking } from './scene/picking.js'
+import { framing, renderViews } from './scene/framing.js'
 
 // BRF 文件坐标到视图的合成变换。普通视图 (-X,Z,Y)，头盔视图 (X,Y,Z)。
 function orient(mode) {
@@ -15,9 +16,6 @@ function orient(mode) {
   return new T.Matrix4()
 }
 
-import { geometry } from './scene/assets.js'
-import { bindPicking } from './scene/picking.js'
-import { framing, renderViews } from './scene/framing.js'
 export function createViewport(host) {
   const renderer = new T.WebGLRenderer({ antialias: true, alpha: true })
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
@@ -31,8 +29,8 @@ export function createViewport(host) {
   grid.material.depthWrite = false
   const axes = new T.AxesHelper(0.5)
   axes.visible = false
-  const surface = createSurface(draw)
-  const mesh = new T.Mesh(new T.BufferGeometry(), surface.mat)
+  const mesh = new T.Group()
+  let assembly
   mesh.visible = false
   scene.add(grid, mesh, axes)
   let actors = [],
@@ -40,7 +38,12 @@ export function createViewport(host) {
     bounds,
     frame,
     mode = 'standard'
-  bindPicking(renderer.domElement, camera, () => actors)
+  bindPicking(
+    renderer.domElement,
+    camera,
+    () => actors,
+    () => (assembly?.parts.size > 1 ? mesh : null),
+  )
   const render = () => renderViews(renderer, scene, camera, actors)
   function aspect() {
     const size = renderer.getSize(new T.Vector2())
@@ -143,6 +146,7 @@ export function createViewport(host) {
     camera.far = 20 * scale
     camera.updateProjectionMatrix()
     controls.update()
+    if (!axes.visible && assembly.parts.size > 1) fit([mesh], 0.82)
     draw()
   }
   function clear() {
@@ -151,15 +155,19 @@ export function createViewport(host) {
     aspect()
     mesh.visible = false
     applyDraft()
-    mesh.geometry.dispose()
-    surface.configure()
+    assembly?.dispose()
+    assembly = null
+    draw()
   }
-  function show(data, box) {
-    if (!data.indices.length || !box) throw new Error('此网格没有可绘制的三角面')
-    mesh.geometry = geometry(data)
-    bounds = box
+  function show(bundle, keepCamera = false) {
+    if (!bundle.group.children.length || !bundle.bounds) throw new Error('没有可绘制的三角面')
+    assembly = bundle
+    mesh.add(assembly.group)
+    assembly.material(shade)
+    bounds = assembly.bounds
     mesh.visible = true
-    reset()
+    if (keepCamera) applyDraft()
+    else reset()
   }
   return {
     show,
@@ -171,11 +179,9 @@ export function createViewport(host) {
     applyDraft,
     material(next) {
       shade = next
-      surface.material(next)
+      assembly?.material(next)
       for (const a of actors) a.material(next)
     },
-    configure: surface.configure,
-    paint: surface.paint,
     exportImage({ width, height, angle, transparent }) {
       renderer.setPixelRatio(1)
       renderer.setSize(width, height, false)

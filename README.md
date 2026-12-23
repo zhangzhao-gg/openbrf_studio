@@ -25,7 +25,13 @@
 
 ### 资源
 
-在「模组」「本体」「全部」之间切换，按网格、材质或 BRF 名搜索。默认隐藏 LOD，左侧列表支持上下键。右侧可切换同名材质定义，点击缩略图查看贴图。使用该网格的物品可从右侧反查。
+在「模组」「本体」「全部」之间切换，按网格、材质或 BRF 名搜索。搜索后先预览首条结果，上下键浏览单件。
+
+- 网格默认支持多选。单击任一行勾选，再点一次取消。Shift 连选当前筛选结果中的一段，⌘ / Ctrl + Shift 追加一段。换搜索词、来源或资源包会保留已勾选的网格。点击「清空」重新选择。
+- 「选整组」或列表中的 G 键选中同一 BRF、同一精度的所有数字分件。例如 `armor`、`armor.1`、`armor.10` 共用原始位置和尺寸，各自保留材质。遇到同包同级重号时，改用手动点选。
+- 右栏汇总整体范围、顶点数和三角面数。单击画面中的部件或切换「当前分件」，可检查材质来源、通道和贴图。点「仅看当前」或在列表中按 Esc，回到单件编辑。合看不会合并或写入 BRF。
+- 列表默认隐藏 LOD。「模型精度」能以相同镜头切换已有层级。整组选择跟随目标层级的实际分件，手选部分只切换对应编号，缺件时禁用该档。可以识别 `armor.lod2.1` 和 `armor.1.lod2`。跨模型或跨精度手选时保留原组合。
+- 右侧可切换同名材质定义，点击缩略图查看贴图。使用所选网格的物品可从右侧反查。
 
 - 切换到「材质」查看标志位、着色器、高光参数和各个贴图槽，再从「使用位置」跳到模型或兵种。
 - 「贴图 / DDS」同时列出 BRF 定义和未被这些定义选中的独立文件。重名时注意区分定义来源和实际文件。可切换 RGBA、RGB、Alpha 及红绿蓝单通道。
@@ -106,7 +112,15 @@ openbrf-studio --module "$MOD" edit --archive example.brf revert --json
 
 新引用名称限 1 至 255 字节的可打印 ASCII，不允许路径。材质须能解析到已加载定义，贴图须能找到 DDS 或指定 `none` 清空。`--slot` 支持 `diffuse`、`diffuse2`、`normal`、`environment`、`specular`。变换使用度数和正的缩放比例。
 
-### 生成预览图
+### 打开选定网格或生成预览图
+
+桌面版的 `view` 直接打开交互窗口，`render` 导出 PNG。两条命令均支持重复传入 `--mesh`，也可以用 `--group` 将指定网格扩展到同包同级的整组。可加 `--archive` 指定资源包。同一编号仅保留一次，导出结果的 `meshes` 列出请求的编号。
+
+```sh
+openbrf-studio --module "$MOD" view --mesh armor.1 --group
+openbrf-studio --module "$MOD" render --mesh armor --mesh armor.1 --out pair-mesh.png --json
+openbrf-studio --module "$MOD" render --mesh armor.lod2 --group --out lod2.png --json
+```
 
 `render` 使用桌面版的同一套 WebGL 渲染器。需要桌面会话与 WebGL 2，纯命令行构建不包含此命令。
 
@@ -121,12 +135,13 @@ openbrf-studio --module "$MOD" render --mesh triangle --mode wire --out mesh.png
 ## 对照 OpenBRF 的预览约定
 
 - 首帧中全部位置点参与包围盒计算，包括无三角面引用的位置。展开「空间范围」查看磁盘 XYZ 的尺寸、中心和上下界。点击「原点」显示真实偏移，坐标轴长 0.5。
-- 普通视图把文件坐标变为 `(-X,Z,Y)`，头盔视图保留 `(X,Y,Z)`。默认视野角 60°，相机距离为包围盒对角线的 0.78 倍。武器侧视是额外的便捷取景。切换视图不修改网格。
+- 普通视图把文件坐标变为 `(-X,Z,Y)`，头盔视图保留 `(X,Y,Z)`。默认视野角 60°，单件相机距离为包围盒对角线的 0.78 倍。多件按整组顶点与视口比例统一取景。武器侧视是额外的便捷取景。切换视图不修改网格。
 - 位置和法线按原索引展开。纹理纵坐标翻转一次。使用顶点色、首张底色、法线、高光和常见的透明度标志。第二底色和环境贴图可单独检查。光照和特殊着色器仍为近似。
 - 核心包依次查找 MOD 的 Data、Resource 和本体的 CommonRes，再按 module.ini 声明加载资源。材质在当前 BRF 内取首个不区分大小写的同名定义，跨包取最后一个精确匹配。额外的同名候选可手动选择。
 - DDS 依次查找 MOD 的 Textures、本体的 Textures、当前 BRF 所在目录。额外支持本体 TexturesHD 兜底。预览不依赖游戏的 scan_module_textures 开关。
+- [OpenBRF Redux 的 Compute LODs](https://github.com/Swyter/openbrf-redux/blob/c7596ba57a9f9d7f0f5b5c0ded12451ab7011a03/main_ImpExp.cpp#L36-L117) 从原模分别减面。[默认选项](https://github.com/Swyter/openbrf-redux/blob/c7596ba57a9f9d7f0f5b5c0ded12451ab7011a03/askLodOptionsDialog.cpp#L45-L56) 勾选四级，保留面数目标依次为 50%、25%、12.5%、6.25%。Studio 读取并切换已有层级，暂未实现生成低模。
 - 按 [OpenBRF 的 brfTexture.cpp](https://github.com/Swyter/openbrf-redux/blob/c7596ba57a9f9d7f0f5b5c0ded12451ab7011a03/brfTexture.cpp#L37-L49) 解读序列标志。帧数为 `((flags >> 24) & 15) * 4`，依次匹配 `名称_0.dds`、`名称_1.dds` 等。只有全部帧都能定位的序列才可用作新的材质引用。
-- 支持 DXT1、DXT3、DXT5、常见未压缩 RGB、灰度 DDS 和 G16R16F，兼容扩展名为 DDS 的 JPEG。DDS 首层边长上限 8192。大图逐块解码，视口上限 4096，人物上限 512，优先选用已有 mip 层。浮点数据按 0 至 1 显示，PNG 为每通道 8 位，立方体贴图仅读首面。项目不含游戏资源。
+- 支持 DXT1、DXT3、DXT5、常见未压缩 RGB、灰度 DDS 和 G16R16F，兼容扩展名为 DDS 的 JPEG。DDS 首层边长上限 8192。大图逐块解码，视口上限 4096，人物或超过 32 件的组合上限 512，优先选用已有 mip 层。浮点数据按 0 至 1 显示，PNG 为每通道 8 位，立方体贴图仅读首面。项目不含游戏资源。
 - 文件格式参考微软的 [DDS 像素格式](https://learn.microsoft.com/en-us/windows/win32/direct3ddds/dds-pixelformat)、[行宽与压缩块](https://learn.microsoft.com/en-us/windows/win32/direct3ddds/dx-graphics-dds-pguide)和 [Direct3D 9 格式枚举](https://learn.microsoft.com/en-us/windows/win32/direct3d9/d3dformat)。
 
 格式参考 [BRF 文件资料](https://github.com/Swyter/mab-tools/blob/master/mab_brf_file.bt)。对照 [OpenBRF Redux](https://github.com/Swyter/openbrf-redux/tree/c7596ba57a9f9d7f0f5b5c0ded12451ab7011a03) 的 saveLoad.cpp、brfMesh.cpp、glwidgets.cpp、iniData.cpp 和 brfMaterial.cpp 实现静态预览。骨骼和携带位置参考同一版本的 brfSkeleton.cpp、brfAnimation.cpp 和 carry_positions.txt，面部编码参考 [Swyter 的格式研究](https://gist.github.com/Swyter/0b03cdae54886afc5ff2e51f3d8f1223) 和 [Facegen 参数说明](https://commando.com.ua/mb/minimods/2969-facegen.html)。尚未做 Windows 原程序逐像素比对。

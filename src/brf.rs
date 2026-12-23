@@ -1,6 +1,6 @@
 /*
  * [INPUT]: BRF 二进制流
- * [OUTPUT]: 资源记录、可定位的引用字段、骨架、动作及按帧解码的网格
+ * [OUTPUT]: 资源记录、分件与 LOD、可定位的引用字段、骨架、动作及按帧解码的网格
  * [POS]: 解析库的模型读取层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -8,6 +8,9 @@
 use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
 mod blend;
+mod groups;
+pub(crate) use groups::group_key;
+pub use groups::{MeshFamily, MeshLevel};
 mod rig;
 mod transform;
 pub use rig::{Animation, Bone, Clip, Skeleton};

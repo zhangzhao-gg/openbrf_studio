@@ -1,9 +1,10 @@
 /*
- * [INPUT]: 资源快照、页面控件与选择回调
- * [OUTPUT]: 统一搜索、跨页定位与键盘导航
+ * [INPUT]: 资源快照、启动选集、页面控件与选择回调
+ * [OUTPUT]: 统一搜索、虚拟列表多选、跨页定位与键盘导航
  * [POS]: 工作区左栏
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
+import { createSelection } from '../meshes/selection.js'
 const $ = (id) => document.getElementById(id)
 export const slots = {
   head: '头部',
@@ -43,6 +44,7 @@ export const kinds = [
   '动物',
   '书籍',
 ]
+const hasLod = (mesh) => /\.lod\d+(?:\.\d+)?$/i.test(mesh?.name)
 const isAsset = (page) => ['mesh', 'material', 'texture'].includes(page)
 const names = {
   mesh: '资源浏览器',
@@ -79,10 +81,13 @@ export function createBrowser(onSelect, icon) {
     libraryPage = 'mesh',
     filtered = [],
     selected = -1,
+    selection,
     height = 35
   function load(next, focus) {
     data = next
     roster = data.roster
+    selection = createSelection(data.mesh_families, data.initial_meshes)
+    $('lod').checked = false
     groups = {
       mesh: data.meshes,
       material: data.materials,
@@ -96,6 +101,12 @@ export function createBrowser(onSelect, icon) {
     for (const b of $('assetKind').children) b.disabled = !groups[b.value].length
     for (const k of Object.keys(memory)) delete memory[k]
     page = null
+    if (selection.checked) {
+      const { family, sameLevel } = selection.describe()
+      $('lod').checked = data.initial_meshes.some((i) => hasLod(data.meshes[i]))
+      memory.mesh = { scope: 'all', selected: selection.current, q: sameLevel ? family.name : '' }
+      return go('mesh')
+    }
     if (focus) {
       const id = data.meshes.findIndex(
         (m) => m.name === focus.mesh && data.summary.archives[m.source].file === focus.file,
@@ -126,12 +137,16 @@ export function createBrowser(onSelect, icon) {
       b.classList.toggle('active', b.dataset.page === (asset ? 'mesh' : page))
     $('listTitle').textContent = names[page]
     $('search').placeholder = prompts[page]
-    $('lodRow').hidden = page !== 'mesh'
+    const mesh = page === 'mesh'
+    for (const id of ['lodRow', 'selectionHint']) $(id).hidden = !mesh
+    $('clearMeshes').hidden = true
+    box.setAttribute('aria-multiselectable', String(mesh))
+    box.setAttribute('aria-label', names[page])
     $('search').value = id == null ? (prior?.q ?? '') : ''
     const scope0 =
       asset && !groups[page].some((m) => assetOrigin(m) === 'mod') ? 'all' : defaultScope[page]
     const target = id == null ? prior?.selected : id
-    if (id != null && page === 'mesh' && /\.lod\d/i.test(groups.mesh[id]?.name)) $('lod').checked = true
+    if (id != null && page === 'mesh' && hasLod(groups.mesh[id])) $('lod').checked = true
     const start =
       id == null
         ? (prior?.scope ?? scope0)
@@ -140,9 +155,10 @@ export function createBrowser(onSelect, icon) {
             ? 'hero'
             : 'unit'
           : 'all'
-    setScope(start, id == null ? prior?.pack : '', target)
+    const restore = mesh && id == null && prior && selection.checked
+    setScope(start, id == null ? prior?.pack : '', target, restore ? 'restore' : 'open')
   }
-  function setScope(value, pack = '', id) {
+  function setScope(value, pack = '', id, action) {
     scope = value
     $('scope').replaceChildren(
       ...Object.entries(tabs[page]).map(([key, name]) => {
@@ -170,7 +186,7 @@ export function createBrowser(onSelect, icon) {
         if (roster.items.some((it) => it.kind === i && inScope(it))) combo.add(new Option(k, String(i)))
       })
     combo.value = pack ?? ''
-    filter(id)
+    filter(id, action)
   }
   function assetOrigin(m) {
     return m.origin ?? data.summary.archives[m.source]?.origin
@@ -199,7 +215,7 @@ export function createBrowser(onSelect, icon) {
         : [roster.factions[m.faction]?.name]
     return [m.id, m.label, m.name, ...extra]
   }
-  function filter(target) {
+  function filter(target, action = 'filter') {
     const q = normalize($('search').value),
       pack = $('archive').value
     filtered = []
@@ -207,7 +223,7 @@ export function createBrowser(onSelect, icon) {
       if (!inScope(m)) return
       const group = isAsset(page) ? (m.source ?? -1) : page === 'troop' ? m.faction : m.kind
       if (pack !== '' && group !== Number(pack)) return
-      if (page === 'mesh' && !$('lod').checked && /\.lod\d/i.test(m.name)) return
+      if (page === 'mesh' && !$('lod').checked && hasLod(m)) return
       if (
         q &&
         String(i) !== q.replace(/^#/, '') &&
@@ -220,26 +236,107 @@ export function createBrowser(onSelect, icon) {
     $('spacer').style.height = filtered.length * height + 'px'
     const at = Math.max(0, filtered.indexOf(target))
     box.scrollTop = Math.max(0, (at - 3) * height)
+    if (page === 'mesh' && action === 'restore') return publish()
+    if (page === 'mesh' && action === 'filter' && selection.checked) return sync()
     choose(filtered[at] ?? -1)
   }
-  function choose(id) {
-    selected = id
+  function choose(id, event) {
+    if (page !== 'mesh') {
+      selected = id
+      draw()
+      return onSelect(page, id)
+    }
+    const preview = !selection.checked && selection.current === id
+    if (event) selection.choose(id, filtered, event)
+    else selection.preview(id)
+    if (event && preview && selection.ids.size === 1) return sync()
+    publish()
+  }
+  function publish(keep = false) {
+    selected = selection.current
+    sync()
+    onSelect('mesh', selected, selection, keep)
+  }
+  function sync() {
+    const { level, whole } = selection.describe()
+    const group = $('meshGroup')
+    const count = level?.parts.length ?? 0
+    group.hidden = count < 2
+    group.disabled = !!whole
+    group.textContent = (whole ? '已选整组' : '选整组') + ' · ' + count
+    group.title = '选择同一个 BRF、同一精度的所有分件（G）'
+    $('isolate').hidden = selection.ids.size < 2
+    $('clearMeshes').hidden = !selection.checked
+    $('clearMeshes').textContent = '清空 · ' + selection.checked
     draw()
-    onSelect(page, selected)
+  }
+  function reveal(keep = false) {
+    const { level, family } = selection.describe()
+    const visible = new Set(filtered)
+    const missing = [...selection.ids].some((id) => !visible.has(id))
+    if (!missing) return publish(keep)
+    const first = selection.current
+    const entry = groups.mesh[first]
+    if (level?.lod != null || hasLod(entry)) $('lod').checked = true
+    if ($('search').value) $('search').value = family?.name ?? entry.name
+    const pack = $('archive').value
+    if (!inScope(entry) || (pack && Number(pack) !== entry.source)) setScope('all', '', first)
+    else filter(first)
+    publish(keep)
+  }
+  function group() {
+    if ($('meshGroup').hidden || $('meshGroup').disabled) return
+    selection.group()
+    reveal()
+  }
+  function isolate() {
+    if (selection.current < 0) return
+    selection.single(selection.current)
+    reveal()
+  }
+  function focus(id) {
+    if (page !== 'mesh' || !selection.ids.has(id)) return
+    selection.focus(id)
+    selected = id
+    const index = filtered.indexOf(id)
+    if (index >= 0) ensureVisible(index)
+    sync()
+  }
+  function ensureVisible(i) {
+    box.scrollTop = Math.max((i + 1) * height - box.clientHeight, Math.min(i * height, box.scrollTop))
+  }
+  $('clearMeshes').onclick = () => {
+    selection.single(-1)
+    publish()
+    box.focus({ preventScroll: true })
+  }
+  $('meshGroup').onclick = group
+  $('isolate').onclick = isolate
+  $('meshLevel').onchange = () => {
+    const { family } = selection.describe()
+    if (!family) return
+    selection.switchLevel(family.levels[Number($('meshLevel').value)])
+    reveal(true)
   }
   function row(id, y) {
     const record = groups[page][id],
       b = document.createElement('button')
-    b.className = 'row ' + page + (id === selected ? ' active' : '')
+    const marked = page === 'mesh' ? !!selection.checked && selection.ids.has(id) : id === selected
+    b.className =
+      'row ' + page + (marked ? ' active' : '') + (marked && id !== selected ? ' secondary' : '')
+    if (!marked && id === selected) b.classList.add('preview')
+    b.id = 'option-' + id
+    b.tabIndex = -1
+    b.dataset.index = id
     b.style.top = y * height + 'px'
     b.style.height = height + 'px'
     b.setAttribute('role', 'option')
-    b.setAttribute('aria-selected', String(id === selected))
+    b.setAttribute('aria-selected', String(marked))
     b.title = isAsset(page)
       ? record.name + ' / ' + (data.summary.archives[record.source]?.file ?? record.folder)
       : record.id + ' / ' + record.label
-    b.onclick = () => {
-      choose(id)
+    b.onclick = (event) => {
+      choose(id, event)
       box.focus({ preventScroll: true })
     }
     if (isAsset(page)) {
@@ -262,20 +359,29 @@ export function createBrowser(onSelect, icon) {
     const top = Math.max(0, Math.floor(box.scrollTop / height) - 2)
     const rows = filtered.slice(top, top + Math.ceil(box.clientHeight / height) + 5)
     $('spacer').replaceChildren(...rows.map((id, i) => row(id, top + i)))
+    if (rows.includes(selected)) box.setAttribute('aria-activedescendant', 'option-' + selected)
+    else box.removeAttribute('aria-activedescendant')
   }
   box.onscroll = draw
   new ResizeObserver(draw).observe(box)
   box.onkeydown = (e) => {
+    if (page === 'mesh' && e.key.toLowerCase() === 'g' && !e.ctrlKey && !e.metaKey) return group()
+    if (page === 'mesh' && e.key === 'Escape') return isolate()
+    if (page === 'mesh' && e.code === 'Space' && filtered.includes(selected)) {
+      e.preventDefault()
+      if (!e.repeat) choose(selected, e)
+      return
+    }
     if (!['ArrowUp', 'ArrowDown'].includes(e.key)) return
     e.preventDefault()
     const i = filtered.indexOf(selected) + (e.key === 'ArrowDown' ? 1 : -1)
     if (filtered[i] === undefined) return
-    box.scrollTop = Math.max((i + 1) * height - box.clientHeight, Math.min(i * height, box.scrollTop))
-    choose(filtered[i])
+    ensureVisible(i)
+    choose(filtered[i], e.shiftKey ? e : undefined)
   }
   $('archive').onchange = $('lod').onchange = $('search').oninput = () => filter()
   for (const b of $('pages').children)
     b.onclick = () => go(b.dataset.page === 'mesh' ? libraryPage : b.dataset.page)
   $('assetKind').onchange = () => go($('assetKind').value)
-  return { load, go }
+  return { load, go, focus }
 }

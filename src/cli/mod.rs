@@ -1,6 +1,6 @@
 /*
  * [INPUT]: clap 参数与统一的 Catalog
- * [OUTPUT]: 查询、试穿与编辑计划的文本和 JSON 表示
+ * [OUTPUT]: 交互预览、出图、查询、试穿与编辑计划
  * [POS]: CLI 命令分发层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -69,6 +69,9 @@ impl OutfitArgs {
 
 #[derive(Subcommand)]
 pub enum Action {
+    /// 在交互窗口中打开一个或多个网格
+    #[cfg(feature = "desktop")]
+    View(render::MeshArgs),
     /// 通过桌面 WebView 将兵种、物品或网格渲染为 PNG
     #[cfg(feature = "desktop")]
     Render(Box<render::Render>),
@@ -132,7 +135,7 @@ impl Action {
     fn query(&self, c: &Catalog) -> Result<Value> {
         Ok(match self {
             #[cfg(feature = "desktop")]
-            Self::Render(_) => anyhow::bail!("需要桌面渲染器"),
+            Self::Render(_) | Self::View(_) => anyhow::bail!("需要桌面渲染器"),
             Self::Edit(edit) => json!(edit.run(c)?),
             Self::Scan => json!(c.summary),
             Self::Trace { mesh } => json!(c.lookup(mesh)?),

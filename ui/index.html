@@ -1,6 +1,6 @@
 <!--
  * [INPUT]: 样式表与 app.js
- * [OUTPUT]: 桌面控件、场景视口与贴图序列时间轴
+ * [OUTPUT]: 桌面控件、网格多选与精度切换、场景视口和贴图时间轴
  * [POS]: 前端入口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  -->
@@ -14,6 +14,7 @@
     <link rel="stylesheet" href="./workbench/workbench.css" />
     <link rel="stylesheet" href="./workbench/editor.css" />
     <link rel="stylesheet" href="./resources/styles.css" />
+    <link rel="stylesheet" href="./meshes/styles.css" />
   </head>
   <body>
     <header>
@@ -45,7 +46,10 @@
     </main>
     <main id="workspace" hidden>
       <aside class="browser">
-        <h2><b id="listTitle">资源浏览器</b> <span id="count"></span></h2>
+        <h2>
+          <b id="listTitle">资源浏览器</b> <span id="count"></span>
+          <button id="clearMeshes" hidden title="清空所有已选网格">清空选择</button>
+        </h2>
         <div class="tools">
           <select id="assetKind" aria-label="资源类型">
             <option value="mesh">网格</option>
@@ -61,9 +65,13 @@
             ><input id="search" type="search" placeholder="搜索网格、材质、BRF" aria-label="搜索"
           /></label>
           <select id="archive" aria-label="资源包"></select>
-          <label class="check" id="lodRow"><input id="lod" type="checkbox" />包含 LOD 网格</label>
+          <div id="lodRow">
+            <label class="check"><input id="lod" type="checkbox" />包含 LOD 网格</label>
+            <button id="meshGroup" hidden></button>
+          </div>
         </div>
         <div id="list" tabindex="0" role="listbox" aria-label="网格列表"><div id="spacer"></div></div>
+        <div id="selectionHint" hidden>点选增减 · Shift 连选 · G 选整组</div>
       </aside>
       <section class="center" id="threeView">
         <div class="strip">
@@ -148,7 +156,11 @@
         <div class="body" id="inspector"></div>
       </aside>
       <aside id="props">
-        <h2><b>模型属性</b><span id="origin"></span><button id="modify" hidden>编辑资源</button></h2>
+        <h2>
+          <b id="meshTitle">模型属性</b><span id="origin"></span>
+          <button id="isolate" hidden title="仅保留当前分件，恢复单件编辑（Esc）">仅看当前</button>
+          <button id="modify" hidden>编辑资源</button>
+        </h2>
         <section id="editor" class="body" hidden>
           <div class="choice">
             <select id="operation" aria-label="修改类型"></select
@@ -181,11 +193,21 @@
           <button id="applyEdit" class="primary" hidden>写入并备份</button>
         </section>
         <div id="meshBody" class="body">
+          <div id="levelControl" hidden>
+            <label for="meshLevel">模型精度</label>
+            <select id="meshLevel"></select>
+          </div>
           <section id="stats"></section>
+          <button id="meshWarnings" hidden></button>
           <details id="bounds">
             <summary>空间范围 · XYZ</summary>
             <table id="sizes"></table>
           </details>
+          <section id="partControl" hidden>
+            <h3><label for="meshPart">当前分件</label><span id="partNumber"></span></h3>
+            <select id="meshPart"></select>
+            <p id="partSource"></p>
+          </section>
           <h3>材质</h3>
           <div class="field" id="material"></div>
           <label for="candidate">定义来源</label>
