@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 同源分件、精度层级、筛选顺序和可选的启动网格编号
- * [OUTPUT]: 网格选集、活动分件、范围锚点和同级切换
+ * [OUTPUT]: 单击替换、Shift 连选、活动分件定位和同级切换
  * [POS]: 左栏、属性栏与视口共用的选择状态
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -30,7 +30,7 @@ export function createSelection(families = [], initial = []) {
   function single(id) {
     replace(new Set(id < 0 ? [] : [id]), id)
   }
-  // 搜索自动预览第一项，第一次点选从空集开始，避免无意带入其他模型。
+  // 搜索时首行随结果更新，手动选择后允许换筛选条件继续挑选。
   function preview(id) {
     single(id)
     explicit = false
@@ -40,22 +40,21 @@ export function createSelection(families = [], initial = []) {
     current = anchor = id
   }
   function toggle(id) {
-    const next = new Set(explicit ? ids : [])
+    const next = new Set(ids)
     if (!next.delete(id)) next.add(id)
     const fallback = next.has(current) ? current : ([...next].at(-1) ?? -1)
     replace(next, next.has(id) ? id : fallback)
   }
   function choose(id, visible, event = {}) {
     const add = event.metaKey || event.ctrlKey
-    if (event.shiftKey) {
-      const from = visible.indexOf(anchor),
-        to = visible.indexOf(id)
-      if (from < 0 || to < 0) return toggle(id)
-      const next = new Set(add ? ids : [])
-      for (let i = Math.min(from, to); i <= Math.max(from, to); i++) next.add(visible[i])
-      return replace(next, id, anchor)
-    }
-    toggle(id)
+    const from = event.shiftKey ? visible.indexOf(anchor) : -1
+    const to = from < 0 ? -1 : visible.indexOf(id)
+    if (to < 0) return add ? toggle(id) : single(id)
+
+    // 始终用首次点选的行作为起点，反向缩短范围时也不移动它。
+    const next = new Set(add ? ids : [])
+    for (let i = Math.min(from, to); i <= Math.max(from, to); i++) next.add(visible[i])
+    replace(next, id, anchor)
   }
 
   // 只在当前同级分件间推断整组。手选的跨包、跨级组合保持原样。
@@ -95,8 +94,8 @@ export function createSelection(families = [], initial = []) {
     group,
     atLevel,
     switchLevel,
-    get checked() {
-      return explicit ? ids.size : 0
+    get explicit() {
+      return explicit
     },
     get ids() {
       return ids

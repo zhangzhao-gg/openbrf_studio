@@ -72,6 +72,8 @@ cargo clippy --locked --all-targets --features custom-protocol -- -D warnings
 
 2026-12-24 支持 BRF 多帧贴图、缺帧检测、单帧导出和反查，避免同一目录重复统计。
 
-2026-12-24 网格默认点选增减，支持同包同级分件合看和已有 LOD 切换。view 和 render 共用选集与场景。
+2026-12-24 支持同包同级分件合看和已有 LOD 切换。view 和 render 共用选集与场景。
 
 2026-12-24 支持一键复制 Agent 当前选择、通用 Skill 和批量只读 inspect。会话路径仅出现在本机生成的选择说明中。
+
+2026-12-24 网格列表采用行高亮。单击替换选集，Shift 连选，⌘ / Ctrl 增减。预览与 Agent 共用当前选集。

@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 资源快照、启动选集、页面控件与选择回调
- * [OUTPUT]: 统一搜索、虚拟列表多选、跨页定位、键盘导航与当前选择快照
+ * [OUTPUT]: 统一搜索、单击与 Shift 连选、跨页定位、键盘导航与当前选择快照
  * [POS]: 工作区左栏
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -103,7 +103,7 @@ export function createBrowser(onSelect, icon) {
     for (const b of $('assetKind').children) b.disabled = !groups[b.value].length
     for (const k of Object.keys(memory)) delete memory[k]
     page = null
-    if (selection.checked) {
+    if (selection.explicit) {
       const { family, sameLevel } = selection.describe()
       $('lod').checked = initial.some((i) => hasLod(data.meshes[i]))
       memory.mesh = { scope: 'all', selected: selection.current, q: sameLevel ? family.name : '' }
@@ -152,7 +152,7 @@ export function createBrowser(onSelect, icon) {
             ? 'hero'
             : 'unit'
           : 'all'
-    const restore = mesh && id == null && prior && selection.checked
+    const restore = mesh && id == null && prior && selection.explicit
     setScope(start, id == null ? prior?.pack : '', target, restore ? 'restore' : 'open')
   }
   function setScope(value, pack = '', id, action) {
@@ -234,7 +234,7 @@ export function createBrowser(onSelect, icon) {
     const at = Math.max(0, filtered.indexOf(target))
     box.scrollTop = Math.max(0, (at - 3) * height)
     if (page === 'mesh' && action === 'restore') return publish()
-    if (page === 'mesh' && action === 'filter' && selection.checked) return sync()
+    if (page === 'mesh' && action === 'filter' && selection.explicit) return sync()
     choose(filtered[at] ?? -1)
   }
   function choose(id, event) {
@@ -243,10 +243,10 @@ export function createBrowser(onSelect, icon) {
       draw()
       return onSelect(page, id)
     }
-    const preview = !selection.checked && selection.current === id
+    const alreadySingle = selection.ids.size === 1 && selection.current === id
     if (event) selection.choose(id, filtered, event)
     else selection.preview(id)
-    if (event && preview && selection.ids.size === 1) return sync()
+    if (event && alreadySingle && selection.ids.size === 1) return sync()
     publish()
   }
   function publish(keep = false) {
@@ -263,8 +263,7 @@ export function createBrowser(onSelect, icon) {
     group.textContent = (whole ? '已选整组' : '选整组') + ' · ' + count
     group.title = '选择同一个 BRF、同一精度的所有分件（G）'
     $('isolate').hidden = selection.ids.size < 2
-    $('clearMeshes').hidden = !selection.checked
-    $('clearMeshes').textContent = '清空 · ' + selection.checked
+    $('clearMeshes').hidden = !selection.explicit
     draw()
   }
   function reveal(keep = false) {
@@ -318,10 +317,10 @@ export function createBrowser(onSelect, icon) {
   function row(id, y) {
     const record = groups[page][id],
       b = document.createElement('button')
-    const marked = page === 'mesh' ? !!selection.checked && selection.ids.has(id) : id === selected
-    b.className =
-      'row ' + page + (marked ? ' active' : '') + (marked && id !== selected ? ' secondary' : '')
-    if (!marked && id === selected) b.classList.add('preview')
+    const marked = page === 'mesh' ? selection.ids.has(id) : id === selected
+    b.className = 'row ' + page
+    b.classList.toggle('active', marked)
+    b.classList.toggle('secondary', marked && id !== selected)
     b.id = 'option-' + id
     b.tabIndex = -1
     b.dataset.index = id
@@ -388,7 +387,7 @@ export function createBrowser(onSelect, icon) {
       return {
         page,
         id: selected,
-        checked: selection?.checked ?? 0,
+        explicit: page === 'mesh' && selection.explicit,
         ids: page === 'mesh' ? [...selection.ids] : [],
       }
     },

@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 合成精度索引、位于不同坐标的三角面与共享贴图
- * [OUTPUT]: 默认勾选、范围锚点、LOD 切换、分件装配与释放的回归断言
+ * [OUTPUT]: 单击替换、Shift 范围锚点、LOD 切换、分件装配与释放的回归断言
  * [POS]: 不依赖游戏安装或 WebGL 上下文的网格预览测试
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -38,34 +38,72 @@ const levels = [
 const families = [{ name: 'roof', levels }]
 const visible = [7, 9, 15, 25]
 
-test('连续点选默认增减，搜索的首条预览不会意外加入组合', () => {
+test('单击选中一行，点到已选行也只保留该行，再点不取消', () => {
   const s = createSelection(families)
   s.preview(25)
-  assert.equal(s.checked, 0)
-  s.choose(9, visible)
-  s.choose(15, visible)
-  assert.deepEqual([...s.ids], [9, 15])
-  s.choose(9, visible)
-  assert.equal(s.current, 15)
-  s.choose(15, visible)
-  assert.equal(s.current, -1)
-  assert.equal(s.checked, 0)
-  s.preview(7)
   s.choose(7, visible)
-  assert.equal(s.checked, 1)
+  assert.deepEqual([...s.ids], [7])
+  s.choose(9, visible)
+  assert.deepEqual([...s.ids], [9])
+  s.choose(9, visible)
+  assert.deepEqual([...s.ids], [9])
+  assert.equal(s.current, 9)
 })
 
-test('Shift 连选以过滤后的可见行定位，反向缩短范围，支持跨筛选追加', () => {
+test('Shift 连选后松开再点，首行、活动行、范围内部和范围外都恢复单选', () => {
+  for (const id of visible) {
+    const s = createSelection(families)
+    s.choose(7, visible)
+    s.choose(15, visible, { shiftKey: true })
+    assert.deepEqual([...s.ids], [7, 9, 15])
+    assert.equal(s.current, 15)
+    s.choose(id, visible)
+    assert.deepEqual([...s.ids], [id])
+    assert.equal(s.current, id)
+    s.choose(25, visible, { shiftKey: true })
+    assert.deepEqual([...s.ids], visible.slice(visible.indexOf(id)))
+  }
+})
+
+test('Shift 按筛选后的可见顺序向上或向下连选，反向缩短时锚点不漂移', () => {
   const s = createSelection()
   s.choose(15, visible)
   s.choose(7, visible, { shiftKey: true })
   assert.deepEqual([...s.ids], [7, 9, 15])
   s.choose(9, visible, { shiftKey: true })
   assert.deepEqual([...s.ids], [9, 15])
+  s.choose(25, visible, { shiftKey: true })
+  assert.deepEqual([...s.ids], [15, 25])
   s.choose(34, [31, 34], { shiftKey: true })
-  assert.deepEqual([...s.ids], [9, 15, 34])
-  s.choose(31, [31, 34], { shiftKey: true, metaKey: true })
-  assert.deepEqual([...s.ids], [9, 15, 34, 31])
+  assert.deepEqual([...s.ids], [34])
+  s.choose(31, [31, 34], { shiftKey: true })
+  assert.deepEqual([...s.ids], [31, 34])
+})
+
+test('清空后 Shift 从当前行开始，搜索预览也可作为起点', () => {
+  const s = createSelection()
+  s.choose(9, visible, { shiftKey: true })
+  assert.deepEqual([...s.ids], [9])
+  s.single(-1)
+  s.choose(15, visible, { shiftKey: true })
+  assert.deepEqual([...s.ids], [15])
+  s.preview(7)
+  s.choose(15, visible, { shiftKey: true })
+  assert.deepEqual([...s.ids], [7, 9, 15])
+})
+
+test('仅按住 Ctrl 或 ⌘ 时逐项增减，也可配合 Shift 追加可见范围', () => {
+  for (const key of ['metaKey', 'ctrlKey']) {
+    const s = createSelection(families, [7])
+    s.choose(15, visible, { [key]: true })
+    assert.deepEqual([...s.ids], [7, 15])
+    s.choose(25, visible, { shiftKey: true, [key]: true })
+    assert.deepEqual([...s.ids], [7, 15, 25])
+    s.choose(25, visible, { [key]: true })
+    assert.deepEqual([...s.ids], [7, 15])
+    s.choose(9, visible)
+    assert.deepEqual([...s.ids], [9])
+  }
 })
 
 test('整组切换精度保留当前分件，可适配目标精度减少的分件', () => {
@@ -90,9 +128,9 @@ test('手选子集按分件编号对应，缺件、跨组和跨级不能静默�
   s.switchLevel(levels[1])
   assert.equal(s.current, 16)
   assert.deepEqual([...s.ids], [8, 16])
-  s.choose(9, visible)
+  s.choose(9, visible, { metaKey: true })
   assert.equal(s.atLevel(levels[0]), null)
-  s.choose(25, visible)
+  s.choose(25, visible, { ctrlKey: true })
   assert.equal(s.atLevel(levels[0]), null)
 })
 
@@ -163,6 +201,28 @@ test('原始坐标共享一个取景范围，材质互相独立、同源贴图�
   assert.ok(b.group.children.every((m) => m.material.wireframe))
   b.dispose()
   assert.equal(b.group.children.length, 0)
+  assets.clear()
+})
+
+test('从组合单击一个已加载分件后，场景立即只保留它，不重复读取几何和贴图', async () => {
+  const calls = [],
+    invoke = source(calls),
+    assets = createAssets(invoke)
+  const s = createSelection(families, [7])
+  s.choose(15, visible, { shiftKey: true })
+  const group = assemble([...s.ids], invoke, assets, () => {})
+  await group.ready
+  const part = group.parts.get(9)
+  calls.length = 0
+  s.choose(9, visible)
+  const single = assemble([...s.ids], invoke, assets, () => {}, group)
+  group.dispose()
+  await single.ready
+  assert.deepEqual([...single.parts.keys()], [9])
+  assert.equal(single.group.children.length, 1)
+  assert.equal(single.group.children[0], part.node)
+  assert.deepEqual(calls, [])
+  single.dispose()
   assets.clear()
 })
 

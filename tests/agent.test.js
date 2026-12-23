@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 合成目录、当前选择与临时试穿状态
- * [OUTPUT]: 本机只读调用、命令行引用、通用 Skill 隔离和重扫定位断言
+ * [OUTPUT]: 本机只读调用、命令行引用、通用 Skill 隔离和选集重扫定位断言
  * [POS]: 无需 WebView 或游戏文件的 Agent 接口回归测试
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -58,6 +58,18 @@ test('网格查询精确匹配手选顺序，不隐式展开组或应用变更',
   assert.ok(b.text.startsWith(skill))
   assert.equal(b.command.includes('coat'), false)
   assert.deepEqual(tail(brief('mesh', { id: -1, ids: [] })), ['scan'])
+})
+
+test('从组合切回单件后只交接当前网格，重扫不会带回其他分件', () => {
+  const selection = { page: 'mesh', id: 1, ids: [1], explicit: true }
+  assert.deepEqual(tail(brief('mesh', selection)), ['inspect', '--mesh', '#1'])
+  const next = { ...data, meshes: [data.meshes[1]] }
+  assert.deepEqual(restoreSelection(data, next, selection), { page: 'mesh', id: 0, ids: [0] })
+  assert.deepEqual(restoreSelection(data, next, { ...selection, explicit: false }), {
+    page: 'mesh',
+    id: 0,
+    ids: [],
+  })
 })
 
 test('材质带通道，序列贴图按正在显示的图像定位原始帧号', () => {
@@ -131,7 +143,7 @@ test('PowerShell 按单个参数引用可执行文件、路径和编号', () => 
 test('重新扫描按来源定位，索引移动后仍保留选中顺序和活动分件', () => {
   const next = structuredClone(data)
   next.meshes.unshift({ source: 1, name: 'coat' })
-  const state = { page: 'mesh', id: 1, ids: [0, 1], checked: 2 }
+  const state = { page: 'mesh', id: 1, ids: [0, 1], explicit: true }
   assert.deepEqual(restoreSelection(data, next, state), { page: 'mesh', id: 2, ids: [1, 2] })
   next.meshes.push({ source: 0, name: 'coat' })
   assert.equal(restoreSelection(data, next, state), null)

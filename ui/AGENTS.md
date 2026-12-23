@@ -1,7 +1,7 @@
 # ui/
 > L2 | 父级 [项目规范](../AGENTS.md)
 
-- `index.html` 定义欢迎页、Agent 入口、资源列表、视口和属性面板。
+- `index.html` 定义欢迎页、Agent 入口、资源列表和连选提示、视口与属性面板。
 - `style.css` 定义桌面布局、视觉样式和控件状态。
 - `app.js` 协调 Tauri 资源加载、各页切换、Agent 交接、导出与重扫后的定位。
 - `viewport.js` 使用 Three.js 按需绘制组合网格和对比视图，管理相机和 GPU 资源。

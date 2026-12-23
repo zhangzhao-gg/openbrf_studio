@@ -1,6 +1,6 @@
 <!--
  * [INPUT]: 样式表与 app.js
- * [OUTPUT]: 桌面控件、Agent 复制与预览、网格多选、精度切换和场景视口
+ * [OUTPUT]: 桌面控件、Agent 复制与预览、网格范围选择、精度切换和场景视口
  * [POS]: 前端入口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  -->
@@ -75,7 +75,7 @@
       <aside class="browser">
         <h2>
           <b id="listTitle">资源浏览器</b> <span id="count"></span>
-          <button id="clearMeshes" hidden title="清空所有已选网格">清空选择</button>
+          <button id="clearMeshes" hidden title="清空所有已选网格">清空</button>
         </h2>
         <div class="tools">
           <select id="assetKind" aria-label="资源类型">
@@ -98,7 +98,7 @@
           </div>
         </div>
         <div id="list" tabindex="0" role="listbox" aria-label="网格列表"><div id="spacer"></div></div>
-        <div id="selectionHint" hidden>点选增减 · Shift 连选 · G 选整组</div>
+        <div id="selectionHint" hidden>单击单选 · Shift 连选 · G 选整组</div>
       </aside>
       <section class="center" id="threeView">
         <div class="strip">
