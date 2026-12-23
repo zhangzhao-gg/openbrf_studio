@@ -1,0 +1,120 @@
+/*
+ * [INPUT]: 顶栏、调用预览、复制反馈和小窗口宽度
+ * [OUTPUT]: Agent 复制入口与可选的纯文本说明
+ * [POS]: 桌面 Agent 交接控件样式
+ * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+ */
+.agentButtons {
+  display: flex;
+  background: #9ed9c00d;
+  border: 1px solid #7fcab637;
+  border-radius: 7px;
+}
+.agentButtons button {
+  font-size: 12px;
+  color: #afe0d3;
+  font-weight: 550;
+  padding: 6px 8px;
+}
+.agentButtons button:hover {
+  background: #84d4bc19;
+  color: #cdf4e9;
+}
+#agentMenu {
+  padding: 6px 7px;
+  border-radius: 0 6px 6px 0;
+  border-left: 1px solid #7fcab62b;
+}
+#agentMenu::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  transform: translateY(-1px) rotate(45deg);
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+}
+#agentNotice {
+  position: fixed;
+  top: 60px;
+  right: 18px;
+  z-index: 10;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #1d3432;
+  color: #b4eddb;
+  border: 1px solid #3b665b;
+  box-shadow: 0 5px 30px #0005;
+  max-width: min(490px, 80vw);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.copyBuffer {
+  position: fixed;
+  left: -10000px;
+  top: 0;
+}
+.agentPanel {
+  display: grid;
+  width: min(625px, 76vw);
+  gap: 13px;
+  white-space: normal;
+}
+.agentSubject {
+  overflow-wrap: anywhere;
+}
+.agentChoices,
+.agentActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.agentChoices {
+  font-size: 12px;
+}
+.agentChoices [aria-pressed='true'] {
+  background: #3d3830;
+  color: var(--gold);
+}
+.agentExplain,
+.agentFeedback {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.65;
+}
+.agentPanel textarea {
+  width: 100%;
+  height: clamp(135px, 32vh, 310px);
+  resize: vertical;
+  padding: 12px;
+  background: #141a21;
+  color: #c5d0db;
+  border: 1px solid #3b4753;
+  border-radius: 7px;
+  font:
+    12px/1.65 ui-monospace,
+    monospace;
+  user-select: text;
+}
+.agentActions {
+  justify-content: space-between;
+}
+.agentFeedback {
+  color: #a2dccb;
+}
+@media (max-width: 1120px) {
+  header {
+    gap: 4px;
+    padding: 0 10px;
+  }
+  #pages {
+    margin-left: 8px;
+  }
+  #pages button {
+    padding: 0 12px;
+  }
+  #module {
+    margin-left: 6px;
+    padding-left: 12px;
+  }
+}

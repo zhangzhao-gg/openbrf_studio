@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Catalog、Roster 与筛选参数
- * [OUTPUT]: 可序列化的查找结果和明确的网格编号
+ * [OUTPUT]: 含材质参数的查找结果和明确的网格编号
  * [POS]: 人机共用的命令行查询层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -95,7 +95,7 @@ pub fn list(c: &Catalog, kind: Kind, q: &str) -> Vec<Value> {
                 if matched(i, &[&m.record.name, &m.record.shader, &source.file])
                     || m.record.maps.iter().any(|v| matched(i, &[v]))
                 {
-                    result.push(json!({"index":i,"name":m.record.name,"shader":m.record.shader,"source":source.file,"maps":m.record.maps}));
+                    result.push(json!({"index":i,"name":m.record.name,"shader":m.record.shader,"flags":m.record.flags,"specular":m.record.specular,"source":source.file,"maps":m.record.maps}));
                 }
             }
         }

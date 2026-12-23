@@ -1,6 +1,6 @@
 /*
- * [INPUT]: Tauri、rfd 与 Catalog
- * [OUTPUT]: 初始网格选集、窗口、目录选择、资源查询与确认后编辑
+ * [INPUT]: Tauri、rfd、Catalog 和通用 Agent Skill
+ * [OUTPUT]: 本机调用信息、初始网格选集、窗口、资源查询与确认后编辑
  * [POS]: 界面与资源库的通信层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -37,6 +37,19 @@ fn current(state: &Shared) -> Reply<Arc<Catalog>> {
         .catalog
         .clone()
         .ok_or_else(|| "请先打开 MOD".into())
+}
+
+// 仅在本机界面生成调用信息。普通 scan 和资源 JSON 保持不含绝对目录。
+#[tauri::command]
+fn agent_info(state: State<'_, Shared>) -> Reply<Value> {
+    let program = std::env::current_exe().map_err(|e| e.to_string())?;
+    let catalog = current(&state).ok();
+    let dirs = catalog.as_ref().map(|c| c.directories());
+    Ok(json!({
+        "skill": super::SKILL, "program":program,
+        "platform":std::env::consts::OS, "version": env!("CARGO_PKG_VERSION"),
+        "module":dirs.map(|d|d.0), "game":dirs.and_then(|d|d.1),
+    }))
 }
 
 #[tauri::command]
@@ -182,6 +195,7 @@ pub fn launch(
             catalog,
         }))
         .invoke_handler(tauri::generate_handler![
+            agent_info,
             resources::asset_index,
             resources::read_dds,
             resources::image_info,

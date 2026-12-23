@@ -1,6 +1,6 @@
 /*
- * [INPUT]: 命令行参数和 Catalog
- * [OUTPUT]: 带初始网格选集的桌面会话、资源查询、渲染和编辑结果
+ * [INPUT]: 命令行参数、通用 SKILL.md 和 Catalog
+ * [OUTPUT]: 可复制 Skill、初始网格选集、资源查询、渲染和编辑结果
  * [POS]: 二进制程序入口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -13,9 +13,14 @@ use std::path::PathBuf;
 #[cfg(feature = "desktop")]
 mod desktop;
 
+const SKILL: &str = include_str!("../skills/openbrf-studio/SKILL.md");
+
 #[derive(Parser)]
 #[command(version, about = "OpenBRF Studio · 战团资源浏览器")]
 struct Args {
+    /// 输出通用 SKILL.md，省略本地路径和选择
+    #[arg(long, exclusive = true)]
+    skill: bool,
     /// 含 module.ini 的 MOD 目录
     #[arg(long, global = true)]
     module: Option<PathBuf>,
@@ -28,6 +33,10 @@ struct Args {
     action: Option<Action>,
 }
 fn run(args: Args) -> Result<()> {
+    if args.skill {
+        print!("{SKILL}");
+        return Ok(());
+    }
     let Some(action) = args.action else {
         #[cfg(feature = "desktop")]
         return desktop::launch(args.module, args.game, None);

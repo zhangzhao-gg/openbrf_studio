@@ -1,6 +1,6 @@
 /*
  * [INPUT]: project、brf、warband、edit 与 dds
- * [OUTPUT]: Catalog、网格组、序列贴图索引与资源追踪结果
+ * [OUTPUT]: Catalog 与已解析目录、网格组、序列贴图索引和资源追踪结果
  * [POS]: 桌面与 CLI 共享的资源库
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -67,6 +67,7 @@ pub struct Catalog {
     textures: project::Textures,
     sequences: HashMap<String, usize>,
     root: PathBuf,
+    game: Option<PathBuf>,
 }
 
 pub const MAP_NAMES: [&str; 5] = ["diffuse", "diffuse2", "normal", "environment", "specular"];
@@ -201,7 +202,13 @@ impl Catalog {
             sequences,
             textures: p.textures,
             root: p.root,
+            game: p.game,
         })
+    }
+
+    /// 当前索引使用的实际路径，包括自动找到的本体目录。
+    pub fn directories(&self) -> (&Path, Option<&Path>) {
+        (&self.root, self.game.as_deref())
     }
 
     pub fn materials(&self) -> impl Iterator<Item = &Entry<Material>> {

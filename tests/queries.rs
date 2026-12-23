@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 合成 MOD 与命令行入口
- * [OUTPUT]: 查询、反查、网格形变及错误协议的断言
+ * [OUTPUT]: Skill、批量检查、反查、网格形变及错误协议的断言
  * [POS]: 面向 Agent 的命令行契约测试
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -51,4 +51,43 @@ fn missing_mesh_is_a_structured_error() {
     assert_eq!(res.status.code(), Some(1));
     assert!(res.stdout.is_empty());
     assert!(serde_json::from_slice::<Value>(&res.stderr).unwrap()["error"].is_string());
+}
+
+#[test]
+fn skill_is_portable_and_requires_no_project() {
+    let res = std::process::Command::new(env!("CARGO_BIN_EXE_openbrf-studio"))
+        .arg("--skill")
+        .output()
+        .unwrap();
+    assert!(res.status.success());
+    assert_eq!(
+        res.stdout,
+        include_bytes!("../skills/openbrf-studio/SKILL.md")
+    );
+    assert!(res.stderr.is_empty());
+}
+
+#[test]
+fn inspect_preserves_mesh_ids_and_material_sources_without_geometry() {
+    let dir = tempfile::tempdir().unwrap();
+    support::fixture(dir.path());
+    let res = support::invoke(
+        dir.path(),
+        &["inspect", "--mesh", "#0", "--mesh", "triangle", "--group"],
+    );
+    assert!(res.status.success());
+    let rows: Vec<Value> = serde_json::from_slice(&res.stdout).unwrap();
+    assert_eq!(rows.len(), 1);
+    let row = &rows[0];
+    assert_eq!(row["index"], 0);
+    assert_eq!(row["mesh"]["material"], "red");
+    assert_eq!(row["source"]["file"], "example.brf");
+    assert_eq!(row["materials"][0]["maps"][0]["name"], "red");
+    assert!(row.get("geometry").is_none());
+    let fail = support::invoke(
+        dir.path(),
+        &["inspect", "--mesh", "triangle", "--mesh", "#99"],
+    );
+    assert_eq!(fail.status.code(), Some(1));
+    assert!(fail.stdout.is_empty());
 }

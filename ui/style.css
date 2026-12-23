@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 页面结构与交互状态
- * [OUTPUT]: 工作区布局与配色
+ * [OUTPUT]: 适应最小窗口的工作区布局与配色
  * [POS]: 桌面样式层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -31,6 +31,7 @@
 body {
   margin: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 54px 1fr 29px;
   height: 100vh;
   overflow: hidden;

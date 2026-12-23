@@ -8,6 +8,16 @@
 2. 程序会尝试从 `WARBAND_DIR`、MOD 的上两级目录及常见 Steam 路径定位本体。找不到时，点击「本体目录」选择包含 `CommonRes` 的游戏文件夹。
 3. 左键旋转、右键平移、滚轮缩放、F 键重新取景。文件有变动时点击重新扫描。
 
+### 交给 Agent
+
+1. 在桌面选中网格、材质、贴图、装备或兵种，点击顶栏「复制给 Agent」。
+2. 粘贴到能使用本机终端的 Agent 对话中，附上需求，例如「检查这些分件共用哪些材质，列出缺失贴图，先不写入」。首次调用只查询磁盘数据。无需手动导出 BRF 或上传游戏文件。
+3. 核对返回的名称和来源。授权修改后，点击「重新扫描」。Studio 会按资源名和来源恢复能唯一匹配的选择。暂时的试穿、材质预览和镜头可能重置。
+
+顶栏主按钮复制 Skill、本机程序位置、项目路径、当前选择和只读命令。内容只进入剪贴板，粘贴前请留意本地路径。点右侧小箭头可以预览、单独复制命令，或只复制不含路径的「通用 Skill」。未打开 MOD 时默认复制通用版。若系统拒绝访问剪贴板，面板会选中文字以便手动复制。
+
+已有引用可以替换，模型可以变换。当前尚不能通过 CLI 新增外部模型、创建材质、导入新 DDS 或修改全部着色器参数。
+
 ### 兵种
 
 需要已编译的 troops.txt 和 item_kinds1.txt。可用简中名称、英文名、内部 ID 或 `#编号` 搜索。阵营与皮肤来自 factions.txt、skins.txt，简中名称来自本 MOD 的 languages/cns。没有某张表时，其余可用资源仍能浏览。
@@ -66,6 +76,8 @@ npm start
 
 ## 给脚本和 Agent
 
+通用 [SKILL.md](skills/openbrf-studio/SKILL.md) 和桌面内置版本来自同一份文件。可以将 `skills/openbrf-studio` 安装到 Agent 的技能目录，或用 `openbrf-studio --skill` 输出完整正文。安装 Skill 只提供调用规范，仍需本机可执行文件和 MOD 访问权限。
+
 查询和检查只需 Rust。将下列路径和网格名换成本机资源。
 
 ```sh
@@ -81,6 +93,8 @@ openbrf-studio --module "$MOD" list troops --json
 openbrf-studio --module "$MOD" list items sword --json
 openbrf-studio --module "$MOD" troop 42 --seed 7 --set head=18 --set horse=none --json
 openbrf-studio --module "$MOD" item 18 --wearer 42 --json
+openbrf-studio --module "$MOD" inspect --mesh '#42' --mesh '#43' --json
+openbrf-studio --module "$MOD" inspect --mesh armor.2 --group --json
 openbrf-studio --module "$MOD" geometry triangle --archive example.brf --frame 0 --json
 openbrf-studio --module "$MOD" list textures cloth --json
 openbrf-studio --module "$MOD" texture cloth.dds --out cloth.png --json
@@ -91,6 +105,7 @@ openbrf-studio --module "$MOD" check --deep --json
 
 - `list` 支持 `troops`、`items`、`meshes`、`materials`、`textures`、`actions` 和 `animations`。可加文本过滤或 `'#42'` 精确查询。物品和兵种按编译表编号定位，网格编号只在当前索引有效。
 - `troop` 和 `item` 接受名称、内部 ID 或编号，重名时请用编号。`outfit.parts`、`references` 和 `materials` 按同一下标关联。`--face 0` 或 `--face 1` 选择第一组或第二组脸型。`--hand` 取 `auto`、`melee`、`ranged` 或 `none`。`--set` 可重复，支持 head、body、hands、feet、melee、ranged、ammo、shield、horse。
+- `inspect` 只读返回选定网格的编号、来源、包围盒、材质候选及贴图文件，保留输入顺序并按编号去重。支持 `--group` 和 `--archive`。`list materials` 同时提供着色器、标志位和高光参数。
 - `geometry` 提供展开后的 XYZ、法线、颜色、切线、UV、权重与三角形索引。UV 已翻转 V。`--frame` 取形变帧序号，0 表示基础网格。`trace.mesh.times` 列出附加帧时间。
 - `uses` 支持 `mesh`、`material`、`texture`、`item`。返回可能引用该资源的网格、物品和兵种。同名定义会扩大范围，脚本动态引用不计入。
 - `texture` 返回文件格式、首层尺寸与层级数。`--out` 可将主图导出 PNG。同名文件通过 `list textures` 的 `index` 选择，如 `texture '#42'`。`--frame` 选择贴图序列中的帧，默认 0。返回的 `index` 指向定义，`selected_index` 指向选定图像。`list textures` 的 `frames` 按原顺序列出图像编号，缺失位置为 `null`。该命令可在无桌面环境下运行。

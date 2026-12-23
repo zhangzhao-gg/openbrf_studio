@@ -2,10 +2,11 @@
 > L2 | 父级 [项目规范](../AGENTS.md)
 
 - [support/](support/AGENTS.md) 生成与游戏安装无关的临时 MOD 和 BRF。
+- `agent.test.js` 验证剪贴板内容边界、各类只读参数、平台引用与重扫恢复。
 - `meshes.test.js` 验证默认点选、范围锚点、LOD 分件对应、原坐标、材质隔离与取消加载。
 - `scene.test.js` 验证动作选择与插值、双人取景、蒙皮、部件点击和贴图通道。
 - `textures.rs` 覆盖同名来源、序列帧定位、损坏贴图检测、逐块解码和无覆盖的原尺寸 PNG 导出。
 - `edits.rs` 校验写入确认、备份完整性、外部冲突和多步回退。
-- `queries.rs` 通过实际二进制校验参数、JSON 结果与失败退出码。
+- `queries.rs` 通过实际二进制校验通用 Skill、批量检查、查询和失败退出码。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md

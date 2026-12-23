@@ -1,0 +1,4 @@
+interface:
+  display_name: "OpenBRF Studio"
+  short_description: "查看战团 BRF 模型和 DDS 贴图、预览兵种并安全调整 MOD 资源"
+  default_prompt: "用 $openbrf-studio 检查当前选中分件的材质来源和贴图是否齐全。"

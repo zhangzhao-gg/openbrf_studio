@@ -25,9 +25,12 @@ openbrf-studio/
 │   ├── desktop/        受控的本地 PNG 导出
 │   ├── resources/      材质、贴图、引用和检查
 │   └── warband/        编译表、装备组合与兵种面部参数
+├── skills/             可复制、可安装的本地调用说明
+│   └── openbrf-studio/ 单文件 Skill 和可选的 Codex 元数据
 ├── tests/              命令行、修改回退与场景回归测试
 │   └── support/        本地合成测试数据
 └── ui/                 资源浏览器与三维视口
+    ├── agent/          将当前选择和实际程序路径组合成可复制的 Agent 指令
     ├── meshes/         网格多选、同级分件、共享坐标合看与组合属性
     ├── resources/      材质、单帧与序列 DDS 浏览和资源诊断
     ├── scene/          角色装配、动画求值、取景与部件选择
@@ -70,3 +73,5 @@ cargo clippy --locked --all-targets --features custom-protocol -- -D warnings
 2026-12-24 支持 BRF 多帧贴图、缺帧检测、单帧导出和反查，避免同一目录重复统计。
 
 2026-12-24 网格默认点选增减，支持同包同级分件合看和已有 LOD 切换。view 和 render 共用选集与场景。
+
+2026-12-24 支持一键复制 Agent 当前选择、通用 Skill 和批量只读 inspect。会话路径仅出现在本机生成的选择说明中。

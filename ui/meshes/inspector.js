@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 网格选集、材质候选、Three.js 视口和已加载资源索引
- * [OUTPUT]: 组合统计、精度选择、分件检视和单件修改预览
+ * [OUTPUT]: 组合统计、精度选择、当前材质来源与单件修改预览
  * [POS]: 静态网格视图与右侧属性面板之间的协调层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -283,8 +283,10 @@ export function createMeshInspector(invoke, browser, channels, dialog, reload) {
     load,
     select,
     clear,
-    get trace() {
-      return active()?.trace
+    get material() {
+      const def = active()?.definition
+      if (!def || !$('editor').hidden) return
+      return { name: def.name, archive: def.source.file }
     },
   }
 }

@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 资源快照、启动选集、页面控件与选择回调
- * [OUTPUT]: 统一搜索、虚拟列表多选、跨页定位与键盘导航
+ * [OUTPUT]: 统一搜索、虚拟列表多选、跨页定位、键盘导航与当前选择快照
  * [POS]: 工作区左栏
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -83,10 +83,12 @@ export function createBrowser(onSelect, icon) {
     selected = -1,
     selection,
     height = 35
-  function load(next, focus) {
+  function load(next, restored) {
     data = next
     roster = data.roster
-    selection = createSelection(data.mesh_families, data.initial_meshes)
+    const initial = data.initial_meshes ?? restored?.ids ?? []
+    selection = createSelection(data.mesh_families, initial)
+    if (restored) selection.focus(restored.id)
     $('lod').checked = false
     groups = {
       mesh: data.meshes,
@@ -103,16 +105,11 @@ export function createBrowser(onSelect, icon) {
     page = null
     if (selection.checked) {
       const { family, sameLevel } = selection.describe()
-      $('lod').checked = data.initial_meshes.some((i) => hasLod(data.meshes[i]))
+      $('lod').checked = initial.some((i) => hasLod(data.meshes[i]))
       memory.mesh = { scope: 'all', selected: selection.current, q: sameLevel ? family.name : '' }
       return go('mesh')
     }
-    if (focus) {
-      const id = data.meshes.findIndex(
-        (m) => m.name === focus.mesh && data.summary.archives[m.source].file === focus.file,
-      )
-      if (id >= 0) return go('mesh', id)
-    }
+    if (restored) return go(restored.page, restored.id)
     const example = roster.troops.find(
       (t) =>
         !(t.flags & 0x30) &&
@@ -383,5 +380,17 @@ export function createBrowser(onSelect, icon) {
   for (const b of $('pages').children)
     b.onclick = () => go(b.dataset.page === 'mesh' ? libraryPage : b.dataset.page)
   $('assetKind').onchange = () => go($('assetKind').value)
-  return { load, go, focus }
+  return {
+    load,
+    go,
+    focus,
+    get location() {
+      return {
+        page,
+        id: selected,
+        checked: selection?.checked ?? 0,
+        ids: page === 'mesh' ? [...selection.ids] : [],
+      }
+    },
+  }
 }

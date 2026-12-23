@@ -1,29 +1,16 @@
 /*
- * [INPUT]: view 与 render 子命令、Catalog 与试穿参数
- * [OUTPUT]: 解析同级分件和多网格列表，创建交互预览或出图任务
+ * [INPUT]: 网格选集、Catalog 与试穿参数
+ * [OUTPUT]: 创建角色或网格的出图任务，验证共用命令行选项
  * [POS]: Agent 出图请求的校验层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-use super::{OutfitArgs, query};
+use super::{OutfitArgs, mesh::MeshArgs};
 use crate::desktop::Export;
 use anyhow::{Result, ensure};
 use clap::Args;
 use openbrf_studio::Catalog;
 use serde_json::json;
 use std::path::PathBuf;
-
-#[derive(Args)]
-pub struct MeshArgs {
-    /// 网格名或 #编号，可重复指定以按原始坐标合看
-    #[arg(long)]
-    mesh: Vec<String>,
-    /// 展开同一 BRF 内、同一 LOD 的数字分件
-    #[arg(long, requires = "mesh")]
-    group: bool,
-    /// 用资源包文件名区分同名网格
-    #[arg(long, requires = "mesh")]
-    archive: Option<String>,
-}
 
 #[derive(Args)]
 #[command(group(clap::ArgGroup::new("subject").required(true).args(["troop","item","mesh"])))]
@@ -72,38 +59,6 @@ pub struct Render {
     /// 新 PNG 文件，拒绝覆盖已有文件
     #[arg(long)]
     out: PathBuf,
-}
-
-impl MeshArgs {
-    pub fn resolve(&self, c: &Catalog) -> Result<Vec<usize>> {
-        ensure!(!self.mesh.is_empty(), "请用 --mesh 指定要预览的网格");
-        let mut selected = vec![];
-        let families = if self.group {
-            c.mesh_families()
-        } else {
-            vec![]
-        };
-        let mut seen = std::collections::HashSet::new();
-        for name in &self.mesh {
-            let first = query::mesh_id(c, name, self.archive.as_deref())?;
-            let group = families
-                .iter()
-                .flat_map(|f| &f.levels)
-                .find(|l| l.parts.iter().any(|&(_, id)| id == first));
-            if let Some(level) = group {
-                selected.extend(
-                    level
-                        .parts
-                        .iter()
-                        .map(|&(_, id)| id)
-                        .filter(|i| seen.insert(*i)),
-                );
-            } else if seen.insert(first) {
-                selected.push(first);
-            }
-        }
-        Ok(selected)
-    }
 }
 
 impl Render {

@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 资源索引、三维视口、Tauri 命令和导航
- * [OUTPUT]: createStage 管理换装、部件导航、并排对比和播放
+ * [OUTPUT]: createStage 管理换装、部件导航、并排对比、播放和可重现的试穿参数
  * [POS]: 浏览器、角色装配与属性栏之间的协调层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -158,6 +158,17 @@ export function createStage(library, view, invoke, go, dialog) {
     clear,
     dispose,
     toggle: player.toggle,
+    get snapshot() {
+      const pose = player.active
+        ? {
+            action: $('action').value,
+            variant: $('variant').selectedIndex,
+            phase: player.phase,
+            mounted: !!current?.mounted,
+          }
+        : undefined
+      return { selection, pose }
+    },
     get errors() {
       return errors
     },

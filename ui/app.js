@@ -1,9 +1,11 @@
 /*
- * [INPUT]: Tauri 命令、资源浏览器、分件检视器、三维视口与出图任务
- * [OUTPUT]: 跨页资源切换、导出和编辑后重新定位
+ * [INPUT]: Tauri 命令、Agent 面板、资源浏览器、分件检视器与三维视口
+ * [OUTPUT]: 资源切换、当前选择交接、导出和编辑后重新定位
  * [POS]: 前端状态管理
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
+import { restoreSelection } from './agent/restore.js'
+import { createAgentPanel } from './agent/panel.js'
 import { createViewport } from './viewport.js'
 import { exportScene } from './scene/export.js'
 import { createLibrary } from './resources/library.js'
@@ -13,6 +15,7 @@ import { createBrowser } from './workbench/browser.js'
 import { createStage } from './workbench/stage.js'
 
 const icons = {
+  agent: 'M4 5h16v14H4zM8 9l3 3-3 3m5 0h3',
   cube: 'M12 2 3 7v10l9 5 9-5V7L12 2Zm0 10L3 7m9 5 9-5m-9 5v10M7.5 4.5l9 5',
   camera: 'M3 7h4l2-3h6l2 3h4v13H3ZM16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z',
   picture: 'M3 4h18v16H3ZM3 16l5-5 3 3 4-5 6 7M9 8h1',
@@ -43,10 +46,16 @@ const browser = createBrowser(choose, icon)
 const library = createLibrary(invoke, browser.go, channels)
 $('diagnose').onclick = () => openChecks(result, invoke, browser.go, dialog)
 const inspector = createMeshInspector(invoke, browser, channels, dialog, refreshEdited)
+const agent = createAgentPanel(invoke, dialog, () => ({
+  data: result,
+  ...browser.location,
+  actor: stage?.snapshot,
+  texture: library.selected?.texture,
+  layer: library.layer,
+  material: inspector.material,
+}))
 async function refreshEdited(plan) {
-  const active = inspector.trace
-  const focus = { mesh: active.mesh.name, file: active.source.file }
-  await openProject('reload', focus)
+  await openProject('reload')
   if (!$('modal').open)
     info(
       '已保存 ' +
@@ -111,7 +120,8 @@ $('close').onclick = () => $('modal').close()
 $('missing').onclick = () =>
   dialog('资源加载提示', [...result.summary.warnings, ...result.summary.missing].join('\n'))
 
-async function openProject(mode, focus) {
+async function openProject(mode) {
+  agent.suspend()
   const actions = document.querySelectorAll('[data-open]')
   actions.forEach((b) => (b.disabled = true))
   const previous = $('status').textContent
@@ -120,6 +130,7 @@ async function openProject(mode, focus) {
     const data = await invoke('load_project', { mode })
     if (!data) return info(previous)
     Object.assign(data, await invoke('asset_index'))
+    const restored = mode === 'reload' ? restoreSelection(result, data, browser.location) : null
     result = data
     const s = data.summary
     for (const id of ['workspace', 'reload', 'game', 'pages', 'diagnose', 'saveImage'])
@@ -146,12 +157,13 @@ async function openProject(mode, focus) {
     pageShown = null
     inspector.load(data, view)
     stage = createStage(data, view, invoke, browser.go, dialog)
-    browser.load(data, focus)
+    browser.load(data, restored)
   } catch (e) {
     info(previous)
     dialog('读取失败', String(e))
   } finally {
     actions.forEach((b) => (b.disabled = false))
+    agent.refresh()
   }
 }
 for (const b of document.querySelectorAll('[data-open]')) b.onclick = () => openProject(b.dataset.open)

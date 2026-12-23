@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 资源定义、使用位置、DDS 解码器与页面跳转
- * [OUTPUT]: 材质、静态贴图与序列贴图检查器
+ * [OUTPUT]: 材质、当前通道、静态贴图与序列贴图检查器
  * [POS]: 资源详情和模型、装备、兵种之间的导航
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -58,9 +58,11 @@ function references(host, users, page, go) {
 export function createLibrary(invoke, go, channels) {
   const pixels = createPixels(invoke)
   const host = $('assetDetails')
-  let serial = 0
+  let serial = 0,
+    layer
   function clear() {
     serial++
+    layer = undefined
     pixels.clear()
     host.replaceChildren()
     $('assetNum').textContent = ''
@@ -81,6 +83,7 @@ export function createLibrary(invoke, go, channels) {
       const preview = link(channels[slots[i]] + ' · ' + name, () => {
         for (const b of host.querySelectorAll('.layer .active')) b.classList.remove('active')
         preview.classList.add('active')
+        layer = slots[i]
         pixels.show(id, data.textures)
       })
       row.append(preview)
@@ -148,6 +151,9 @@ export function createLibrary(invoke, go, channels) {
   return {
     show,
     clear,
+    get layer() {
+      return layer
+    },
     get selected() {
       return pixels.selected
     },

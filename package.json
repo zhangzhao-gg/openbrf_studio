@@ -4,7 +4,7 @@
  "private": true,
  "type": "module",
  "scripts": {
-  "test": "node --test tests/scene.test.js tests/meshes.test.js",
+  "test": "node --test tests/scene.test.js tests/meshes.test.js tests/agent.test.js",
   "build": "vite build ui --base ./ --outDir ../dist --emptyOutDir",
   "desktop": "tauri build",
   "start": "npm run build && cargo run --features custom-protocol --"

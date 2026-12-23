@@ -1,10 +1,11 @@
 /*
  * [INPUT]: clap 参数与统一的 Catalog
- * [OUTPUT]: 交互预览、出图、查询、试穿与编辑计划
+ * [OUTPUT]: 网格检查、交互预览、出图、查询、试穿与编辑计划
  * [POS]: CLI 命令分发层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 mod edit;
+mod mesh;
 mod query;
 #[cfg(feature = "desktop")]
 mod render;
@@ -71,7 +72,9 @@ impl OutfitArgs {
 pub enum Action {
     /// 在交互窗口中打开一个或多个网格
     #[cfg(feature = "desktop")]
-    View(render::MeshArgs),
+    View(mesh::MeshArgs),
+    /// 查询一组指定网格的来源、材质候选和贴图，不展开几何数组
+    Inspect(mesh::MeshArgs),
     /// 通过桌面 WebView 将兵种、物品或网格渲染为 PNG
     #[cfg(feature = "desktop")]
     Render(Box<render::Render>),
@@ -136,6 +139,7 @@ impl Action {
         Ok(match self {
             #[cfg(feature = "desktop")]
             Self::Render(_) | Self::View(_) => anyhow::bail!("需要桌面渲染器"),
+            Self::Inspect(meshes) => meshes.inspect(c)?,
             Self::Edit(edit) => json!(edit.run(c)?),
             Self::Scan => json!(c.summary),
             Self::Trace { mesh } => json!(c.lookup(mesh)?),
