@@ -1,9 +1,10 @@
 /*
  * [INPUT]: clap 参数与统一的 Catalog
- * [OUTPUT]: 文本、结构化查询和可复用的试穿请求
+ * [OUTPUT]: 查询、试穿与编辑计划的文本和 JSON 表示
  * [POS]: CLI 命令分发层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
+mod edit;
 mod query;
 #[cfg(feature = "desktop")]
 mod render;
@@ -67,6 +68,8 @@ pub enum Action {
     /// 通过桌面 WebView 将兵种、物品或网格渲染为 PNG
     #[cfg(feature = "desktop")]
     Render(Box<render::Render>),
+    /// 预览修改或按确认令牌写回带备份的 MOD 资源包
+    Edit(edit::Edit),
     /// 统计定义与缺失包
     Scan,
     /// 按网格全名追踪材质和贴图
@@ -117,6 +120,7 @@ impl Action {
         Ok(match self {
             #[cfg(feature = "desktop")]
             Self::Render(_) => anyhow::bail!("需要桌面渲染器"),
+            Self::Edit(edit) => json!(edit.run(c)?),
             Self::Scan => json!(c.summary),
             Self::Trace { mesh } => json!(c.lookup(mesh)?),
             Self::List { kind, query } => json!(query::list(c, *kind, query)),

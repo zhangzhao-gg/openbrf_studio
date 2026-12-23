@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Tauri、rfd 与 Catalog
- * [OUTPUT]: 窗口、目录选择与只读命令
+ * [OUTPUT]: 窗口、目录选择、资源查询与确认后编辑
  * [POS]: 界面与资源库的通信层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -12,6 +12,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 use tauri::State;
+mod edit;
 mod export;
 pub use export::Export;
 type Reply<T> = Result<T, String>;
@@ -163,6 +164,9 @@ pub fn launch(
             catalog,
         }))
         .invoke_handler(tauri::generate_handler![
+            edit::edit_options,
+            edit::edit_plan,
+            edit::material_preview,
             export::export_job,
             export::finish_export,
             load_project,

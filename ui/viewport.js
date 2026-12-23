@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Three.js、网格和像素
- * [OUTPUT]: createViewport 与相机控制
+ * [OUTPUT]: createViewport、相机控制与临时坐标变换
  * [POS]: 三维显示层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -77,6 +77,22 @@ export function createViewport(host) {
     if(!keep)frameActors()
     draw()
   }
+  let draft
+  function applyDraft(next){
+    draft=next
+    const axes=orient(mode)
+    mesh.position.set(0,0,0)
+    mesh.scale.setScalar(next?.scale??1)
+    mesh.quaternion.setFromRotationMatrix(axes)
+    if(next){
+      const rotations=next.rotate.map(v=>T.MathUtils.degToRad(v))
+      mesh.rotateOnAxis(new T.Vector3(0,0,1),rotations[2])
+      mesh.rotateOnAxis(new T.Vector3(0,1,0),rotations[1])
+      mesh.rotateOnAxis(new T.Vector3(1,0,0),rotations[0])
+      mesh.position.set(...next.offset).applyMatrix4(axes)
+    }
+    draw()
+  }
   function reset(){
     if(actors.length)return frameActors()
     camera.fov=60
@@ -84,6 +100,7 @@ export function createViewport(host) {
     const transform=orient(mode)
     mesh.quaternion.setFromRotationMatrix(transform)
     axes.quaternion.copy(mesh.quaternion)
+    if(draft)applyDraft(draft)
     const center=new T.Vector3(...bounds.center).applyMatrix4(transform)
     const diagonal=Math.hypot(...bounds.size)||1
     const scale=axes.visible ? Math.max(2*center.length()+diagonal,1) : diagonal
@@ -102,6 +119,7 @@ export function createViewport(host) {
     for(const a of actors)a.dispose()
     actors=[]
     mesh.visible=false
+    applyDraft()
     mesh.geometry.dispose()
     surface.configure()
   }
@@ -112,7 +130,7 @@ export function createViewport(host) {
     mesh.visible=true
     reset()
   }
-  return {show,clear,reset,draw,display,frameActors,
+  return {show,clear,reset,draw,display,frameActors,applyDraft,
     material(next){shade=next;surface.material(next);for(const a of actors)a.material(next)},configure:surface.configure,paint:surface.paint,
     exportImage({width,height,angle,transparent}){
       renderer.setPixelRatio(1)

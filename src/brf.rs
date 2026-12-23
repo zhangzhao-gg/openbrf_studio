@@ -1,13 +1,14 @@
 /*
  * [INPUT]: BRF 二进制流
- * [OUTPUT]: 资源记录、骨架、动作及按帧解码的网格
+ * [OUTPUT]: 资源记录、可定位的引用字段、骨架、动作及按帧解码的网格
  * [POS]: 解析库的模型读取层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-//! BRF 只读解析。索引只保存网格偏移，选中时才读取顶点。
+//! BRF 解析。索引只保存网格偏移，选中时才读取顶点。
 use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
 mod rig;
+mod transform;
 pub use rig::{Animation, Bone, Clip, Skeleton};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
@@ -24,6 +25,8 @@ pub struct Mesh {
     pub morphs: u32,
     pub times: Vec<i32>,
     #[serde(skip)]
+    pub(crate) material_bytes: std::ops::Range<usize>,
+    #[serde(skip)]
     offset: usize,
     #[serde(skip)]
     length: usize,
@@ -36,6 +39,8 @@ pub struct Material {
     pub name: String,
     pub shader: String,
     pub maps: [String; 5],
+    #[serde(skip)]
+    pub(crate) map_bytes: [std::ops::Range<usize>; 5],
     pub flags: u32,
     pub specular: [f32; 4],
 }
@@ -156,6 +161,7 @@ impl<'a> Reader<'a> {
             (true, true) => 41,
             (true, false) => 28,
         };
+        let start = size - self.0.len();
         let material = self.text()?;
         let offset = size - self.0.len();
         let points = self.int()?;
@@ -166,6 +172,7 @@ impl<'a> Reader<'a> {
         Ok(Mesh {
             name,
             material,
+            material_bytes: start..offset,
             points,
             bounds,
             vertices,
@@ -238,7 +245,13 @@ pub fn parse(bytes: &[u8]) -> Result<Bank> {
                 "material" => {
                     let flags = r.int()?;
                     let shader = r.text()?;
-                    let maps = [r.text()?, r.text()?, r.text()?, r.text()?, r.text()?];
+                    let mut maps: [String; 5] = Default::default();
+                    let mut map_bytes = std::array::from_fn(|_| 0..0);
+                    for (map, range) in maps.iter_mut().zip(&mut map_bytes) {
+                        let start = bytes.len() - r.0.len();
+                        *map = r.text()?;
+                        *range = start..bytes.len() - r.0.len();
+                    }
                     let mut specular = [0.0; 4];
                     for value in &mut specular {
                         *value = f32::from_bits(r.int()?);
@@ -247,6 +260,7 @@ pub fn parse(bytes: &[u8]) -> Result<Bank> {
                         name,
                         shader,
                         maps,
+                        map_bytes,
                         flags,
                         specular,
                     });
@@ -369,6 +383,7 @@ mod tests {
         let mesh = Mesh {
             name: "sample".into(),
             material: "cloth".into(),
+            material_bytes: 0..0,
             points: 1,
             bounds: None,
             vertices: 2,

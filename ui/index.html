@@ -6,7 +6,7 @@
  -->
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OpenBRF Studio</title><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./workbench/workbench.css"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OpenBRF Studio</title><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./workbench/workbench.css"><link rel="stylesheet" href="./workbench/editor.css"></head>
 <body>
 <header>
   <div class="brand"><i data-i="cube"></i>OpenBRF <em>Studio</em></div>
@@ -72,8 +72,30 @@
   </section>
   <aside id="loadout" hidden><h2><b id="inspectorTitle"></b><span id="recordNum"></span></h2><div class="body" id="inspector"></div></aside>
   <aside id="props">
-    <h2>模型属性 <span id="origin"></span></h2>
-    <div class="body">
+    <h2><b>模型属性</b><span id="origin"></span><button id="modify" hidden>编辑资源</button></h2>
+    <section id="editor" class="body" hidden>
+      <div class="choice"><select id="operation" aria-label="修改类型"></select><button id="cancelEdit">取消</button></div>
+      <div id="editTarget" class="field"></div>
+      <div id="editInputs">
+        <select id="undoArchive" aria-label="需要回退的资源包" hidden></select>
+        <div id="referenceEdit" hidden>
+          <select id="mapSelect" aria-label="贴图通道"></select>
+          <label class="search"><input id="newName" type="search" autocomplete="off" spellcheck="false"></label>
+          <div id="suggestions"></div>
+        </div>
+        <div id="transformEdit" hidden>
+          <label>等比缩放<input id="scaleBy" type="number" value="1" step="0.01" min="0.000001"></label>
+          <label>旋转角度 · XYZ <span id="rotateBy"></span></label>
+          <label>平移距离 · XYZ <span id="moveBy"></span></label>
+          <p>绕文件原点缩放、旋转，最后平移。仅改此网格及其形变帧。骨骼、碰撞体和其他 LOD 保持原样。</p>
+        </div>
+      </div>
+      <p id="editMessage" role="status"></p>
+      <div id="editReport" hidden></div>
+      <button id="previewEdit">预览改动</button>
+      <button id="applyEdit" class="primary" hidden>写入并备份</button>
+    </section>
+    <div id="meshBody" class="body">
       <section id="stats"></section>
       <details id="bounds"><summary>空间范围 · XYZ</summary><table id="sizes"></table></details>
       <h3>材质</h3>

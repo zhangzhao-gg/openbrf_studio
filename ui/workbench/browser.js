@@ -16,12 +16,16 @@ export function createBrowser(onSelect,icon){
   const box=$('list')
   const memory={}
   let data,roster,groups,page,scope,filtered=[],selected=-1,height=35
-  function load(next){
+  function load(next,focus){
     data=next;roster=data.roster
     groups={mesh:data.meshes,item:roster.items,troop:roster.troops}
     for(const b of $('pages').children)b.disabled=!groups[b.dataset.page].length
     for(const k of Object.keys(memory))delete memory[k]
     page=null
+    if(focus){
+      const id=data.meshes.findIndex(m=>m.name===focus.mesh&&data.summary.archives[m.source].file===focus.file)
+      if(id>=0)return go("mesh",id)
+    }
     const example=roster.troops.find(t=>!(t.flags&0x30)&&t.level>0&&t.guaranteed.includes('body')&&t.inventory.some(i=>roster.items[i]?.kind===17)&&t.inventory.some(i=>roster.items[i]?.slot==='head'))
     if(example && data.skeletons.length)go('troop',example.index)
     else go('mesh')

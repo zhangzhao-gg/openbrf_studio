@@ -1,11 +1,12 @@
 /*
  * [INPUT]: Tauri 命令、页面控件与视口
- * [OUTPUT]: 列表、模型属性和贴图交互
+ * [OUTPUT]: 列表、模型属性、贴图交互和编辑后重新定位
  * [POS]: 前端状态管理
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 import { createViewport } from './viewport.js'
 
+import {createEditor} from './workbench/editor.js'
 import {createBrowser} from './workbench/browser.js'
 import {createStage} from './workbench/stage.js'
 import {decodePixels} from './scene/assets.js'
@@ -27,7 +28,18 @@ document.querySelectorAll('[data-i]').forEach(i => i.innerHTML = icon(i.dataset.
 const channels = {diffuse:'底色 A', diffuse2:'底色 B', normal:'法线', environment:'环境', specular:'高光'}
 let view,result,selected=-1,active,revision=0,stage
 const browser=createBrowser(choose,icon)
+const editor=createEditor(invoke,channels,stageDraft,refreshEdited)
+function stageDraft(change,mat){
+  view?.applyDraft(change)
+  if(!change && active)paintMaterial(mat??active.materials[$('candidate').selectedIndex])
+}
+async function refreshEdited(plan){
+  const focus={mesh:active.mesh.name,file:active.source.file}
+  await openProject('reload',focus)
+  if(!$('modal').open)info('已保存 '+plan.archive+'　·　'+(plan.difference.target)+'　·　原件备份位于 Resource/.openbrf-studio/')
+}
 function choose(page,id){
+  editor.reset()
   revision++
   const mesh=page==='mesh'
   for(const k of ['props','orientation','axes'])$(k).hidden=!mesh
@@ -56,7 +68,7 @@ function dialog(title, content) {
 $('close').onclick = () => $('modal').close()
 $('missing').onclick=()=>dialog('资源加载提示',[...result.summary.warnings,...result.summary.missing].join('\n'))
 
-async function openProject(mode) {
+async function openProject(mode,focus) {
   const actions = document.querySelectorAll('[data-open]')
   actions.forEach(b => b.disabled = true)
   const previous = $('status').textContent
@@ -75,7 +87,7 @@ async function openProject(mode) {
     try {view ??= createViewport($('viewport'))} catch { $('notice').textContent='WebGL 2 不可用，只显示资源属性' }
     stage?.dispose()
     stage=createStage(data,view,invoke,browser.go,dialog)
-    browser.load(data)
+    browser.load(data,focus)
   } catch (e) {
     info(previous)
     dialog('读取失败',String(e))
@@ -158,6 +170,10 @@ async function select(id){
 }
 function showMaterial(){
   const mat=active.materials[$('candidate').selectedIndex]
+  editor.bind(selected,active,mat)
+  paintMaterial(mat)
+}
+function paintMaterial(mat){
   const gen=++revision
   view?.configure(mat)
   $('maps').replaceChildren()

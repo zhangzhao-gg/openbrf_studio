@@ -1,12 +1,13 @@
 /*
- * [INPUT]: project、brf、warband 与 dds
+ * [INPUT]: project、brf、warband、edit 与 dds
  * [OUTPUT]: Catalog 与资源追踪结果
- * [POS]: 桌面与 CLI 共享的只读资源库
+ * [POS]: 桌面与 CLI 共享的资源库
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-//! OpenBRF Studio 只读资源索引。桌面和 CLI 使用相同的查询结果。
+//! OpenBRF Studio 资源索引。桌面和 CLI 使用相同的查询结果。
 mod brf;
 mod dds;
+pub mod edit;
 mod project;
 pub mod warband;
 use anyhow::{Context, Result, ensure};
@@ -23,8 +24,11 @@ pub struct Source {
     pub file: String,
     pub origin: &'static str,
     pub line: Option<usize>,
+    pub editable: bool,
     #[serde(skip)]
     path: PathBuf,
+    #[serde(skip)]
+    digest: String,
 }
 
 #[derive(Serialize)]
@@ -58,6 +62,8 @@ pub struct Catalog {
     textures: project::Textures,
     root: PathBuf,
 }
+
+pub const MAP_NAMES: [&str; 5] = ["diffuse", "diffuse2", "normal", "environment", "specular"];
 
 #[derive(Serialize)]
 pub struct Map<'a> {
@@ -114,12 +120,15 @@ impl Catalog {
         let (mut material_count, mut texture_count) = (0, 0);
         for (path, line) in p.archives {
             let source = archives.len();
-            let bank = brf::parse(&fs::read(&path).with_context(|| path.display().to_string())?)
-                .with_context(|| format!("BRF 解析失败 {}", path.display()))?;
+            let bytes = fs::read(&path).with_context(|| path.display().to_string())?;
+            let bank =
+                brf::parse(&bytes).with_context(|| format!("BRF 解析失败 {}", path.display()))?;
             archives.push(Source {
                 file: filename(&path),
+                digest: edit::digest(&bytes),
                 origin: origin(&p.root, &path),
                 line,
+                editable: path.parent() == Some(p.root.join("Resource").as_path()),
                 path,
             });
             skeletons.extend(
@@ -203,8 +212,7 @@ impl Catalog {
         materials
     }
     fn candidate<'a>(&'a self, e: &'a Entry<Material>, source: usize) -> Candidate<'a> {
-        let names = ["diffuse", "diffuse2", "normal", "environment", "specular"];
-        let maps = names
+        let maps = MAP_NAMES
             .into_iter()
             .zip(&e.record.maps)
             .filter(|(_, s)| !s.is_empty() && !s.eq_ignore_ascii_case("none"))
@@ -283,6 +291,7 @@ fn same_archive_beats_last_global_definition() {
             name: name.into(),
             shader: String::new(),
             maps: Default::default(),
+            map_bytes: Default::default(),
             flags: 0,
             specular: [0.; 4],
         },

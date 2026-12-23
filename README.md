@@ -1,6 +1,6 @@
 # OpenBRF Studio
 
-面向《骑马与砍杀：战团》MOD 开发的桌面资源浏览器。查看资源、试穿装备、预览兵种并对比动作。Rust 负责 BRF、编译表和 DDS 解码。Tauri 2 使用系统 WebView，Three.js 通过 WebGL 2 绘制预览。命令行和桌面共用同一份解析逻辑。
+面向《骑马与砍杀：战团》MOD 开发的桌面资源管理器。查看和修改模型、试穿装备、预览兵种并对比动作。Rust 负责 BRF、编译表和 DDS 解码。Tauri 2 使用系统 WebView，Three.js 通过 WebGL 2 绘制预览。命令行和桌面共用同一份解析逻辑。
 
 ## 打开 MOD
 
@@ -24,6 +24,15 @@
 ### 资源
 
 在「模组」「本体」「全部」之间切换，按网格、材质或 BRF 名搜索。默认隐藏 LOD，左侧列表支持上下键。右侧可切换同名材质定义，点击缩略图查看贴图。使用该网格的物品可从右侧反查。
+
+### 修改和回退
+
+选择网格，点击「编辑资源」。可以更换材质、调整材质的单个贴图通道，或者对网格做缩放、旋转和平移。预览改动后，检查文件名、差异和可能受影响的网格、物品与兵种。点击「写入并备份」才会写回。点击「取消」或换一个网格会丢弃预览。
+
+- 仅允许修改当前 MOD 的 Resource 目录内已加载的 BRF。原版 CommonRes 和 Data 均只读。替换材质改的是网格所在文件，替换贴图改的是材质所在文件，可能影响多个模型。
+- 变换按磁盘坐标绕文件原点等比缩放、依次绕 XYZ 轴旋转、最后平移。基础帧和全部形变帧一起变换。碰撞体、骨骼、同名分件和 LOD 需要单独检查。
+- 在「回退上次修改」中选中刚改动的包，核对差异，确认后恢复该包上一步的完整文件。按文件独立记录历史。外部工具修改内容后会拒绝旧确认与旧回退。
+- 备份位于 `Resource/.openbrf-studio/<文件名>/<原件摘要>.bak`。备份保留完整原件，不自动清理。写入前校验原件，写入时使用同目录临时文件替换，不要同时用其他工具保存同一 BRF。该功能只管理本机历史，团队共享请使用版本控制。
 
 ### 预览边界
 
@@ -70,6 +79,19 @@ openbrf-studio --module "$MOD" check --deep --json
 - `scan` 返回资源包及其来源、数量统计和缺包清单。缺包会列入 `missing`，不阻止其余资源的索引。
 - `trace` 按网格全名匹配，忽略 ASCII 大小写，返回所有匹配的网格、材质候选及对应的贴图通道。`file` 为空表示没有匹配到文件。
 - 省略 `--json` 可读文本。查询成功退出码为 0。运行时失败退出码为 1，JSON 模式下错误写入标准错误流。参数用法错误退出码为 2。
+
+### 脚本修改
+
+先在 MOD 副本上执行。以下命令不带 `--apply`，只输出计划。`archive` 用文件名，网格和材质用包内唯一全名。确认 `difference`、`impact` 和修改前后的摘要，再在**同一条命令**后加 `--apply "<token>"`。确认成功后 `applied` 为 true。不要在没有审阅计划时自动确认。`revert` 也需要预览与确认。
+
+```sh
+openbrf-studio --module "$MOD" edit --archive example.brf assign --mesh triangle --to deep_blue --json
+openbrf-studio --module "$MOD" edit --archive example.brf retexture --material red --slot normal --to cloth_n.dds --json
+openbrf-studio --module "$MOD" edit --archive example.brf transform --mesh triangle --scale 1.02 --rotate 0,0,15 --offset 0,0,-0.1 --json
+openbrf-studio --module "$MOD" edit --archive example.brf revert --json
+```
+
+新引用名称限 1 至 255 字节的可打印 ASCII，不允许路径。材质须能解析到已加载定义，贴图须能找到 DDS 或指定 `none` 清空。`--slot` 支持 `diffuse`、`diffuse2`、`normal`、`environment`、`specular`。变换使用度数和正的缩放比例。
 
 ### 生成预览图
 

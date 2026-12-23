@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 命令行参数和 Catalog
- * [OUTPUT]: 桌面会话或查询结果
+ * [OUTPUT]: 桌面会话、资源查询、渲染和编辑结果
  * [POS]: 二进制程序入口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */

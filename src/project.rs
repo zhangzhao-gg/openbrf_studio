@@ -75,6 +75,18 @@ pub(crate) struct Textures {
     hd: Files,
 }
 impl Textures {
+    pub fn names(&self, dir: &Path) -> Vec<&str> {
+        let adjacent = self.adjacent.get(dir).into_iter().flat_map(|f| f.values());
+        let names = self
+            .shared
+            .values()
+            .chain(adjacent)
+            .chain(self.hd.values())
+            .filter_map(|p| p.file_stem()?.to_str())
+            .collect::<std::collections::BTreeSet<_>>();
+        names.into_iter().collect()
+    }
+
     pub fn resolve(&self, dir: &Path, name: &str) -> Option<&PathBuf> {
         self.shared
             .get(name)
