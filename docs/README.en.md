@@ -48,6 +48,7 @@ In the example above, the uniform on the right has five parts. The main mesh and
 
 - **Work locally.** The clipboard includes program and project paths, selection details, the Skill and a read-only command. Review it with the arrow next to the button before sharing. Studio does not upload the mod.
 - **Share the instructions.** The [English Skill](https://openbrfstudio.okethan.com/en/SKILL.md) and its [ZIP package](https://openbrfstudio.okethan.com/downloads/openbrf-studio-skill-en.zip) contain no project paths. The agent needs a local copy of Studio and access to the mod.
+- **Transfer assets in the development build.** Copy a troop’s equipment between Studio windows or preview a [transfer](cli.md#跨-mod-资源迁移) through the CLI. The item viewer also offers a standalone model view. Item and troop definitions stay untouched.
 - **Review edits.** Preview the changes and affected assets before confirming a material reassignment, texture slot change or mesh transform. Confirmed writes back up the archive. Base game assets stay read-only.
 
 <details>

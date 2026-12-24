@@ -1,5 +1,5 @@
 /*
- * [INPUT]: project、brf、warband、edit 与 dds
+ * [INPUT]: project、brf、warband、transfer、edit 与 dds
  * [OUTPUT]: Catalog 与已解析目录、网格组、序列贴图索引和资源追踪结果
  * [POS]: 桌面与 CLI 共享的资源库
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -10,6 +10,7 @@ mod dds;
 pub mod edit;
 mod project;
 pub mod resources;
+pub mod transfer;
 pub mod warband;
 use anyhow::{Context, Result, ensure};
 pub use brf::{
@@ -63,6 +64,7 @@ pub struct Catalog {
     pub skeletons: Vec<Entry<Skeleton>>,
     pub animations: Vec<Entry<Animation>>,
     pub images: Vec<resources::Image>,
+    shaders: Vec<Entry<brf::Shader>>,
     materials: HashMap<String, Vec<Entry<Material>>>,
     textures: project::Textures,
     sequences: HashMap<String, usize>,
@@ -120,6 +122,7 @@ impl Catalog {
     pub fn open(dir: &Path, game: Option<&Path>) -> Result<Self> {
         let p = project::Project::open(dir, game)?;
         let mut meshes = vec![];
+        let mut shaders = vec![];
         let mut skeletons = vec![];
         let mut animations = vec![];
         let mut materials: HashMap<String, Vec<Entry<Material>>> = HashMap::new();
@@ -139,6 +142,11 @@ impl Catalog {
                 editable: path.parent() == Some(p.root.join("Resource").as_path()),
                 path,
             });
+            shaders.extend(
+                bank.shaders
+                    .into_iter()
+                    .map(|record| Entry { source, record }),
+            );
             skeletons.extend(
                 bank.skeletons
                     .into_iter()
@@ -195,6 +203,7 @@ impl Catalog {
             summary,
             roster,
             meshes,
+            shaders,
             skeletons,
             animations,
             materials,

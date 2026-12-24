@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 合成目录、当前选择与临时试穿状态
- * [OUTPUT]: 本机只读调用、命令行引用、通用 Skill 隔离和选集重扫定位断言
+ * [OUTPUT]: 无试穿、本机只读调用、命令行引用、通用 Skill 隔离和选集重扫定位断言
  * [POS]: 无需 WebView 或游戏文件的 Agent 接口回归测试
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -44,6 +44,13 @@ test('未打开项目时复制通用正文，里面没有本机路径或临时�
   assert.equal(result.text, skill)
   assert.equal(result.text.includes(runtime.program), false)
   assert.equal(result.command, undefined)
+})
+
+test('装备无试穿和基础体型可独立复现', () => {
+  for (const [bare, value] of [[true, 'none'], [false, 'base']]) {
+    const actor = { selection: { bare, wearer: null } }
+    assert.deepEqual(tail(brief('item', { actor })), ['item', '0', '--wearer', value])
+  }
 })
 
 test('网格查询精确匹配手选顺序，不隐式展开组或应用变更', () => {

@@ -1,9 +1,10 @@
 /*
- * [INPUT]: 资源索引、三维视口、Tauri 命令和导航
+ * [INPUT]: 静态网格装配、资源索引、三维视口、Tauri 命令和导航
  * [OUTPUT]: createStage 管理换装、部件导航、并排对比、播放和可重现的试穿参数
  * [POS]: 浏览器、角色装配与属性栏之间的协调层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
+import { assemble } from '../meshes/assembly.js'
 import { slots } from './browser.js'
 import { createAssets } from '../scene/assets.js'
 import { createActor } from '../scene/actor.js'
@@ -18,7 +19,8 @@ export function createStage(library, view, invoke, go, dialog) {
   const assets = createAssets(invoke)
   const player = createPlayer(library, invoke, notify)
   const inspector = createInspector(library, { go, dialog, change })
-  let selection,
+  let bareBundle,
+    selection,
     pinned,
     revision = 0,
     subject = null,
@@ -49,12 +51,14 @@ export function createStage(library, view, invoke, go, dialog) {
   function select(page, id, requested = {}) {
     const next = { [page]: id, hand: 'auto', seed: 0, overrides: {}, ...requested.selection }
     if (page === 'item' && next.wearer === undefined) {
-      next.wearer =
-        library.roster.troops.find(
-          (t) =>
-            t.inventory.includes(id) &&
-            t.inventory.some((i) => library.roster.items[i]?.slot === 'body'),
-        )?.index ?? null
+      next.bare ??= library.roster.items[id].slot === 'other'
+      next.wearer = next.bare
+        ? null
+        : (library.roster.troops.find(
+            (t) =>
+              t.inventory.includes(id) &&
+              t.inventory.some((i) => library.roster.items[i]?.slot === 'body'),
+          )?.index ?? null)
     }
     return run(next, { requested })
   }
@@ -76,10 +80,17 @@ export function createStage(library, view, invoke, go, dialog) {
   async function run(next, { keep = false, pose = false, requested = {} } = {}) {
     picked.hidden = true
     const ticket = ++revision
+    if (bareBundle) {
+      view?.clear()
+      bareBundle.dispose()
+      bareBundle = null
+      keep = false
+    }
     player.stop()
     $('pin').disabled = true
     const before = subject
-    subject = next.troop != null ? library.roster.troops[next.troop] : library.roster.items[next.item]
+    subject =
+      next.troop != null ? library.roster.troops[next.troop] : library.roster.items[next.item]
     selection = next
     $('name').textContent = subject.name
     $('file').textContent = subject.id
@@ -100,6 +111,28 @@ export function createStage(library, view, invoke, go, dialog) {
       if (!view) {
         notify('WebGL 2 不可用，只显示装备信息')
         return
+      }
+      for (const id of ['transport', 'pin', 'direction']) $(id).hidden = plan.outfit.bare
+      for (const id of ['orientation', 'axes']) $(id).hidden = !plan.outfit.bare
+      if (plan.outfit.bare) {
+        player.clear()
+        view.clear()
+        pinned = current = null
+        captions(subject.name)
+        const ids = plan.outfit.parts.map((p) => p.mesh)
+        if (!ids.length) return notify(plan.outfit.warnings.join(' · ') || '没有可显示的模型')
+        const bundle = (bareBundle = assemble(ids, invoke, assets, view.draw))
+        await bundle.ready
+        if (ticket !== revision) return
+        bundle.item = true
+        bundle.oblique = subject.slot === 'other'
+        view.show(bundle)
+        errors = [...bundle.errors, ...plan.outfit.warnings]
+        if (errors.length) {
+          $('pick').hidden = false
+          $('pick').textContent = errors.length + ' 项预览提示'
+        }
+        return plan
       }
       const actor = createActor(library, plan, assets, view.draw, { mounted })
       current = actor
@@ -129,6 +162,8 @@ export function createStage(library, view, invoke, go, dialog) {
   }
   function clear() {
     revision++
+    bareBundle?.dispose()
+    bareBundle = null
     player.clear()
     current = pinned = subject = selection = null
     view?.clear()

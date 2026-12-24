@@ -1,5 +1,5 @@
 /*
- * [INPUT]: 资源快照、启动选集、页面控件与选择回调
+ * [INPUT]: 资源快照、启动兵种或资源选集、页面控件与选择回调
  * [OUTPUT]: 统一搜索、单击与 Shift 连选、跨页定位、键盘导航与当前选择快照
  * [POS]: 工作区左栏
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -109,6 +109,7 @@ export function createBrowser(onSelect, icon) {
       memory.mesh = { scope: 'all', selected: selection.current, q: sameLevel ? family.name : '' }
       return go('mesh')
     }
+    if(data.initial_actor)return go(data.initial_actor.page,data.initial_actor.id)
     if (restored) return go(restored.page, restored.id)
     const example = roster.troops.find(
       (t) =>
@@ -382,6 +383,7 @@ export function createBrowser(onSelect, icon) {
   return {
     load,
     go,
+    group,
     focus,
     get location() {
       return {

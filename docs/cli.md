@@ -22,7 +22,21 @@ openbrf-studio --module . --json troop trp_yuqinbing --set ranged=970
 openbrf-studio --module . --json uses texture pol_torso1_n.dds
 ```
 
-这里的 `970` 是示例 MOD 的夏普斯来福枪编号。`--set` 仅在本次查询中试穿，并不修改库存。Studio 当前只支持同一 MOD 内的试穿，不会跨 MOD 复制资源或写入兵种、物品定义。
+这里的 `970` 是示例 MOD 的夏普斯来福枪编号。`--set` 仅在本次查询中试穿，并不修改库存。用 `view --troop 42` 或 `view --item 18` 可在新窗口定位兵种或物品。`item` 和 `render --item` 的 `--wearer none` 单看模型，`--wearer base` 看基础体型。其他类物品默认单看模型。
+
+## 跨 MOD 资源迁移
+
+以 `--module` 指定目标，来源另传 `source`。先查 `transfer --help` 确认安装版本支持该命令。下面的请求新建资源包，仅预览来源兵种中的两件装备。替换真实路径和编号。
+
+```sh
+openbrf-studio --module "$TARGET" --json transfer --request '{"op":"full","source":"/source/mod","archive":"studio_kit.brf","create":true,"pick":{"troop":42,"items":[18,19]}}'
+openbrf-studio --module "$TARGET" --json transfer --request '{"op":"undo"}'
+```
+
+- 省略 `source` 时在当前目录操作。`source_game` 指定来源游戏目录。`archive` 为文件名，已有包省略 `create`。`pick` 的 `meshes`、`textures`、`materials`、`items` 使用查询结果里的数字索引数组。`troop` 是单个数字索引，没有非空 `items` 时选择整个库存。
+- `full` 按依赖迁移，`copy` 复制记录，`cut` 剪切记录，`duplicate` 在当前 MOD 创建副本。`rename` 接收 `name` 新名称，`delete` 移除记录。`new` 新建 BRF，`warband` 默认为 true。`save_as` 以 `name` 指定原 BRF，副本不自动注册。
+- `dds` 接受 `file` 和可选的 `name`。`obj` 导入单材质静态三角面或四边面，传 `file`、`name` 和 `material`。`material` 创建材质，`update` 按 `pick.materials` 更新。字段见 [Skill](../skills/openbrf-studio/SKILL.md)。
+- 核实 `files`、`mapping`、`warnings` 和 `items`。在原命令追加 `--apply "<token>"` 才会写入。`undo` 和 `redo` 也需要确认，跨 MOD 剪切历史需带上原 `source`。写入范围为 MOD 内 BRF、DDS 和新包注册，保留物品与兵种定义。
 
 ## 找到程序
 

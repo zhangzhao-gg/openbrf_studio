@@ -24,6 +24,7 @@ openbrf-studio/
 │   ├── brf/            网格分件、LOD、骨骼、权重、形变与动作轨道
 │   ├── dds/            未压缩和特殊编码的图像解码
 │   ├── cli/            检索、检查、交互预览和 PNG 出图参数
+│   ├── transfer/       BRF 记录编辑、装备迁移、跨文件确认与撤销重做
 │   ├── edit/           MOD 修改计划、校验、备份与回退
 │   ├── desktop/        受控的本地 PNG 导出
 │   ├── resources/      材质、贴图、引用和检查
@@ -37,6 +38,7 @@ openbrf-studio/
     ├── meshes/         网格多选、同级分件、共享坐标合看与组合属性
     ├── resources/      材质、单帧与序列 DDS 浏览和资源诊断
     ├── scene/          角色装配、动画求值、取景与部件选择
+    ├── transfer/       资源菜单、跨窗口选集、装备清单和写入确认
     └── workbench/      列表、检视、对比与时间轴
 ```
 
@@ -44,7 +46,7 @@ openbrf-studio/
 
 - 在本仓库从最新 main 开短分支，独立提交，合并前核对改动。不要在父目录建立项目规范。
 - 文件解析和来源判断放在 Rust 库，桌面与 CLI 共用查询。前端只接收资源 ID 和索引里的名称。
-- 保留同名定义和来源，区分预览选择与引擎实际生效结果。本体始终只读。修改限于有明确计划和确认的 MOD Resource 文件。
+- 保留同名定义和来源，区分预览选择与引擎实际生效结果。本体始终只读。修改须先计划再确认，仅限 MOD 的 Resource、Textures 和新增包注册所需的 module.ini。剪切也检查源 MOD 引用。
 - 不提交游戏文件、个人路径、私有样本或上游检出目录。测试使用合成记录。
 - 接口与目录变化同步更新使用文档和对应模块清单。更新 README 的版本或示例时，同步检查 [英文介绍、徽章与图片](docs/AGENTS.md)。
 - 验证桌面前执行 `npm ci` 和 `npm run build`。执行下列检查并实测一个外部 MOD。
@@ -56,6 +58,8 @@ cargo test --locked --no-default-features
 cargo test --locked --features custom-protocol
 cargo clippy --locked --all-targets --features custom-protocol -- -D warnings
 ```
+
+2026-12-24 增加资源编辑菜单、无试穿、跨 MOD 资源迁移、历史恢复与 Agent 入口。不写物品或兵种定义。
 
 2026-12-24 建立只读查询库、JSON CLI 与桌面预览。
 

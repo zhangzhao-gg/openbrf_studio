@@ -49,6 +49,7 @@
 
 - **交给本机 Agent**　桌面端会复制 Skill、程序和项目路径、当前选择及一条只读命令。无需导出 BRF 或上传游戏文件。粘贴前可点按钮旁的箭头检查内容。
 - **分享给协作者**　使用不含个人路径的 [通用 Skill](skills/openbrf-studio/SKILL.md) 或 [下载 Skill 包](https://openbrfstudio.okethan.com/downloads/openbrf-studio-skill.zip)。接收方需要本机程序和对 MOD 的访问权限。
+- **迁移资源**　开发版支持在两个 Studio 窗口间完整复制装备，也可让 Agent 用 [transfer](docs/cli.md#跨-mod-资源迁移) 预览分件、已有 LOD、材质和贴图的变更。物品页可选「无试穿」。
 - **确认修改**　Agent 可以替换已有材质引用、调整贴图通道或变换网格。先预览差异和受影响对象，确认后才写入并备份。游戏本体只读。
 
 <details>

@@ -1,9 +1,10 @@
 /*
- * [INPUT]: Tauri 命令、Agent 面板、资源浏览器、分件检视器与三维视口
+ * [INPUT]: Tauri 命令、资源编辑、Agent 面板、资源浏览器、分件检视器与三维视口
  * [OUTPUT]: 资源切换、当前选择交接、导出和编辑后重新定位
  * [POS]: 前端状态管理
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
+import { installTransfer } from './transfer/menu.js'
 import { restoreSelection } from './agent/restore.js'
 import { createAgentPanel } from './agent/panel.js'
 import { createViewport } from './viewport.js'
@@ -54,6 +55,15 @@ const agent = createAgentPanel(invoke, dialog, () => ({
   layer: library.layer,
   material: inspector.material,
 }))
+installTransfer({
+  invoke,
+  browser,
+  dialog,
+  info,
+  library: () => result,
+  reload: () => openProject('reload'),
+  actor: () => stage?.snapshot,
+})
 async function refreshEdited(plan) {
   await openProject('reload')
   if (!$('modal').open)
@@ -166,7 +176,8 @@ async function openProject(mode) {
     agent.refresh()
   }
 }
-for (const b of document.querySelectorAll('[data-open]')) b.onclick = () => openProject(b.dataset.open)
+for (const b of document.querySelectorAll('[data-open]'))
+  b.onclick = () => openProject(b.dataset.open)
 
 for (const b of $('modes').children)
   b.onclick = () => {

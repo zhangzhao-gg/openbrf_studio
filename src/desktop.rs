@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Tauri、rfd、Catalog 和通用 Agent Skill
- * [OUTPUT]: 本机调用信息、初始网格选集、窗口、资源查询与确认后编辑
+ * [OUTPUT]: 本机调用信息、资源迁移、初始选集、窗口、资源查询与确认后编辑
  * [POS]: 界面与资源库的通信层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -15,16 +15,18 @@ use tauri::State;
 mod edit;
 mod export;
 mod resources;
+mod transfer;
 pub use export::Export;
 type Reply<T> = Result<T, String>;
 
 pub enum Task {
-    View(Vec<usize>),
+    View(Vec<usize>, Option<Value>),
     Export(Export),
 }
 
 struct Session {
     initial_meshes: Vec<usize>,
+    initial_actor: Option<Value>,
     module: Option<PathBuf>,
     game: Option<PathBuf>,
     catalog: Option<Arc<Catalog>>,
@@ -59,6 +61,7 @@ async fn load_project(mode: String, state: State<'_, Shared>) -> Reply<Option<Va
     {
         let mut data = c.library();
         data["initial_meshes"] = json!(state.lock().unwrap().initial_meshes);
+        data["initial_actor"] = json!(state.lock().unwrap().initial_actor);
         return Ok(Some(data));
     }
     let (mut module, mut game) = {
@@ -97,6 +100,7 @@ async fn load_project(mode: String, state: State<'_, Shared>) -> Reply<Option<Va
     .map_err(|e| e.to_string())??;
     *state.lock().unwrap() = Session {
         initial_meshes: Vec::new(),
+        initial_actor: None,
         module,
         game,
         catalog: Some(catalog),
@@ -162,10 +166,10 @@ pub fn launch(
     task: Option<(Catalog, Task)>,
 ) -> anyhow::Result<()> {
     let mut ctx = tauri::generate_context!();
-    let (catalog, initial_meshes, export) = match task {
-        Some((c, Task::View(ids))) => (Some(Arc::new(c)), ids, None),
-        Some((c, Task::Export(job))) => (Some(Arc::new(c)), Vec::new(), Some(job)),
-        None => (None, Vec::new(), None),
+    let (catalog, initial_meshes, initial_actor, export) = match task {
+        Some((c, Task::View(ids, actor))) => (Some(Arc::new(c)), ids, actor, None),
+        Some((c, Task::Export(job))) => (Some(Arc::new(c)), Vec::new(), None, Some(job)),
+        None => (None, Vec::new(), None, None),
     };
     let exporting = export.is_some();
     if exporting {
@@ -190,12 +194,16 @@ pub fn launch(
         })
         .manage(Mutex::new(Session {
             initial_meshes,
+            initial_actor,
             module,
             game,
             catalog,
         }))
         .invoke_handler(tauri::generate_handler![
             agent_info,
+            transfer::resource_clip,
+            transfer::resource_input,
+            transfer::resource_plan,
             resources::asset_index,
             resources::read_dds,
             resources::image_info,

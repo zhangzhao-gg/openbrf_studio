@@ -1,5 +1,5 @@
 /*
- * [INPUT]: 桌面实际程序路径与项目目录、通用 Skill、当前资源和试穿状态
+ * [INPUT]: 桌面实际程序路径与项目目录、通用 Skill、当前资源和试穿或独立模型状态
  * [OUTPUT]: 可供本机 Agent 直接使用的只读命令、结构化选择数据及完整说明
  * [POS]: 复制按钮和调用预览共用的纯函数，不读写文件或剪贴板
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -24,12 +24,18 @@ function actorSelection({ data, page, id, actor }) {
   const { selection = {}, pose } = actor ?? {}
   const entry = data.roster[page === 'item' ? 'items' : 'troops'][id]
   const args = [page, String(id)]
+  if (page === 'item' && selection.wearer == null && selection.bare != null)
+    args.push('--wearer', selection.bare ? 'none' : 'base')
   for (const key of ['wearer', 'hand', 'seed', 'face', 'skin']) {
     if (selection[key] != null) args.push('--' + key, String(selection[key]))
   }
   for (const [slot, item] of Object.entries(selection.overrides ?? {}))
     args.push('--set', slot + '=' + (item ?? 'none'))
-  return { name: entry.name, args, details: { name: entry.name, internalId: entry.id, selection, pose } }
+  return {
+    name: entry.name,
+    args,
+    details: { name: entry.name, internalId: entry.id, selection, pose },
+  }
 }
 
 function assetSelection({ data, page, id, texture, layer }) {

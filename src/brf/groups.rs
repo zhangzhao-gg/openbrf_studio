@@ -43,7 +43,7 @@ pub(crate) fn group_key(name: &str) -> &str {
 }
 
 // 编号只在末尾解释。既有 armor.lod2.1，也有 armor.1.lod2。
-fn parse(name: &str) -> (&str, Option<u32>, Option<u32>) {
+pub(crate) fn parse(name: &str) -> (&str, Option<u32>, Option<u32>) {
     let (stem, piece) = split_part(name);
     if let Some((base, suffix)) = stem.rsplit_once('.')
         && !base.is_empty()

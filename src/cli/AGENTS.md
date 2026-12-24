@@ -1,10 +1,10 @@
 # src/cli/
 > L2 | 父级 [内核地图](../AGENTS.md)
 
-- `mod.rs` 声明批量检查、交互预览与命令行参数并选择文本或 JSON 输出。
+- `mod.rs` 分发 transfer 计划和确认、声明批量检查、交互预览与命令行参数并选择文本或 JSON 输出。
 - `edit.rs` 将修改与回退参数转换成共享编辑请求。
 - `query.rs` 组合文本筛选、材质参数、列表与网格定位参数。
 - `mesh.rs` 为 inspect、view 和 render 解析同一选集并提取不含顶点数组的分件信息。
-- `render.rs` 为 PNG 出图解析网格和角色参数，验证终端和交互窗口的选项。
+- `render.rs` 为 PNG 出图解析无试穿物品、网格和角色参数，验证终端和交互窗口的选项。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md

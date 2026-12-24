@@ -5,7 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 mod patch;
-mod store;
+pub(crate) mod store;
 
 use crate::{Catalog, Source, brf};
 use anyhow::{Context, Result, ensure};

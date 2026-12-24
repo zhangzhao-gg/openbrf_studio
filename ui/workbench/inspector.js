@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 编译表、装备方案与跨页定位回调
- * [OUTPUT]: 物品详情、兵种装备、临时替换与资源反查
+ * [OUTPUT]: 物品详情、无试穿选项、兵种装备、临时替换与资源反查
  * [POS]: 工作区右栏
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -110,7 +110,11 @@ export function createInspector(library, { go, dialog, change }) {
     intro.append(
       el(
         'p',
-        faction + '  ·  Lv.' + troop.level + '  ·  ' + bodyName(skins[troop.skin]?.name ?? '未知皮肤'),
+        faction +
+          '  ·  Lv.' +
+          troop.level +
+          '  ·  ' +
+          bodyName(skins[troop.skin]?.name ?? '未知皮肤'),
       ),
     )
     const controls = el('div', null, 'actions')
@@ -155,9 +159,24 @@ export function createInspector(library, { go, dialog, change }) {
     panel.append(
       intro,
       controls,
+      button(
+        '选择要复制的装备…',
+        () => panel.dispatchEvent(new CustomEvent('studio-kit', { detail: plan })),
+        'kitButton',
+      ),
       header('穿戴清单', edited ? '临时试穿' : '预览 ' + (selection.seed + 1)),
     )
-    for (const key of ['head', 'body', 'hands', 'feet', 'melee', 'ranged', 'ammo', 'shield', 'horse']) {
+    for (const key of [
+      'head',
+      'body',
+      'hands',
+      'feet',
+      'melee',
+      'ranged',
+      'ammo',
+      'shield',
+      'horse',
+    ]) {
       const id = outfit.worn[key],
         it = items[id]
       const ids = [...new Set(outfit.choices[key] ?? [])].filter((i) => items[i])
@@ -191,24 +210,31 @@ export function createInspector(library, { go, dialog, change }) {
     intro.append(
       el('b', item.name),
       el('code', item.id),
-      el('p', [kinds[item.kind] ?? '其他', item.weight + ' kg', item.price + ' 第纳尔'].join('  ·  ')),
+      el(
+        'p',
+        [kinds[item.kind] ?? '其他', item.weight + ' kg', item.price + ' 第纳尔'].join('  ·  '),
+      ),
     )
     panel.append(intro)
     const users = troops.filter((t) => t.inventory.includes(item.index))
-    const choices = [['', '基础体型'], ...users.map((t) => [t.index, t.name + '  #' + t.index])]
-    if (users.length)
-      panel.append(
-        row(
-          '试穿',
-          select(choices, plan.selection.wearer ?? '', (v) =>
-            change((s) => {
-              s.wearer = v === '' ? null : Number(v)
-              delete s.skin
-            }, true),
-          ),
+    const choices = [
+      ['none', '无试穿'],
+      ['', '基础体型'],
+      ...users.map((t) => [t.index, t.name + '  #' + t.index]),
+    ]
+    panel.append(
+      row(
+        '试穿',
+        select(choices, plan.outfit.bare ? 'none' : (plan.selection.wearer ?? ''), (v) =>
+          change((s) => {
+            s.bare = v === 'none'
+            s.wearer = v === '' || s.bare ? null : Number(v)
+            delete s.skin
+          }, true),
         ),
-      )
-    if (skins.length > 1)
+      ),
+    )
+    if (skins.length > 1 && !plan.outfit.bare)
       panel.append(
         row(
           '体型',

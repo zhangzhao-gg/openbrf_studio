@@ -1,5 +1,5 @@
 /*
- * [INPUT]: Rust 一次性出图请求、角色与共享坐标的网格组
+ * [INPUT]: Rust 一次性出图请求、角色、无试穿物品与共享坐标的网格组
  * [OUTPUT]: PNG 像素或明确的失败原因
  * [POS]: 无界面出图与桌面共用同一套场景和着色器
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -16,6 +16,7 @@ async function exportedMesh(job, view, invoke, warnings) {
   for (const error of bundle.errors) warnings.add(error)
   if (bundle.small) warnings.add('大量网格使用小尺寸贴图')
   view.orientation(job.orientation)
+  bundle.oblique = job.oblique
   view.show(bundle)
 }
 

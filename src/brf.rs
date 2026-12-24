@@ -1,12 +1,15 @@
 /*
  * [INPUT]: BRF 二进制流
- * [OUTPUT]: 资源记录、分件与 LOD、可定位的引用字段、骨架、动作及按帧解码的网格
+ * [OUTPUT]: 区段与记录边界、资源记录、分件与 LOD、可定位的引用字段、骨架、动作及按帧解码的网格
  * [POS]: 解析库的模型读取层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 //! BRF 解析。索引只保存网格偏移，选中时才读取顶点。
 use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
+mod archive;
+pub(crate) use archive::{Archive, Record, encoded};
+pub(crate) use groups::parse as family;
 mod blend;
 mod groups;
 pub(crate) use groups::group_key;
@@ -85,11 +88,19 @@ fn bounds(bytes: &[u8]) -> Result<Option<Bounds>> {
 
 #[derive(Default, Debug)]
 pub struct Bank {
+    pub shaders: Vec<Shader>,
     pub meshes: Vec<Mesh>,
     pub materials: Vec<Material>,
     pub textures: Vec<(String, u32)>,
     pub skeletons: Vec<Skeleton>,
     pub animations: Vec<Animation>,
+}
+
+#[derive(Debug)]
+pub struct Shader {
+    pub name: String,
+    pub fallbacks: Vec<String>,
+    pub hash: String,
 }
 
 #[derive(Default, Serialize)]
@@ -206,14 +217,6 @@ impl<'a> Reader<'a> {
     fn skip_record(&mut self, kind: &str) -> Result<()> {
         match kind {
             "body" => self.body(0)?,
-            "shader" => {
-                self.take(8)?;
-                self.text()?;
-                for _ in 0..self.int()? {
-                    self.text()?;
-                }
-                self.table(16)?;
-            }
             _ => bail!("未知 BRF 区段 {kind}"),
         }
         Ok(())
@@ -221,6 +224,9 @@ impl<'a> Reader<'a> {
 }
 
 pub fn parse(bytes: &[u8]) -> Result<Bank> {
+    read_bank(bytes, None)
+}
+fn read_bank(bytes: &[u8], mut layout: Option<&mut Archive>) -> Result<Bank> {
     let mut r = Reader(bytes);
     let mut bank = Bank::default();
     let mut warband = false;
@@ -233,12 +239,40 @@ pub fn parse(bytes: &[u8]) -> Result<Bank> {
         }
         if kind == "rfver" {
             ensure!(r.int()? == 1, "未知 BRF 版本");
+            if let Some(a) = layout.as_mut() {
+                ensure!(
+                    a.sections.is_empty() && !warband,
+                    "不能修改混合版本的资源包"
+                );
+                a.warband = true;
+            }
             warband = true;
             continue;
         }
-        for _ in 0..r.int()? {
+        let count = r.int()?;
+        if let Some(a) = layout.as_mut() {
+            a.section(kind);
+        }
+        for _ in 0..count {
+            let start = bytes.len() - r.0.len();
             let name = r.text()?;
+            let payload = bytes.len() - r.0.len();
+            let label = layout.as_ref().map(|_| name.clone());
             match kind {
+                "shader" => {
+                    r.take(8)?;
+                    r.text()?;
+                    let mut fallbacks = vec![];
+                    for _ in 0..r.int()? {
+                        fallbacks.push(r.text()?);
+                    }
+                    r.table(16)?;
+                    bank.shaders.push(Shader {
+                        name,
+                        fallbacks,
+                        hash: crate::edit::digest(&bytes[payload..bytes.len() - r.0.len()]),
+                    });
+                }
                 "skeleton" => bank.skeletons.push(r.skeleton(name)?),
                 "skeleton_anim" => bank.animations.push(r.animation(name, bytes.len())?),
                 "mesh" => bank.meshes.push(r.mesh(name, warband, bytes.len())?),
@@ -269,6 +303,13 @@ pub fn parse(bytes: &[u8]) -> Result<Bank> {
                     });
                 }
                 _ => r.skip_record(kind)?,
+            }
+            if let (Some(a), Some(label)) = (layout.as_mut(), label) {
+                a.push(
+                    label,
+                    &bytes[start..payload],
+                    &bytes[payload..bytes.len() - r.0.len()],
+                );
             }
         }
     }

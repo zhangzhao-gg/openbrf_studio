@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 网格选集、Catalog 与试穿参数
- * [OUTPUT]: 创建角色或网格的出图任务，验证共用命令行选项
+ * [OUTPUT]: 创建角色、无试穿物品或网格的出图任务，验证共用命令行选项
  * [POS]: Agent 出图请求的校验层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -25,7 +25,7 @@ pub struct Render {
     item: Option<String>,
     #[command(flatten)]
     meshes: MeshArgs,
-    /// 指定装备试穿者
+    /// 指定装备试穿者，none 为无试穿，base 为基础体型
     #[arg(long, requires = "item")]
     wearer: Option<String>,
     /// 并排显示另一名兵种，保持相同缩放
@@ -83,6 +83,7 @@ impl Render {
             "绑定姿势没有动作变体"
         );
         let mut plans = vec![];
+        let mut oblique = false;
         let meshes = if !self.meshes.mesh.is_empty() {
             ensure!(
                 self.action.is_none()
@@ -104,29 +105,43 @@ impl Render {
                 self.item.as_deref(),
                 self.wearer.as_deref(),
             )?;
-            plans.push(c.preview(&s)?);
-            if let Some(other) = self.compare {
-                plans.push(
-                    c.preview(
-                        &OutfitArgs {
-                            hand: "auto".into(),
-                            ..Default::default()
-                        }
-                        .selection(c, Some(&other), None, None)?,
-                    )?,
-                );
-            }
-            if self.mounted {
+            let outfit = c.outfit(&s)?;
+            if outfit.bare {
+                oblique = s.item.is_some_and(|i| c.roster.items[i].slot == "other");
                 ensure!(
-                    plans
-                        .iter()
-                        .all(|p| !p["outfit"]["worn"]["horse"].is_null()),
-                    "骑乘需要为每个兵种配备坐骑"
+                    self.action.is_none()
+                        && self.variant.is_none()
+                        && !self.mounted
+                        && self.phase == 0.,
+                    "无试穿不能播放人物动作"
                 );
+                ensure!(!outfit.parts.is_empty(), "物品缺少可显示的模型");
+                outfit.parts.iter().map(|p| p.mesh).collect()
+            } else {
+                plans.push(c.preview(&s)?);
+                if let Some(other) = self.compare {
+                    plans.push(
+                        c.preview(
+                            &OutfitArgs {
+                                hand: "auto".into(),
+                                ..Default::default()
+                            }
+                            .selection(c, Some(&other), None, None)?,
+                        )?,
+                    );
+                }
+                if self.mounted {
+                    ensure!(
+                        plans
+                            .iter()
+                            .all(|p| !p["outfit"]["worn"]["horse"].is_null()),
+                        "骑乘需要为每个兵种配备坐骑"
+                    );
+                }
+                vec![]
             }
-            vec![]
         };
-        let job = json!({"meshes":meshes,"plans":plans,"action":self.action,"variant":self.variant,"phase":self.phase,"mode":self.mode,
+        let job = json!({"oblique":oblique,"meshes":meshes,"plans":plans,"action":self.action,"variant":self.variant,"phase":self.phase,"mode":self.mode,
             "orientation":self.orientation,"angle":self.angle,"mounted":self.mounted,"transparent":self.transparent,
             "width":self.width,"height":self.height});
         Ok(Export {
@@ -147,7 +162,8 @@ mod tests {
         let mut args = vec![
             "studio", "view", "--mesh", "coat.1", "--mesh", "#23", "--group",
         ];
-        let Some(Action::View(view)) = Args::try_parse_from(&args).unwrap().action else {
+        let Some(Action::View { meshes: view, .. }) = Args::try_parse_from(&args).unwrap().action
+        else {
             panic!("没有识别预览命令");
         };
         assert_eq!(view.mesh, ["coat.1", "#23"]);

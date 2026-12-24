@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Three.js、装配好的静态网格组和角色
- * [OUTPUT]: 共用视口、组合取景、整体视角与单件临时坐标变换
+ * [OUTPUT]: 共用视口、物品斜视取景、组合取景、整体视角与单件临时坐标变换
  * [POS]: 统一绘制网格、单人及双人分区视图，连接部件拾取
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -11,7 +11,8 @@ import { framing, renderViews } from './scene/framing.js'
 
 // BRF 文件坐标到视图的合成变换。普通视图 (-X,Z,Y)，头盔视图 (X,Y,Z)。
 function orient(mode) {
-  if (mode === 'standard') return new T.Matrix4().set(-1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1)
+  if (mode === 'standard')
+    return new T.Matrix4().set(-1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1)
   if (mode === 'side') return new T.Matrix4().makeRotationZ(-Math.PI / 2)
   return new T.Matrix4()
 }
@@ -142,11 +143,14 @@ export function createViewport(host) {
     controls.maxDistance = 3.6 * scale
     camera.position.copy(controls.target)
     camera.position.z += (mode === 'side' ? 1.03 / Math.min(1, camera.aspect) : 0.78) * scale
+    if (assembly.oblique && mode === 'standard' && !axes.visible) {
+      camera.position.addScaledVector(new T.Vector3(0.32, 1, 0), scale)
+    }
     camera.near = 0.02 * scale
     camera.far = 20 * scale
     camera.updateProjectionMatrix()
     controls.update()
-    if (!axes.visible && assembly.parts.size > 1) fit([mesh], 0.82)
+    if (!axes.visible && (assembly.parts.size > 1 || assembly.item)) fit([mesh], 0.82)
     draw()
   }
   function clear() {

@@ -113,7 +113,7 @@ pub(crate) struct Project {
     pub textures: Textures,
 }
 
-fn directives(ini: &str) -> impl Iterator<Item = (usize, bool, &str)> {
+pub(crate) fn directives(ini: &str) -> impl Iterator<Item = (usize, bool, &str)> {
     ini.trim_start_matches('\u{feff}')
         .lines()
         .enumerate()

@@ -3,15 +3,16 @@
 
 - `lib.rs` 通过 Catalog 提供资源索引、已解析的目录和依赖查询。
 - `project.rs` 解析 module.ini，定位本体和 MOD 的数据目录。
-- `brf.rs` 解析二进制记录与首帧包围盒，按需加载网格、顶点色和切线。
+- `brf.rs` 解析二进制记录、保留区段与记录边界与首帧包围盒，按需加载网格、顶点色和切线。
 - [brf/](brf/AGENTS.md) 解析骨骼、蒙皮、动画轨道与网格形变，识别同包分件与 LOD。
+- [transfer/](transfer/AGENTS.md) 生成资源操作计划、依赖映射并在确认后写入或回滚。
 - [edit/](edit/AGENTS.md) 校验修改请求、计算修改计划并备份和恢复 MOD 文件。
 - `dds.rs` 按预览尺寸选择 DDS 层级并解码为 RGBA8。
 - [dds/](dds/AGENTS.md) 解码非压缩、浮点和扩展名错配的图像。
 - [resources/](resources/AGENTS.md) 索引贴图定义、序列帧及磁盘 DDS，共用引用关系与资源检查。
-- `main.rs` 嵌入可移植的 Skill，分发交互启动和 CLI 命令，管理 JSON 输出和退出码。
+- `main.rs` 嵌入可移植的 Skill，分发交互启动和 CLI 命令，处理网格与角色启动参数，管理 JSON 输出和退出码。
 - [cli/](cli/AGENTS.md) 面向用户和 Agent 的命令行查询。
-- `desktop.rs` 管理本机 Agent 调用信息、初始网格、桌面会话与一次性任务，向 WebView 暴露查询与受控编辑。
+- `desktop.rs` 管理资源迁移、本机 Agent 调用信息、初始网格、桌面会话与一次性任务，向 WebView 暴露查询与受控编辑。
 - [desktop/](desktop/AGENTS.md) 管理桌面渲染任务的输出边界。
 - [warband/](warband/AGENTS.md) 读取编译表，关联兵种、物品、皮肤、面部参数和模型。
 

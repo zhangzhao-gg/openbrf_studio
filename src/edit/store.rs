@@ -1,7 +1,7 @@
 /*
  * [INPUT]: 已索引的 MOD 资源包、修改前后摘要与新字节
  * [OUTPUT]: 同目录原子替换、原件备份、可恢复的历史
- * [POS]: 编辑层唯一写入 BRF 的模块
+ * [POS]: 单包编辑层写入 BRF 的模块
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 use super::{Difference, Plan, Source, digest};
@@ -59,7 +59,7 @@ pub(super) struct Store<'a> {
     directory: PathBuf,
 }
 
-fn regular(path: &Path) -> Result<()> {
+pub(crate) fn regular(path: &Path) -> Result<()> {
     let meta = path.symlink_metadata()?;
     ensure!(
         meta.is_file() && !meta.is_symlink(),
@@ -68,7 +68,7 @@ fn regular(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn real_folder(path: &Path) -> Result<()> {
+pub(crate) fn real_folder(path: &Path) -> Result<()> {
     let meta = path.symlink_metadata()?;
     ensure!(
         meta.is_dir() && !meta.is_symlink() && path.canonicalize()? == path,
@@ -77,14 +77,14 @@ fn real_folder(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn prepare(folder: &Path, bytes: &[u8]) -> Result<NamedTempFile> {
+pub(crate) fn prepare(folder: &Path, bytes: &[u8]) -> Result<NamedTempFile> {
     let mut staged = NamedTempFile::new_in(folder)?;
     staged.write_all(bytes)?;
     staged.as_file().sync_all()?;
     Ok(staged)
 }
 
-fn exclusive_lock(path: &Path) -> Result<File> {
+pub(crate) fn exclusive_lock(path: &Path) -> Result<File> {
     if path.try_exists()? {
         regular(path)?;
     }
@@ -182,6 +182,7 @@ impl<'a> Store<'a> {
 
     pub fn commit(&self, pending: Revision, undo: bool, bytes: &[u8]) -> Result<()> {
         self.folders(true)?;
+        let _shared = exclusive_lock(&self.resource.join(".openbrf-studio/transfer.lock"))?;
         let _guard = exclusive_lock(&self.directory.join("lock"))?;
         let original = self.read()?;
         ensure!(digest(&original) == pending.before, "文件已改变，取消写入");

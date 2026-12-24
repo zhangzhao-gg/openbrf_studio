@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 命令行参数、通用 SKILL.md 和 Catalog
- * [OUTPUT]: 可复制 Skill、初始网格选集、资源查询、渲染和编辑结果
+ * [OUTPUT]: 可复制 Skill、初始网格、兵种或装备选集、资源查询、渲染和编辑结果
  * [POS]: 二进制程序入口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -51,7 +51,27 @@ fn run(args: Args) -> Result<()> {
     {
         let task = match action {
             Action::Render(render) => desktop::Task::Export(render.prepare(&cat, args.json)?),
-            Action::View(meshes) => desktop::Task::View(meshes.resolve(&cat)?),
+            Action::View {
+                meshes,
+                troop,
+                item,
+            } => {
+                let actor = match (troop, item) {
+                    (Some(t), _) => {
+                        Some(serde_json::json!({"page":"troop","id":cat.roster.troop_id(&t)?}))
+                    }
+                    (_, Some(i)) => {
+                        Some(serde_json::json!({"page":"item","id":cat.roster.item_id(&i)?}))
+                    }
+                    _ => None,
+                };
+                let ids = if actor.is_none() {
+                    meshes.resolve(&cat)?
+                } else {
+                    vec![]
+                };
+                desktop::Task::View(ids, actor)
+            }
             other => return other.run(&cat, args.json),
         };
         desktop::launch(args.module, args.game, Some((cat, task)))

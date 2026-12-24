@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Roster 的物品、皮肤和装备列表
- * [OUTPUT]: 装备组合、部件和可复查的预览选择
+ * [OUTPUT]: 无试穿模型、装备组合、部件和可复查的预览选择
  * [POS]: 战团角色与物品预览的公共层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -17,6 +17,7 @@ pub struct Selection {
     pub troop: Option<usize>,
     pub item: Option<usize>,
     pub wearer: Option<usize>,
+    pub bare: Option<bool>,
     pub skin: Option<usize>,
     pub seed: u32,
     pub face: u8,
@@ -42,6 +43,7 @@ pub struct Part {
 
 #[derive(Serialize, Debug, Default)]
 pub struct Outfit {
+    pub bare: bool,
     pub choices: BTreeMap<&'static str, Vec<usize>>,
     pub worn: BTreeMap<&'static str, usize>,
     pub parts: Vec<Part>,
@@ -134,6 +136,42 @@ impl Catalog {
             .item
             .map(|i| r.items.get(i).context("物品编号无效"))
             .transpose()?;
+        if s.bare
+            .unwrap_or_else(|| item.is_some_and(|i| i.slot == "other") && s.wearer.is_none())
+        {
+            ensure!(
+                s.wearer.is_none() && s.overrides.is_empty(),
+                "无试穿不能指定试穿者或换装"
+            );
+            let item = item.context("无试穿只适用于物品")?;
+            let mut out = Outfit {
+                bare: true,
+                scale: 1.,
+                ..Default::default()
+            };
+            let mut builder = Builder {
+                catalog: self,
+                out: &mut out,
+            };
+            if let Some(m) = item
+                .model("default")
+                .filter(|m| !m.parts.is_empty())
+                .or_else(|| item.models.iter().find(|m| !m.parts.is_empty()))
+            {
+                let style = Style {
+                    item: Some(item),
+                    ..Default::default()
+                };
+                if matches!(item.slot, "hands" | "feet") && item.flags & 0xf00 != 0xf00 {
+                    builder.pair(item.slot, &m.name, style)
+                } else {
+                    builder.add(item.slot, &m.name, style)
+                }
+            } else {
+                out.warnings.push(format!("{} 没有可显示的模型", item.name));
+            }
+            return Ok(out);
+        }
         let mut out = s.choose(r, troop, item)?;
         let skin = r.skins.get(out.skin);
         let skeleton = skin.map_or("skel_human", |s| s.skeleton.as_str());

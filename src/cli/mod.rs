@@ -1,6 +1,6 @@
 /*
  * [INPUT]: clap 参数与统一的 Catalog
- * [OUTPUT]: 网格检查、交互预览、出图、查询、试穿与编辑计划
+ * [OUTPUT]: 网格检查、交互预览、出图、查询、试穿、资源迁移与编辑计划
  * [POS]: CLI 命令分发层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -45,7 +45,11 @@ impl OutfitArgs {
         let mut out = Selection {
             troop: troop.map(|q| r.troop_id(q)).transpose()?,
             item: item.map(|q| r.item_id(q)).transpose()?,
-            wearer: wearer.map(|q| r.troop_id(q)).transpose()?,
+            bare: wearer.map(|s| s == "none"),
+            wearer: wearer
+                .filter(|s| !matches!(*s, "none" | "base"))
+                .map(|q| r.troop_id(q))
+                .transpose()?,
             seed: self.seed,
             face: self.face,
             hand: self.hand.clone(),
@@ -70,9 +74,16 @@ impl OutfitArgs {
 
 #[derive(Subcommand)]
 pub enum Action {
-    /// 在交互窗口中打开一个或多个网格
+    /// 在交互窗口打开网格、兵种或物品
     #[cfg(feature = "desktop")]
-    View(mesh::MeshArgs),
+    View {
+        #[command(flatten)]
+        meshes: mesh::MeshArgs,
+        #[arg(long,conflicts_with_all=["mesh","archive","item"])]
+        troop: Option<String>,
+        #[arg(long,conflicts_with_all=["mesh","archive"])]
+        item: Option<String>,
+    },
     /// 查询一组指定网格的来源、材质候选和贴图，不展开几何数组
     Inspect(mesh::MeshArgs),
     /// 通过桌面 WebView 将兵种、物品或网格渲染为 PNG
@@ -80,6 +91,13 @@ pub enum Action {
     Render(Box<render::Render>),
     /// 预览修改或按确认令牌写回带备份的 MOD 资源包
     Edit(edit::Edit),
+    /// 资源操作 JSON。默认只预览，--apply 携带刚返回的 token
+    Transfer {
+        #[arg(long)]
+        request: String,
+        #[arg(long)]
+        apply: Option<String>,
+    },
     /// 统计定义与缺失包
     Scan,
     /// 按网格全名追踪材质和贴图
@@ -138,8 +156,13 @@ impl Action {
     fn query(&self, c: &Catalog) -> Result<Value> {
         Ok(match self {
             #[cfg(feature = "desktop")]
-            Self::Render(_) | Self::View(_) => anyhow::bail!("需要桌面渲染器"),
+            Self::Render(_) | Self::View { .. } => anyhow::bail!("需要桌面渲染器"),
             Self::Inspect(meshes) => meshes.inspect(c)?,
+            Self::Transfer { request, apply } => json!(openbrf_studio::transfer::transfer(
+                c,
+                &serde_json::from_str(request)?,
+                apply.as_deref()
+            )?),
             Self::Edit(edit) => json!(edit.run(c)?),
             Self::Scan => json!(c.summary),
             Self::Trace { mesh } => json!(c.lookup(mesh)?),
