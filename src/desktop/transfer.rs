@@ -5,7 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 
-use super::{Export, Reply, Shared, current};
+use super::{Reply, Shared, current};
 use anyhow::{Result, ensure};
 use openbrf_studio::{
     Catalog,
@@ -96,11 +96,7 @@ pub(super) async fn resource_plan(
     request: Request,
     token: Option<String>,
     state: State<'_, Shared>,
-    job: State<'_, Option<Export>>,
 ) -> Reply<Plan> {
-    if job.inner().is_some() {
-        return Err("导出任务不能修改资源".into());
-    }
     let cat = current(&state)?;
     tauri::async_runtime::spawn_blocking(move || {
         let (root, game) = cat.directories();

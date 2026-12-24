@@ -50,7 +50,6 @@ fn run(args: Args) -> Result<()> {
     #[cfg(feature = "desktop")]
     {
         let task = match action {
-            Action::Render(render) => desktop::Task::Export(render.prepare(&cat, args.json)?),
             Action::View {
                 meshes,
                 troop,
@@ -70,7 +69,7 @@ fn run(args: Args) -> Result<()> {
                 } else {
                     vec![]
                 };
-                desktop::Task::View(ids, actor)
+                (ids, actor)
             }
             other => return other.run(&cat, args.json),
         };

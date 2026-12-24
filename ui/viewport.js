@@ -186,25 +186,6 @@ export function createViewport(host) {
       assembly?.material(next)
       for (const a of actors) a.material(next)
     },
-    exportImage({ width, height, angle, transparent }) {
-      renderer.setPixelRatio(1)
-      renderer.setSize(width, height, false)
-      renderer.setClearColor(transparent ? 0x000000 : 0x29323e, transparent ? 0 : 1)
-      aspect()
-      grid.visible = false
-      if (actors.length) frameActors((angle * Math.PI) / 180)
-      else {
-        reset()
-        camera.position
-          .sub(controls.target)
-          .applyAxisAngle(new T.Vector3(0, 1, 0), (angle * Math.PI) / 180)
-          .add(controls.target)
-        controls.update()
-        fit([mesh], 0.86)
-      }
-      render()
-      return renderer.domElement.toDataURL('image/png')
-    },
     capture() {
       if (!mesh.visible && !actors.length) return null
       renderer.setClearColor(0x29323e, 1)

@@ -13,6 +13,8 @@ mod project;
 pub mod resources;
 mod stamp;
 pub mod transfer;
+#[cfg(feature = "render")]
+pub mod viewport;
 pub mod warband;
 use anyhow::{Context, Result, ensure};
 pub use brf::{

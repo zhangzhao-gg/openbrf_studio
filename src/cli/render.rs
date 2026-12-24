@@ -1,15 +1,17 @@
 /*
  * [INPUT]: 网格选集、Catalog 与试穿参数
- * [OUTPUT]: 创建角色、无试穿物品或网格的出图任务，验证共用命令行选项
- * [POS]: Agent 出图请求的校验层
+ * [OUTPUT]: 角色、无试穿物品或网格的 PNG 与结构化结果
+ * [POS]: Agent 出图命令，不需要窗口和 WebView
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 use super::{OutfitArgs, mesh::MeshArgs};
-use crate::desktop::Export;
 use anyhow::{Result, ensure};
 use clap::Args;
-use openbrf_studio::Catalog;
-use serde_json::json;
+use openbrf_studio::{
+    Catalog, resources,
+    viewport::{Camera, Mode, Offscreen, Orientation, Scene, View},
+};
+use serde_json::{Value, json};
 use std::path::PathBuf;
 
 #[derive(Args)]
@@ -58,11 +60,11 @@ pub struct Render {
     height: u32,
     /// 新 PNG 文件，拒绝覆盖已有文件
     #[arg(long)]
-    out: PathBuf,
+    pub(super) out: PathBuf,
 }
 
 impl Render {
-    pub fn prepare(self, c: &Catalog, as_json: bool) -> Result<Export> {
+    fn check(&self) -> Result<()> {
         ensure!(
             (0.0..=1.0).contains(&self.phase) && self.angle.is_finite(),
             "进度需在 0 到 1 之间，角度必须有限"
@@ -82,14 +84,17 @@ impl Render {
             self.action.as_deref() != Some("bind") || self.variant.is_none(),
             "绑定姿势没有动作变体"
         );
-        let mut plans = vec![];
-        let mut oblique = false;
-        let meshes = if !self.meshes.mesh.is_empty() {
+        Ok(())
+    }
+
+    fn still(&self) -> bool {
+        self.action.is_none() && self.variant.is_none() && self.phase == 0. && !self.mounted
+    }
+
+    fn scenes(&self, c: &Catalog) -> Result<(Vec<Scene>, Vec<usize>)> {
+        if !self.meshes.mesh.is_empty() {
             ensure!(
-                self.action.is_none()
-                    && self.variant.is_none()
-                    && self.phase == 0.
-                    && !self.mounted
+                self.still()
                     && self.outfit.changes.is_empty()
                     && self.outfit.face == 0
                     && self.outfit.seed == 0
@@ -97,58 +102,85 @@ impl Render {
                     && self.outfit.hand == "auto",
                 "网格出图不能指定动作或装备"
             );
-            self.meshes.resolve(c)?
-        } else {
-            let s = self.outfit.selection(
-                c,
-                self.troop.as_deref(),
-                self.item.as_deref(),
-                self.wearer.as_deref(),
-            )?;
-            let outfit = c.outfit(&s)?;
-            if outfit.bare {
-                oblique = s.item.is_some_and(|i| c.roster.items[i].slot == "other");
-                ensure!(
-                    self.action.is_none()
-                        && self.variant.is_none()
-                        && !self.mounted
-                        && self.phase == 0.,
-                    "无试穿不能播放人物动作"
-                );
-                ensure!(!outfit.parts.is_empty(), "物品缺少可显示的模型");
-                outfit.parts.iter().map(|p| p.mesh).collect()
-            } else {
-                plans.push(c.preview(&s)?);
-                if let Some(other) = self.compare {
-                    plans.push(
-                        c.preview(
-                            &OutfitArgs {
-                                hand: "auto".into(),
-                                ..Default::default()
-                            }
-                            .selection(c, Some(&other), None, None)?,
-                        )?,
-                    );
-                }
-                if self.mounted {
-                    ensure!(
-                        plans
-                            .iter()
-                            .all(|p| !p["outfit"]["worn"]["horse"].is_null()),
-                        "骑乘需要为每个兵种配备坐骑"
-                    );
-                }
-                vec![]
-            }
-        };
-        let job = json!({"oblique":oblique,"meshes":meshes,"plans":plans,"action":self.action,"variant":self.variant,"phase":self.phase,"mode":self.mode,
-            "orientation":self.orientation,"angle":self.angle,"mounted":self.mounted,"transparent":self.transparent,
-            "width":self.width,"height":self.height});
-        Ok(Export {
-            job,
-            path: self.out,
-            as_json,
-        })
+            let ids = self.meshes.resolve(c)?;
+            let mut scene = c.mesh_scene(&ids)?;
+            scene.orientation = match self.orientation.as_str() {
+                "helmet" => Orientation::Helmet,
+                "side" => Orientation::Side,
+                _ => Orientation::Standard,
+            };
+            return Ok((vec![scene], ids));
+        }
+        let selection = self.outfit.selection(
+            c,
+            self.troop.as_deref(),
+            self.item.as_deref(),
+            self.wearer.as_deref(),
+        )?;
+        let scene = c.outfit_scene(&selection, self.mounted)?;
+        if !scene.is_actor() {
+            ensure!(self.still(), "无试穿不能播放人物动作");
+            let ids = c.outfit(&selection)?.parts.iter().map(|p| p.mesh).collect();
+            return Ok((vec![scene], ids));
+        }
+        let mut scenes = vec![scene];
+        if let Some(other) = &self.compare {
+            let plain = OutfitArgs {
+                hand: "auto".into(),
+                ..Default::default()
+            };
+            let selection = plain.selection(c, Some(other), None, None)?;
+            scenes.push(c.outfit_scene(&selection, self.mounted)?);
+        }
+        for scene in &mut scenes {
+            scene.act(c, self.action.as_deref(), self.variant, self.phase)?;
+        }
+        Ok((scenes, vec![]))
+    }
+
+    pub fn run(&self, c: &Catalog) -> Result<Value> {
+        self.check()?;
+        let (scenes, meshes) = self.scenes(c)?;
+        let scenes: Vec<&Scene> = scenes.iter().collect();
+        let mut camera = Camera::new(self.width as f32 / self.height as f32 / scenes.len() as f32);
+        camera.frame(&scenes, self.angle, false);
+        if !scenes[0].is_actor() {
+            camera.fill(&scenes);
+        }
+        let pixels = Offscreen::new()?.render(
+            self.width,
+            self.height,
+            &View {
+                scenes: &scenes,
+                camera,
+                mode: match self.mode.as_str() {
+                    "wire" => Mode::Wire,
+                    "clay" => Mode::Clay,
+                    _ => Mode::Map,
+                },
+                grid: false,
+                axes: false,
+                background: if self.transparent {
+                    [0.; 4]
+                } else {
+                    [0x29, 0x32, 0x3e, 0xff].map(|v| f64::from(v) / 255.)
+                },
+            },
+        )?;
+        resources::new_png(&self.out, |f| {
+            let mut encoder = png::Encoder::new(f, self.width, self.height);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            encoder.set_compression(png::Compression::Fast);
+            Ok(encoder.write_header()?.write_image_data(&pixels)?)
+        })?;
+        let mut warnings: Vec<&String> = scenes.iter().flat_map(|s| &s.warnings).collect();
+        warnings.sort_unstable();
+        warnings.dedup();
+        Ok(
+            json!({"path":self.out,"width":self.width,"height":self.height,
+            "meshes":meshes,"warnings":warnings}),
+        )
     }
 }
 

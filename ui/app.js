@@ -8,7 +8,6 @@ import { installTransfer } from './transfer/menu.js'
 import { restoreSelection } from './agent/restore.js'
 import { createAgentPanel } from './agent/panel.js'
 import { createViewport } from './viewport.js'
-import { exportScene } from './scene/export.js'
 import { createLibrary } from './resources/library.js'
 import { openChecks } from './resources/checks.js'
 import { createMeshInspector } from './meshes/inspector.js'
@@ -209,9 +208,4 @@ window.onkeydown = (e) => {
   }
 }
 
-async function start() {
-  const job = await invoke('export_job')
-  if (!job) return openProject('startup')
-  await exportScene(job, invoke, $('viewport'))
-}
-start().catch((e) => dialog('启动失败', String(e)))
+openProject('startup').catch((e) => dialog('启动失败', String(e)))

@@ -56,6 +56,23 @@ impl Codec {
     }
 }
 
+/// 可直接上传到 GPU 的贴图，各级 mip 依次相接。
+#[cfg(feature = "render")]
+pub(crate) struct Texture {
+    pub width: u32,
+    pub height: u32,
+    pub levels: u32,
+    pub texels: Texels,
+    pub bytes: Vec<u8>,
+}
+
+#[cfg(feature = "render")]
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Texels {
+    Block(Format),
+    Rgba,
+}
+
 pub fn rgba(path: &Path, preview: bool) -> Result<Vec<u8>> {
     Surface::open(path)?.preview(preview)
 }

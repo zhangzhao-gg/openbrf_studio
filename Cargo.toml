@@ -18,14 +18,18 @@ tauri = { version = "2", optional = true, features = ["wry"] }
 rfd = { version = "0.15", optional = true }
 texpresso = "2"
 png = "0.18"
+glam = { version = "0.34", optional = true }
+pollster = { version = "1", optional = true }
+wgpu = { version = "30", optional = true, default-features = false, features = ["std", "parking_lot", "wgsl", "dx12", "metal", "vulkan", "gles"] }
 zune-jpeg = { version = "0.5", default-features = false, features = ["std"] }
 
 [build-dependencies]
 tauri-build = {version = "2", optional = true, features = [] }
 
 [features]
-default = ["desktop"]
+default = ["desktop", "render"]
 desktop = ["dep:tauri", "dep:tauri-build", "dep:rfd", "dep:base64"]
+render = ["dep:glam", "dep:pollster", "dep:wgpu"]
 custom-protocol = ["desktop", "tauri/custom-protocol"]
 
 [profile.release]

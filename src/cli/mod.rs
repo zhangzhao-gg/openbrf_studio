@@ -7,7 +7,7 @@
 mod edit;
 mod mesh;
 mod query;
-#[cfg(feature = "desktop")]
+#[cfg(feature = "render")]
 mod render;
 
 use anyhow::{Context, Result, ensure};
@@ -86,8 +86,8 @@ pub enum Action {
     },
     /// 查询一组指定网格的来源、材质候选和贴图，不展开几何数组
     Inspect(mesh::MeshArgs),
-    /// 通过桌面 WebView 将兵种、物品或网格渲染为 PNG
-    #[cfg(feature = "desktop")]
+    /// 将兵种、物品或网格渲染为 PNG，不需要打开窗口
+    #[cfg(feature = "render")]
     Render(Box<render::Render>),
     /// 预览修改或按确认令牌写回带备份的 MOD 资源包
     Edit(edit::Edit),
@@ -156,7 +156,9 @@ impl Action {
     fn query(&self, c: &Catalog) -> Result<Value> {
         Ok(match self {
             #[cfg(feature = "desktop")]
-            Self::Render(_) | Self::View { .. } => anyhow::bail!("需要桌面渲染器"),
+            Self::View { .. } => anyhow::bail!("需要桌面窗口"),
+            #[cfg(feature = "render")]
+            Self::Render(render) => render.run(c)?,
             Self::Inspect(meshes) => meshes.inspect(c)?,
             Self::Transfer { request, apply } => json!(openbrf_studio::transfer::transfer(
                 c,
@@ -257,6 +259,14 @@ impl Action {
                 }
                 for warning in plan["outfit"]["warnings"].as_array().into_iter().flatten() {
                     println!("? {warning}");
+                }
+            }
+            #[cfg(feature = "render")]
+            Self::Render(render) => {
+                let result = render.run(c)?;
+                println!("已导出 {}", render.out.display());
+                for warning in result["warnings"].as_array().into_iter().flatten() {
+                    eprintln!("? {}", warning.as_str().unwrap_or_default());
                 }
             }
             _ => println!("{}", serde_json::to_string_pretty(&self.query(c)?)?),

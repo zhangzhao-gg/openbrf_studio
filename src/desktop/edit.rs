@@ -4,7 +4,7 @@
  * [POS]: 桌面和共享编辑入口之间的边界
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-use super::{Export, Reply, Shared, current};
+use super::{Reply, Shared, current};
 use openbrf_studio::{
     Catalog,
     edit::{Plan, Request},
@@ -29,11 +29,7 @@ pub(super) async fn edit_plan(
     request: Request,
     token: Option<String>,
     state: State<'_, Shared>,
-    job: State<'_, Option<Export>>,
 ) -> Reply<Plan> {
-    if job.inner().is_some() {
-        return Err("导出任务不能修改资源".into());
-    }
     let catalog = current(&state)?;
     let (module, game) = {
         let session = state.lock().unwrap();
