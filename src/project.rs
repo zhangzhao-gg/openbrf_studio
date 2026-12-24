@@ -5,6 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 //! 解析外部目录。资源引用只在已枚举的文件名中匹配。
+use crate::stamp::Stamp;
 use anyhow::{Context, Result, ensure};
 use std::{
     collections::BTreeMap,
@@ -111,6 +112,8 @@ pub(crate) struct Project {
     pub archives: Vec<(PathBuf, Option<usize>)>,
     pub missing: Vec<String>,
     pub textures: Textures,
+    /// 决定索引内容的目录与文本表，任何一项变化都需要重新扫描。
+    pub inputs: Vec<(PathBuf, Option<Stamp>)>,
 }
 
 pub(crate) fn directives(ini: &str) -> impl Iterator<Item = (usize, bool, &str)> {
@@ -131,6 +134,23 @@ pub(crate) fn directives(ini: &str) -> impl Iterator<Item = (usize, bool, &str)>
 impl Project {
     pub fn open(dir: &Path, game: Option<&Path>) -> Result<Self> {
         let root = dir.canonicalize().context("找不到 MOD 目录")?;
+        let mut inputs: Vec<PathBuf> = [
+            "module.ini",
+            "Resource",
+            "Textures",
+            "Data",
+            "languages/cns",
+            "item_kinds1.txt",
+            "troops.txt",
+            "factions.txt",
+            "skins.txt",
+            "actions.txt",
+            "languages/cns/item_kinds.csv",
+            "languages/cns/troops.csv",
+            "languages/cns/factions.csv",
+        ]
+        .map(|name| root.join(name))
+        .into();
         let data =
             fs::read(root.join("module.ini")).context("请选择含 module.ini 的 MOD 根目录")?;
         let ini = String::from_utf8_lossy(&data);
@@ -141,6 +161,17 @@ impl Project {
             }
             None => find_game(&root),
         };
+        if let Some(game) = &game {
+            inputs.extend(["CommonRes", "Textures", "TexturesHD"].map(|name| game.join(name)));
+        }
+        // 先取时间戳再读目录，读取期间的改动会触发下一次扫描。
+        let inputs = inputs
+            .into_iter()
+            .map(|path| {
+                let stamp = Stamp::of(&path);
+                (path, stamp)
+            })
+            .collect();
         let mut common = Files::new();
         let mut textures = Textures::default();
         if let Some(g) = &game {
@@ -160,6 +191,7 @@ impl Project {
             archives: vec![],
             missing: vec![],
             textures,
+            inputs,
         };
         for key in [
             "core_shaders",

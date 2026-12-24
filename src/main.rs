@@ -43,6 +43,14 @@ fn run(args: Args) -> Result<()> {
         #[cfg(not(feature = "desktop"))]
         anyhow::bail!("请指定命令，使用 --help 查看列表");
     };
+    if matches!(action, Action::Serve) {
+        return cli::serve::serve(
+            args.module,
+            args.game,
+            std::io::stdin().lock(),
+            std::io::stdout().lock(),
+        );
+    }
     let cat = Catalog::open(
         args.module.as_deref().context("需要 --module 目录")?,
         args.game.as_deref(),

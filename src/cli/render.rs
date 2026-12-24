@@ -12,7 +12,10 @@ use openbrf_studio::{
     viewport::{Camera, Mode, Offscreen, Orientation, Scene, View},
 };
 use serde_json::{Value, json};
-use std::path::PathBuf;
+use std::{
+    path::PathBuf,
+    sync::{Mutex, PoisonError},
+};
 
 #[derive(Args)]
 #[command(group(clap::ArgGroup::new("subject").required(true).args(["troop","item","mesh"])))]
@@ -147,7 +150,14 @@ impl Render {
         if !scenes[0].is_actor() {
             camera.fill(&scenes);
         }
-        let pixels = Offscreen::new()?.render(
+        // 常驻服务连续出图时复用设备与管线
+        static GPU: Mutex<Option<Offscreen>> = Mutex::new(None);
+        let mut gpu = GPU.lock().unwrap_or_else(PoisonError::into_inner);
+        let gpu = match &mut *gpu {
+            Some(gpu) => gpu,
+            empty => empty.insert(Offscreen::new()?),
+        };
+        let pixels = gpu.render(
             self.width,
             self.height,
             &View {

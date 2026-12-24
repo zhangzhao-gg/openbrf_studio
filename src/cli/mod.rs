@@ -9,6 +9,7 @@ mod mesh;
 mod query;
 #[cfg(feature = "render")]
 mod render;
+pub mod serve;
 
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Subcommand};
@@ -98,6 +99,8 @@ pub enum Action {
         #[arg(long)]
         apply: Option<String>,
     },
+    /// 在标准输入输出上提供 MCP 服务，供 Agent 连续调用
+    Serve,
     /// 统计定义与缺失包
     Scan,
     /// 按网格全名追踪材质和贴图
@@ -153,12 +156,13 @@ pub enum Action {
 }
 
 impl Action {
-    fn query(&self, c: &Catalog) -> Result<Value> {
+    pub fn query(&self, c: &Catalog) -> Result<Value> {
         Ok(match self {
             #[cfg(feature = "desktop")]
             Self::View { .. } => anyhow::bail!("需要桌面窗口"),
             #[cfg(feature = "render")]
             Self::Render(render) => render.run(c)?,
+            Self::Serve => anyhow::bail!("已在服务中"),
             Self::Inspect(meshes) => meshes.inspect(c)?,
             Self::Transfer { request, apply } => json!(openbrf_studio::transfer::transfer(
                 c,

@@ -23,6 +23,12 @@ pub fn check_with_scan(c: &Catalog, scan: Option<&Scan>) -> Result<Value> {
     let mut issues: Vec<Value> = vec![];
     let mut empty = vec![];
     let mut absent = vec![];
+    for (source, archive) in c.summary.archives.iter().enumerate() {
+        if let Some(error) = &archive.error {
+            issues
+                .push(json!({"type":"archive","source":source,"file":archive.file,"error":error}));
+        }
+    }
     for it in &c.roster.items {
         for m in &it.models {
             if m.parts.is_empty() {

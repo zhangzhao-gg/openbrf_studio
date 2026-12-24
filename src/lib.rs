@@ -35,6 +35,9 @@ pub struct Source {
     pub origin: &'static str,
     pub line: Option<usize>,
     pub editable: bool,
+    /// 无法读取或解析的原因。这个包没有可用资源，其余包不受影响。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
     #[serde(skip)]
     path: PathBuf,
     #[serde(skip)]
@@ -95,6 +98,7 @@ pub struct Catalog {
     sequences: HashMap<String, usize>,
     root: PathBuf,
     game: Option<PathBuf>,
+    inputs: Vec<(PathBuf, Option<Stamp>)>,
 }
 
 pub const MAP_NAMES: [&str; 5] = ["diffuse", "diffuse2", "normal", "environment", "specular"];
@@ -157,10 +161,10 @@ impl Catalog {
         let load = |(path, _): &(PathBuf, _)| {
             // 先取时间戳再读内容，读取期间的改动会在写回前被发现。
             let stamp = Stamp::of(path);
-            let bytes = fs::read(path).with_context(|| path.display().to_string())?;
-            let bank =
-                brf::parse(&bytes).with_context(|| format!("BRF 解析失败 {}", path.display()))?;
-            Ok::<_, anyhow::Error>((stamp, bank))
+            let bank = fs::read(path)
+                .map_err(Into::into)
+                .and_then(|b| brf::parse(&b));
+            (stamp, bank)
         };
         let (tables, banks) = std::thread::scope(|scope| {
             let tables = scope.spawn(|| warband::Tables::read(&p.root));
@@ -169,15 +173,21 @@ impl Catalog {
         });
         for ((path, line), loaded) in p.archives.into_iter().zip(banks) {
             let source = archives.len();
-            let (stamp, bank) = loaded?;
+            let (stamp, bank) = loaded;
+            let (bank, error) = match bank {
+                Ok(bank) => (bank, None),
+                Err(e) => (Default::default(), Some(format!("{e:#}"))),
+            };
             archives.push(Source {
                 file: filename(&path),
                 stamp,
                 digest: OnceLock::new(),
                 origin: origin(&p.root, &path),
                 line,
-                editable: path.parent() == Some(p.root.join("Resource").as_path()),
+                editable: error.is_none()
+                    && path.parent() == Some(p.root.join("Resource").as_path()),
                 path,
+                error,
             });
             shaders.extend(
                 bank.shaders
@@ -226,7 +236,17 @@ impl Catalog {
         let summary = Summary {
             item_count: roster.items.len(),
             troop_count: roster.troops.len(),
-            warnings: roster.warnings.clone(),
+            warnings: archives
+                .iter()
+                .filter_map(|a| {
+                    Some(format!(
+                        "{}  无法解析，已跳过  {}",
+                        a.file,
+                        a.error.as_ref()?
+                    ))
+                })
+                .chain(roster.warnings.iter().cloned())
+                .collect(),
             module: filename(&p.root),
             game_found: p.game.is_some(),
             archives,
@@ -250,7 +270,16 @@ impl Catalog {
             textures: p.textures,
             root: p.root,
             game: p.game,
+            inputs: p.inputs,
         })
+    }
+
+    /// 扫描后资源包、文本表或资源目录是否有变化。
+    pub fn changed(&self) -> bool {
+        self.inputs
+            .iter()
+            .any(|(path, stamp)| Stamp::of(path) != *stamp)
+            || self.summary.archives.iter().any(|a| !a.unchanged())
     }
 
     /// 当前索引使用的实际路径，包括自动找到的本体目录。

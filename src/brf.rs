@@ -52,7 +52,8 @@ pub struct Material {
     pub specular: [f32; 4],
 }
 
-// 首帧所有位置点都参与计算，包括未被三角面引用的点。对外使用磁盘 XYZ。
+// 首帧所有有效位置点都参与计算，包括未被三角面引用的点。对外使用磁盘 XYZ。
+// 含非有限坐标的网格仍可索引，读取几何时才报错。
 #[derive(Serialize, Debug)]
 pub struct Bounds {
     pub min: [f32; 3],
@@ -70,13 +71,17 @@ fn bounds(bytes: &[u8]) -> Result<Option<Bounds>> {
     for point in bytes.chunks_exact(12) {
         for (axis, value) in point.chunks_exact(4).enumerate() {
             let n = f32::from_le_bytes(value.try_into()?);
-            ensure!(n.is_finite(), "非有限位置");
+            if !n.is_finite() {
+                continue;
+            }
             min[axis] = min[axis].min(n);
             max[axis] = max[axis].max(n);
         }
     }
     let size: [f32; 3] = std::array::from_fn(|i| max[i] - min[i]);
-    ensure!(size.iter().all(|x| x.is_finite()), "包围盒尺寸溢出");
+    if !size.iter().all(|x| x.is_finite()) {
+        return Ok(None);
+    }
     let center = std::array::from_fn(|i| min[i] + size[i] * 0.5);
     Ok(Some(Bounds {
         min,
