@@ -1,0 +1,9 @@
+# 名称	仓库	提交	仓库内的 MOD 目录	许可证（以制表符分隔）
+# 这些 MOD 属于各自作者，只下载到本机用于测试，不进入本仓库和安装包。
+gekokujo	roalyr/gekokujo_vanilla_enhanced	84d8cc1033be98357ac139fafbc1c10851274019	Modules/Gekokujo_vanilla_enhanced	MIT
+undead-calradia	MitchPTI/UndeadCalradia	0db069edb8150fd4efca1f8d329a6e2ab646967d	.	GPL-3.0
+pendor	SlyCrackz/Pendor-Enhanced	eb47eb0f2c46c5cc1d8b16b0192dd5cbbbdce0e9	.	none
+1866	a1866fan/1866_for_Warband	df29b140c92d9ffc2f2cc040f87ff9b7023a8ad2	.	none
+swconquest	swconquest/swconquest	c4d7a67ad810548e15a9e2e05b61ec4526502054	.	none
+persistent-kingdoms	OutlawByteStudios/Persistent-Kingdoms	772574471279825b43788c87df4eab44444912a3	Persistent Kingdoms	other
+tld	tldmod/tldmod	860998f37205a456d0e41f1924df942babc97639	.	none
