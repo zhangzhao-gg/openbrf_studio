@@ -366,12 +366,7 @@ fn a_troop_moves_between_real_modules_and_undoes_cleanly() {
         !dir.path().join("Resource/moved_kit.brf").exists(),
         "预览不应写入"
     );
-    let plan = transfer(
-        &to,
-        &request,
-        Some(&json!(plan)["token"].as_str().unwrap().to_owned()),
-    )
-    .unwrap();
+    let plan = transfer(&to, &request, json!(plan)["token"].as_str()).unwrap();
     assert_eq!(json!(plan)["applied"], true);
 
     let moved = Catalog::open(dir.path(), None).unwrap();
@@ -538,6 +533,46 @@ fn the_server_answers_like_the_command_line() {
     );
     assert!(outside["error"].as_str().unwrap().contains("允许"));
 
+    // 迁移请求写成数组也不能读到允许目录之外
+    let elsewhere = tempfile::tempdir().unwrap();
+    let secret = elsewhere.path().join("a.dds");
+    fs::copy(module.join("Textures/bark_birch.dds"), &secret).unwrap();
+    let named = json!({"op": "dds", "archive": "a.brf", "create": true, "file": secret});
+    // 按 Request 的字段顺序排列
+    let listed = json!([
+        "dds",
+        "a.brf",
+        true,
+        null,
+        null,
+        null,
+        {},
+        null,
+        secret,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+    ]);
+    serde_json::from_value::<Request>(listed.clone()).expect("数组写法同样能解析");
+    for request in [named, listed] {
+        let refused = ask(
+            "query",
+            json!({"args": ["transfer", "--request", request.to_string()]}),
+        );
+        assert!(refused["error"].is_string(), "{request}");
+        assert!(refused["files"].is_null());
+    }
+    let out = elsewhere.path().join("out.png");
+    let refused = ask(
+        "write",
+        json!({"args": ["texture", "bark_birch.dds", "--out", out]}),
+    );
+    assert!(refused["error"].as_str().unwrap().contains("允许"));
+    assert!(!out.exists());
+
     let before = ask("query", json!({"args": ["scan"]}))["mesh_count"]
         .as_u64()
         .unwrap();
@@ -547,6 +582,81 @@ fn the_server_answers_like_the_command_line() {
     assert_eq!(after, once(&["scan"]));
     drop(input);
     assert!(child.wait().unwrap().success());
+}
+
+/// 首次打开、复用上次结果和停用缓存时，全部查询的输出相同。资源包变化后重新解析。
+#[test]
+fn reused_results_equal_a_fresh_parse() {
+    for name in ["gekokujo", "pendor", "tld"] {
+        let Some(root) = corpus(name) else { continue };
+        let cache = tempfile::tempdir().unwrap();
+        let run = |cache: &Path, module: &Path, args: &[&str]| {
+            let out = Command::new(env!("CARGO_BIN_EXE_openbrf-studio"))
+                .env("OPENBRF_STUDIO_CACHE", cache)
+                .args(["--json", "--module"])
+                .arg(module)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            out.stdout
+        };
+        for args in [
+            &["scan"][..],
+            &["list", "meshes"],
+            &["list", "materials"],
+            &["list", "textures"],
+            &["list", "animations"],
+            &["check", "--deep"],
+        ] {
+            let fresh = run(Path::new(""), &root, args);
+            let first = run(cache.path(), &root, args);
+            let reused = run(cache.path(), &root, args);
+            assert!(fresh == first && fresh == reused, "{name} {args:?}");
+        }
+        assert_eq!(
+            fs::read_dir(cache.path()).unwrap().count(),
+            1,
+            "{name} 没有写入索引"
+        );
+        // 损坏的索引当作不存在
+        let index = fs::read_dir(cache.path())
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let bytes = fs::read(&index).unwrap();
+        fs::write(&index, &bytes[..bytes.len() / 2]).unwrap();
+        let fresh = run(Path::new(""), &root, &["scan"]);
+        assert_eq!(fresh, run(cache.path(), &root, &["scan"]), "{name}");
+    }
+    let Some(root) = corpus("gekokujo") else {
+        return;
+    };
+    let (dir, cache) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    copy(&root.join("Resource"), &dir.path().join("Resource"));
+    fs::copy(root.join("module.ini"), dir.path().join("module.ini")).unwrap();
+    let count = || -> u64 {
+        let out = Command::new(env!("CARGO_BIN_EXE_openbrf-studio"))
+            .env("OPENBRF_STUDIO_CACHE", cache.path())
+            .args(["--json", "--module"])
+            .arg(dir.path())
+            .arg("scan")
+            .output()
+            .unwrap();
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()["mesh_count"]
+            .as_u64()
+            .unwrap()
+    };
+    let before = count();
+    let (trees, rocks) = ("Resource/gekokujo_trees.brf", "Resource/gekokujo_rocks.brf");
+    fs::copy(root.join(rocks), dir.path().join(trees)).unwrap();
+    assert!(count() < before, "替换资源包后仍在使用旧结果");
 }
 
 /// 每个真实兵种都能组合出穿戴方案，组合结果只引用存在的网格。
@@ -594,18 +704,21 @@ fn renders_match_the_webgl_reference() {
             .map(|p| [p[0], p[1], p[2]])
             .collect::<Vec<_>>()
     };
-    for (mesh, mode) in [
-        ("birch_old_1", "map"),
-        ("maple_red_2", "map"),
-        ("spruce_1", "map"),
-        ("birch_old_4", "clay"),
+    // 树叶不参与比较：旧版重新生成 mip，这里使用 DDS 自带的 mip，远处的镂空边缘不同
+    for (mesh, mode, group) in [
+        ("birch_old_1", "map", false),
+        ("cypress_dead_2", "map", false),
+        ("maple_red_2", "map", false),
+        ("birch_old_4", "clay", true),
+        ("cypress_dead_2", "wire", false),
     ] {
-        let out = dir.path().join(format!("{mesh}.png"));
+        let out = dir.path().join(format!("{mesh}-{mode}.png"));
         let result = Command::new(env!("CARGO_BIN_EXE_openbrf-studio"))
             .args(["--json", "--module"])
             .arg(&root)
-            .args(["render", "--mesh", mesh, "--group", "--mode", mode])
-            .args(["--width", "320", "--height", "320", "--out"])
+            .args(["render", "--mesh", mesh, "--mode", mode])
+            .args(group.then_some("--group"))
+            .args(["--width", "400", "--height", "400", "--out"])
             .arg(&out)
             .output()
             .unwrap();
