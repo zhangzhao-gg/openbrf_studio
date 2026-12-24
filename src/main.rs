@@ -43,10 +43,11 @@ fn run(args: Args) -> Result<()> {
         #[cfg(not(feature = "desktop"))]
         anyhow::bail!("请指定命令，使用 --help 查看列表");
     };
-    if matches!(action, Action::Serve) {
+    if let Action::Serve { allow } = &action {
         return cli::serve::serve(
             args.module,
             args.game,
+            allow,
             std::io::stdin().lock(),
             std::io::stdout().lock(),
         );

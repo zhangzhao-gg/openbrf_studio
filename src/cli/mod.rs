@@ -100,7 +100,11 @@ pub enum Action {
         apply: Option<String>,
     },
     /// 在标准输入输出上提供 MCP 服务，供 Agent 连续调用
-    Serve,
+    Serve {
+        /// 除 --module 和 --game 外允许访问的目录，可重复
+        #[arg(long)]
+        allow: Vec<std::path::PathBuf>,
+    },
     /// 统计定义与缺失包
     Scan,
     /// 按网格全名追踪材质和贴图
@@ -162,7 +166,7 @@ impl Action {
             Self::View { .. } => anyhow::bail!("需要桌面窗口"),
             #[cfg(feature = "render")]
             Self::Render(render) => render.run(c)?,
-            Self::Serve => anyhow::bail!("已在服务中"),
+            Self::Serve { .. } => anyhow::bail!("已在服务中"),
             Self::Inspect(meshes) => meshes.inspect(c)?,
             Self::Transfer { request, apply } => json!(openbrf_studio::transfer::transfer(
                 c,

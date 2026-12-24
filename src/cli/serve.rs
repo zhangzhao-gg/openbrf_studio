@@ -4,15 +4,16 @@
  * [POS]: 供 Agent 连续调用的常驻入口，MOD 只在变化后重新读取
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
+use super::Action;
 use crate::{Args, SKILL};
 use anyhow::{Context, Result, bail, ensure};
-use clap::Parser;
+use clap::{CommandFactory, FromArgMatches};
 use openbrf_studio::Catalog;
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     io::{BufRead, Write},
-    path::PathBuf,
+    path::{Component, Path, PathBuf, Prefix},
 };
 
 /// 无握手的版本，每个请求自带协议版本。
@@ -24,9 +25,14 @@ const VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
 type Key = (PathBuf, Option<PathBuf>);
 
 struct Server {
+    /// 允许读写的目录，启动后不再变化。
+    roots: Vec<PathBuf>,
     module: Option<PathBuf>,
     game: Option<PathBuf>,
     open: HashMap<Key, Catalog>,
+    syntax: clap::Command,
+    /// 本批查询已经检测过文件变化。
+    settled: bool,
 }
 
 struct Failure {
@@ -59,12 +65,17 @@ fn tools() -> Value {
                 "minItems": 1,
                 "description": "openbrf-studio 的子命令和参数，例如 [\"troop\", \"42\"] 或 [\"uses\", \"texture\", \"cloth.dds\"]。[\"help\"] 列出全部子命令。"
             },
+            "batch": {
+                "type": "array",
+                "items": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+                "minItems": 1,
+                "description": "一次执行多条命令，代替 args。每项与 args 相同，按顺序返回结果数组，失败的一项为 {\"error\"}，不影响其余项。"
+            },
             "module": {
                 "type": "string",
-                "description": "含 module.ini 的 MOD 目录。省略时使用启动参数 --module。"
+                "description": "含 module.ini 的 MOD 目录。须在启动时允许的目录内，省略时使用启动参数 --module。"
             }
-        },
-        "required": ["args"]
+        }
     });
     json!([
         {
@@ -85,12 +96,31 @@ fn tools() -> Value {
 }
 
 impl Server {
-    fn catalog(&mut self, module: Option<PathBuf>) -> Result<&Catalog> {
+    /// 路径由调用方传入，只接受启动时允许的目录。网络和设备路径在访问文件系统之前拒绝。
+    fn allowed(&self, path: &Path) -> Result<PathBuf> {
+        let network = matches!(path.components().next(), Some(Component::Prefix(p))
+            if !matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)));
+        let named = self.roots.iter().any(|root| path.starts_with(root));
+        ensure!(!network || named, "不接受网络或设备路径");
+        ensure!(path.is_absolute(), "需要绝对路径 {}", path.display());
+        let real = path
+            .canonicalize()
+            .with_context(|| format!("找不到 {}", path.display()))?;
+        ensure!(
+            self.roots.iter().any(|root| real.starts_with(root)),
+            "{} 不在允许的目录内，请在启动 serve 时用 --allow 指定",
+            path.display()
+        );
+        Ok(real)
+    }
+
+    fn catalog(&mut self, module: Option<&PathBuf>) -> Result<&Catalog> {
         let module = module
-            .or_else(|| self.module.clone())
+            .or(self.module.as_ref())
             .context("需要 module 参数或启动时的 --module 目录")?;
-        let key = (module, self.game.clone());
-        if self.open.get(&key).is_none_or(Catalog::changed) {
+        let key = (module.clone(), self.game.clone());
+        let settled = self.settled;
+        if self.open.get(&key).is_none_or(|c| !settled && c.changed()) {
             let fresh = Catalog::open(&key.0, key.1.as_deref())?;
             self.open.insert(key.clone(), fresh);
         }
@@ -98,8 +128,32 @@ impl Server {
     }
 
     fn run(&mut self, tool: &str, arguments: &Value) -> Result<Value> {
+        let module = arguments["module"]
+            .as_str()
+            .map(|path| self.allowed(Path::new(path)))
+            .transpose()?;
+        let list = &arguments["batch"];
+        if list.is_null() {
+            return self.command(tool, &arguments["args"], module.as_ref());
+        }
+        ensure!(arguments["args"].is_null(), "args 与 batch 只能传一个");
+        let list = list.as_array().context("batch 需要数组")?;
+        let results = list
+            .iter()
+            .map(|args| {
+                let result = self.command(tool, args, module.as_ref());
+                // 只读命令共用第一次的变化检测，写入之后的下一条重新检测
+                self.settled = tool == "query";
+                result.unwrap_or_else(|e| json!({"error": format!("{e:#}")}))
+            })
+            .collect();
+        self.settled = false;
+        Ok(Value::Array(results))
+    }
+
+    fn command(&mut self, tool: &str, args: &Value, module: Option<&PathBuf>) -> Result<Value> {
         let args: Vec<String> =
-            serde_json::from_value(arguments["args"].clone()).context("args 需要字符串数组")?;
+            serde_json::from_value(args.clone()).context("args 需要字符串数组")?;
         let writes = args.iter().any(|a| {
             ["--apply", "--out"]
                 .iter()
@@ -107,20 +161,30 @@ impl Server {
         });
         match tool {
             "query" => ensure!(!writes, "query 只读，带 --apply 或 --out 的命令请用 write"),
-            "write" => ensure!(writes, "write 需要 --apply 或 --out，只读命令请用 query"),
-            _ => bail!("没有工具 {tool}"),
+            _ => ensure!(writes, "write 需要 --apply 或 --out，只读命令请用 query"),
         }
-        let parsed = match Args::try_parse_from(
-            std::iter::once("openbrf-studio").chain(args.iter().map(String::as_str)),
-        ) {
+        let line = std::iter::once("openbrf-studio").chain(args.iter().map(String::as_str));
+        let parsed = self
+            .syntax
+            .try_get_matches_from_mut(line)
+            .and_then(|m| Args::from_arg_matches(&m));
+        let parsed = match parsed {
             Ok(parsed) => parsed,
             Err(e) if !e.use_stderr() => return Ok(json!({"help": e.to_string()})),
             Err(e) => bail!("{e}"),
         };
         ensure!(parsed.game.is_none(), "本体目录在启动时用 --game 指定");
+        ensure!(parsed.module.is_none(), "MOD 目录用 module 参数指定");
         let action = parsed.action.context("请指定子命令")?;
-        let module = arguments["module"].as_str().map(PathBuf::from);
-        action.query(self.catalog(module.or(parsed.module))?)
+        if let Action::Transfer { request, .. } = &action {
+            let request: Value = serde_json::from_str(request)?;
+            for field in ["source", "source_game", "file"] {
+                if let Some(path) = request[field].as_str() {
+                    self.allowed(Path::new(path))?;
+                }
+            }
+        }
+        action.query(self.catalog(module)?)
     }
 
     fn call(&mut self, method: &str, params: &Value) -> Result<Value, Failure> {
@@ -186,13 +250,26 @@ fn tag(mut result: Value) -> Value {
 pub fn serve(
     module: Option<PathBuf>,
     game: Option<PathBuf>,
+    allow: &[PathBuf],
     input: impl BufRead,
     mut output: impl Write,
 ) -> Result<()> {
+    let roots = module
+        .iter()
+        .chain(&game)
+        .chain(allow)
+        .map(|p| {
+            p.canonicalize()
+                .with_context(|| format!("找不到 {}", p.display()))
+        })
+        .collect::<Result<_>>()?;
     let mut server = Server {
+        roots,
         module,
         game,
         open: HashMap::new(),
+        syntax: Args::command(),
+        settled: false,
     };
     for line in input.lines() {
         let line = line?;
