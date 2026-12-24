@@ -11,14 +11,15 @@ description: 用本机 OpenBRF Studio 检查、跨 MOD 迁移或调整《骑马�
 
 - 优先使用随选择提供的 `program`、`module` 和 `game`。若没有，查找 PATH 中的程序或项目的 `target/release/openbrf-studio`。macOS 应用内的路径是 `OpenBRF Studio.app/Contents/MacOS/openbrf-studio`，Windows 使用 `openbrf-studio.exe`。
 - MOD 根目录含 `module.ini`，可选本体目录含 `CommonRes`。用参数数组调用，前缀为 `[program, "--module", module, "--json"]`，本体已知时追加 `["--game", game]`。路径和每个值各自占一个参数。没有访问本机的权限时明确告知限制。
+- 已连接 `openbrf-studio` 的 MCP 服务时，用 `query` 工具代替启动命令行，参数数组放在 `args`，不带前缀。多条查询合并到 `batch` 一次提交。带 `--apply` 或 `--out` 的命令用 `write`。
 - 以下均为前缀之后的参数。使用实际编号和文件名。索引变化后先重新查找。编号写作 `#42`，在 shell 中给它加引号。用 `--help` 或子命令的 `--help` 确认可用参数。
 
 ## 查询、预览和导出
 
-- `scan` 查看加载顺序，`check` 检查引用，`check --deep` 额外解码资源。`list meshes 关键词` 搜索网格，类型还包括 `materials`、`textures`、`troops`、`items`、`actions` 和 `animations`。
+- `scan` 查看加载顺序，`check` 检查引用，`check --deep` 额外解码资源。`issues` 中的 `archive` 表示整个资源包无法解析，已跳过。`list meshes 关键词` 搜索网格，类型还包括 `materials`、`textures`、`troops`、`items`、`actions` 和 `animations`。
 - `inspect --mesh '#42' --mesh '#43'` 读取指定分件、材质候选和贴图来源。`--group` 展开同一 BRF、同一精度的数字分件。`.1` 是分件，`.lod1` 是低模。`uses material 名称` 反查引用，也支持 `mesh`、`texture`、`item`。
 - `geometry '#42' --frame 0` 读取几何数据。`texture '#5' --frame 0` 读取 DDS 信息，按需追加 `--out 新文件.png` 导出。`troop 42` 和 `item 18 --wearer 42` 返回试穿结果。
-- 桌面版可用 `view --mesh '#42' --group` 打开交互窗口，`render --mesh '#42' --group --out 新文件.png` 生成预览。出图也支持 `--troop 42` 或 `--item 18`。使用新文件名并检查 `warnings`。
+- 桌面版可用 `view --mesh '#42' --group` 打开交互窗口。`render --mesh '#42' --group --out 新文件.png` 生成预览，不需要打开窗口。出图也支持 `--troop 42` 或 `--item 18`。使用新文件名并检查 `warnings`。
 
 ## 修改和回退
 

@@ -38,6 +38,29 @@ openbrf-studio --module "$TARGET" --json transfer --request '{"op":"undo"}'
 - `dds` 接受 `file` 和可选的 `name`。`obj` 导入单材质静态三角面或四边面，传 `file`、`name` 和 `material`。`material` 创建材质，`update` 按 `pick.materials` 更新。字段见 [Skill](../skills/openbrf-studio/SKILL.md)。
 - 核实 `files`、`mapping`、`warnings` 和 `items`。在原命令追加 `--apply "<token>"` 才会写入。`undo` 和 `redo` 也需要确认，跨 MOD 剪切历史需带上原 `source`。写入范围为 MOD 内 BRF、DDS 和新包注册，保留物品与兵种定义。
 
+## 常驻服务
+
+连续查询时，让 Agent 通过 [MCP](https://modelcontextprotocol.io) 连接常驻的 Studio。MOD 只在启动后读取一次，之后单条查询在一毫秒左右返回，而每次启动命令行都要重新打开 MOD。
+
+```sh
+claude mcp add openbrf-studio -- openbrf-studio --module "$MOD" --game "$GAME" serve
+```
+
+其他客户端填写同样的命令和参数。服务提供两个工具，参数都是 `args`，内容与命令行的子命令相同。
+
+- `query` 执行只读命令，包括不带 `--apply` 的 `edit` 和 `transfer` 计划。
+- `write` 执行带 `--apply` 或 `--out` 的命令。写入 MOD 仍需先用 `query` 取得计划，由用户确认后携带其中的 `token`。
+
+用 `batch` 代替 `args` 可以一次提交多条命令，结果按顺序返回，单条失败不影响其余。适合逐件核对整套装备或一批贴图。
+
+```json
+{"batch": [["troop", "42"], ["uses", "texture", "cloth.dds"], ["inspect", "--mesh", "#120"]]}
+```
+
+- 资源包、文本表或资源目录有变化时，下一条查询会重新读取。
+- 默认只能读写 `--module` 和 `--game` 指定的目录，导出 PNG 的位置也在此范围内，路径使用绝对路径。跨 MOD 迁移的来源用 `serve --allow "$SOURCE"` 放行，可重复。`module` 参数可切换到已放行的其他 MOD。
+- 同时支持 MCP 2026-07-28 和 2024-11-05 至 2025-11-25 的版本。
+
 ## 找到程序
 
 - 安装桌面版后，点击「复制给 Agent」旁的箭头，选择「只读命令」即可看到本机可执行文件和项目的完整路径。
@@ -47,7 +70,7 @@ openbrf-studio --module "$TARGET" --json transfer --request '{"op":"undo"}'
 
 ## 只构建命令行
 
-在源码根目录执行。查询和检查只需 Rust。将下列路径和网格名换成本机资源。
+在源码根目录执行。查询和检查只需 Rust，加上 `--features render` 可以导出预览图。将下列路径和网格名换成本机资源。
 
 ```sh
 cargo build --release --locked --no-default-features
@@ -80,9 +103,10 @@ openbrf-studio --module "$MOD" check --deep --json
 - `geometry` 提供展开后的 XYZ、法线、颜色、切线、UV、权重与三角形索引。UV 已翻转 V。`--frame` 取形变帧序号，0 表示基础网格。`trace.mesh.times` 列出附加帧时间。
 - `uses` 支持 `mesh`、`material`、`texture`、`item`。返回可能引用该资源的网格、物品和兵种。同名定义会扩大范围，脚本动态引用不计入。
 - `texture` 返回文件格式、首层尺寸与层级数。`--out` 可将主图导出 PNG。同名文件通过 `list textures` 的 `index` 选择，如 `texture '#42'`。`--frame` 选择贴图序列中的帧，默认 0。返回的 `index` 指向定义，`selected_index` 指向选定图像。`list textures` 的 `frames` 按原顺序列出图像编号，缺失位置为 `null`。该命令可在无桌面环境下运行。
-- `check` 返回缺包、装备、贴图和引用统计。`--deep` 额外解码全部基础网格、贴图主图与骨骼动画。检查成功时即使有提示也返回 0，请检查 `issues`、`warnings`、`missing_packages` 等字段。空网格和未解析材质可能来自占位记录。
+- `check` 返回缺包、装备、贴图和引用统计。`--deep` 额外解码全部基础网格与骨骼动画，核对每张贴图的格式、尺寸和首层长度。单个资源包损坏时跳过它，在 `issues` 中以 `archive` 报告，其余资源照常索引。检查成功时即使有提示也返回 0，请检查 `issues`、`warnings`、`missing_packages` 等字段。空网格和未解析材质可能来自占位记录。
 - `scan` 返回资源包及其来源、数量统计和缺包清单。缺包会列入 `missing`，不阻止其余资源的索引。
 - `trace` 按网格全名匹配，忽略 ASCII 大小写，返回所有匹配的网格、材质候选及对应的贴图通道。`file` 为空表示没有匹配到文件。
+- 解析结果存放在系统缓存目录的 `openbrf-studio` 中，按文件大小和时间戳复用。`OPENBRF_STUDIO_CACHE` 可以换位置，设为空值时停用。
 - 省略 `--json` 可读文本。查询成功退出码为 0。运行时失败退出码为 1，JSON 模式下错误写入标准错误流。参数用法错误退出码为 2。
 
 ## 脚本修改
@@ -100,7 +124,7 @@ openbrf-studio --module "$MOD" edit --archive example.brf revert --json
 
 ## 打开选定网格或生成预览图
 
-桌面版的 `view` 直接打开交互窗口，`render` 导出 PNG。两条命令均支持重复传入 `--mesh`，也可以用 `--group` 将指定网格扩展到同包同级的整组。可加 `--archive` 指定资源包。同一编号仅保留一次，导出结果的 `meshes` 列出请求的编号。
+`view` 打开交互窗口，`render` 导出 PNG。单独构建的命令行用 `OPENBRF_STUDIO_APP` 指定窗口程序。两条命令均支持重复传入 `--mesh`，也可以用 `--group` 将指定网格扩展到同包同级的整组。可加 `--archive` 指定资源包。同一编号仅保留一次，导出结果的 `meshes` 列出请求的编号。
 
 ```sh
 openbrf-studio --module "$MOD" view --mesh armor.1 --group
@@ -108,7 +132,7 @@ openbrf-studio --module "$MOD" render --mesh armor --mesh armor.1 --out pair-mes
 openbrf-studio --module "$MOD" render --mesh armor.lod2 --group --out lod2.png --json
 ```
 
-`render` 使用桌面版的同一套 WebGL 渲染器。需要桌面会话与 WebGL 2，纯命令行构建不包含此命令。
+`render` 不打开窗口，在没有桌面会话的机器上也能运行，需要 Metal、Vulkan 或 Direct3D 12。没有显卡的 Linux 可以安装 `mesa-vulkan-drivers` 使用软件渲染。只构建命令行时加上 `--features render`。
 
 ```sh
 openbrf-studio --module "$MOD" render --troop 42 --compare 43 --width 1400 --height 900 --out pair.png --json
