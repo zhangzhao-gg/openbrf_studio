@@ -10,6 +10,8 @@ mod query;
 #[cfg(feature = "render")]
 mod render;
 pub mod serve;
+#[cfg(not(feature = "desktop"))]
+pub mod window;
 
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Subcommand};
@@ -76,7 +78,6 @@ impl OutfitArgs {
 #[derive(Subcommand)]
 pub enum Action {
     /// 在交互窗口打开网格、兵种或物品
-    #[cfg(feature = "desktop")]
     View {
         #[command(flatten)]
         meshes: mesh::MeshArgs,
@@ -162,8 +163,7 @@ pub enum Action {
 impl Action {
     pub fn query(&self, c: &Catalog) -> Result<Value> {
         Ok(match self {
-            #[cfg(feature = "desktop")]
-            Self::View { .. } => anyhow::bail!("需要桌面窗口"),
+            Self::View { .. } => anyhow::bail!("view 会打开窗口，请直接在终端运行"),
             #[cfg(feature = "render")]
             Self::Render(render) => render.run(c)?,
             Self::Serve { .. } => anyhow::bail!("已在服务中"),
