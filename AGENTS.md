@@ -13,6 +13,7 @@ openbrf-studio/
 │   └── images/         不含个人路径的桌面界面截图
 ├── .github/            三个平台的合并前检查，Windows 与 Ubuntu 发布构建
 ├── .cargo/             测试时停用解析结果的复用
+├── .gitattributes      统一换行，标明二进制文件
 ├── .gitignore          排除构建目录、本地设置和游戏资源
 ├── benches/            真实 MOD 上的性能对照
 ├── scripts/            真实语料清单与下载脚本

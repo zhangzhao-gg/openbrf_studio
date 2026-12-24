@@ -13,7 +13,7 @@ while IFS=$'\t' read -r name repo commit dir license; do
   [[ -z "$name" || "$name" == \#* ]] && continue
   if (($#)) && [[ " $* " != *" $name "* ]]; then continue; fi
   if [[ -f "$root/$name/.commit" && "$(<"$root/$name/.commit")" == "$commit" ]]; then
-    echo "$name 已是 ${commit:0:10}"
+    echo "${name} 已是 ${commit:0:10}"
     continue
   fi
   target=$(mktemp -d "$root/.$name.XXXXXX")
@@ -38,5 +38,5 @@ while IFS=$'\t' read -r name repo commit dir license; do
   mv "$target/module" "$root/$name"
   # 只清理本次下载产生的临时目录
   find "$target" -depth -delete
-  echo "$name ${commit:0:10} 就绪（许可证 $license）"
+  echo "${name} ${commit:0:10} 就绪（许可证 ${license}）"
 done < scripts/corpus.txt

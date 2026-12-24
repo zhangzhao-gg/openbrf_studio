@@ -753,6 +753,11 @@ fn renders_match_the_webgl_reference() {
         let average = f64::from(difference) / f64::from(both) / 3.;
         eprintln!("{mesh} {mode}：重合 {overlap:.3}，平均差 {average:.2}");
         assert!(both > 1000, "{mesh} 画面为空");
+        if mode == "wire" {
+            // 一像素宽的线由设备决定落在哪些像素，只核对位置
+            assert!(overlap > 0.88, "{mesh} 线框重合 {overlap:.3}");
+            continue;
+        }
         assert!(overlap > 0.93, "{mesh} 轮廓重合 {overlap:.3}");
         assert!(average < 10., "{mesh} 平均颜色差 {average:.2}");
     }

@@ -26,6 +26,8 @@ struct Session {
     catalog: Option<Arc<Catalog>>,
 }
 type Shared = Mutex<Session>;
+/// 启动时选中的网格，或定位到的兵种与物品。
+type View = (Vec<usize>, Option<Value>);
 fn current(state: &Shared) -> Reply<Arc<Catalog>> {
     state
         .lock()
@@ -157,7 +159,7 @@ async fn texture(
 pub fn launch(
     module: Option<PathBuf>,
     game: Option<PathBuf>,
-    view: Option<(Catalog, (Vec<usize>, Option<Value>))>,
+    view: Option<(Catalog, View)>,
 ) -> anyhow::Result<()> {
     let (catalog, (initial_meshes, initial_actor)) = match view {
         Some((c, view)) => (Some(Arc::new(c)), view),

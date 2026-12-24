@@ -1,0 +1,6 @@
+# 源文件在所有系统上使用 LF，Skill 会原样嵌入程序
+* text=auto eol=lf
+*.png binary
+*.webp binary
+*.ico binary
+*.icns binary
