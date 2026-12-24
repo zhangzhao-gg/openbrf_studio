@@ -430,8 +430,15 @@ impl Renderer {
                     } else {
                         wgpu::FrontFace::Ccw
                     },
-                    cull_mode: Some(wgpu::Face::Back),
-                    polygon_mode: if style.wire {
+                    // 线框显示全部边，包括背面
+                    cull_mode: (!style.wire).then_some(wgpu::Face::Back),
+                    // 不支持线框的设备退回实心显示
+                    polygon_mode: if style.wire
+                        && self
+                            .device
+                            .features()
+                            .contains(wgpu::Features::POLYGON_MODE_LINE)
+                    {
                         wgpu::PolygonMode::Line
                     } else {
                         wgpu::PolygonMode::Fill
