@@ -7,6 +7,7 @@
 const $ = (id) => document.getElementById(id)
 const uses = { default: '默认', carry: '背负', projectile: '飞行', inventory: '库存' }
 const labels = {
+  archive: '资源包无法解析',
   missing_mesh: '模型缺失',
   loadout: '穿戴提示',
   missing_dds: '贴图未匹配',
@@ -18,6 +19,8 @@ const labels = {
 function describe(row, data) {
   const r = data.roster
   switch (row.type) {
+    case 'archive':
+      return [row.file + ' · ' + row.error]
     case 'missing_mesh':
       return [
         r.items[row.item].name +
