@@ -1,0 +1,66 @@
+# [INPUT]: 当前发布提交、前端和 Rust 锁文件
+# [OUTPUT]: Windows x64 和 Ubuntu 24.04 双架构可执行文件及来源校验信息
+# [POS]: 官网打包前的原生编译与命令行验证
+# [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+name: Desktop binaries
+on:
+  workflow_dispatch:
+  push:
+    branches: ['release/**']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      GIT_CONFIG_COUNT: '1'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: WebKitGTK
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev
+      - name: Build
+        run: |
+          npm ci
+          npm run build
+          cargo build --locked --release --features custom-protocol
+      - name: Verify
+        run: |
+          set -eo pipefail
+          mkdir output
+          exe=openbrf-studio
+          if [[ "$RUNNER_OS" == Windows ]]; then exe+=.exe; fi
+          cp "target/release/$exe" output/
+          "output/$exe" --version | grep -Fx "openbrf-studio $(node -p 'require(\"./package.json\").version')"
+          "output/$exe" --skill | cmp - skills/openbrf-studio/SKILL.md
+          "output/$exe" transfer --help
+          echo "$GITHUB_SHA" > output/commit.txt
+          (cd output && sha256sum "$exe" > SHA256SUMS)
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          mkdir debian
+          echo 'Source: openbrf-studio' > debian/control
+          dpkg-shlibdeps -O output/openbrf-studio > output/depends.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: studio-${{ matrix.os }}
+          path: output/
+          if-no-files-found: error
+          retention-days: 7

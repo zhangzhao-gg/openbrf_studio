@@ -11,6 +11,7 @@ openbrf-studio/
 ├── docs/               英文介绍、操作指南、命令行参考和预览约定
 │   ├── badges/         本地版本、平台、技术栈和 Agent 标签
 │   └── images/         不含个人路径的桌面界面截图
+├── .github/            Windows 与 Ubuntu 原生构建和校验入口
 ├── .gitignore          排除构建目录、本地设置和游戏资源
 ├── Cargo.toml          Rust 包、桌面功能和发布配置
 ├── Cargo.lock          Rust 依赖版本
@@ -58,6 +59,8 @@ cargo test --locked --no-default-features
 cargo test --locked --features custom-protocol
 cargo clippy --locked --all-targets --features custom-protocol -- -D warnings
 ```
+
+2026-12-24 预览版 0.2.0 同步跨 MOD 编辑、无试穿和深度检查。推送 release 分支时构建 Windows 和 Ubuntu，核对提交与摘要后和本机 macOS 包一同发布。
 
 2026-12-24 深度检查并行解码，复用当前索引内未变化的成功记录。桌面显示进度并支持取消。
 

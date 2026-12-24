@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://openbrfstudio.okethan.com/en/#download"><img src="badges/preview.svg" alt="Preview v0.1.0"></a>
+  <a href="https://openbrfstudio.okethan.com/en/#download"><img src="badges/preview.svg" alt="Preview v0.2.0"></a>
   <a href="https://openbrfstudio.okethan.com/en/#download"><img src="badges/desktop.svg" alt="Windows, macOS, Linux"></a>
   <a href="#build-from-source"><img src="badges/stack.svg" alt="Rust, Tauri 2, Three.js"></a>
   <a href="https://openbrfstudio.okethan.com/en/SKILL.md"><img src="badges/agent.svg" alt="Agent Skill and JSON CLI"></a>
@@ -79,9 +79,9 @@ The same index links `outfit.parts`, `references` and `materials`. The reverse l
 
 | OS | Build | Tested on |
 | --- | --- | --- |
-| Windows | [x64 ZIP](https://openbrfstudio.okethan.com/downloads/OpenBRF-Studio-windows-x64.zip) | Extract the entire ZIP. Requires WebView2. Cross-built. A test on Windows is still pending. |
+| Windows | [x64 ZIP](https://openbrfstudio.okethan.com/downloads/OpenBRF-Studio-windows-x64.zip) | Extract the entire ZIP. Requires WebView2. CLI checked on a Windows runner. Desktop testing on a physical PC is pending. |
 | macOS | [Apple silicon ZIP](https://openbrfstudio.okethan.com/downloads/OpenBRF-Studio-macos-arm64.zip) | Tested locally on Apple silicon. The build is not notarized by Apple. |
-| Ubuntu 24.04 | [x64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.1.0_amd64.deb) · [ARM64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.1.0_arm64.deb) | x64 queries and rendering tested under QEMU. ARM64 tested in a VM. |
+| Ubuntu 24.04 | [x64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.2.0_amd64.deb) · [ARM64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.2.0_arm64.deb) | Both architectures built and CLI checked on Ubuntu 24.04. |
 
 Bring your own Warband installation and mod files. The downloads do not include game or mod assets.
 

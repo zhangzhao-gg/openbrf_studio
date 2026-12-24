@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://openbrfstudio.okethan.com/#download"><img src="docs/badges/preview.svg" alt="预览版 v0.1.0"></a>
+  <a href="https://openbrfstudio.okethan.com/#download"><img src="docs/badges/preview.svg" alt="预览版 v0.2.0"></a>
   <a href="https://openbrfstudio.okethan.com/#download"><img src="docs/badges/desktop.svg" alt="Windows、macOS、Linux"></a>
   <a href="#本地开发"><img src="docs/badges/stack.svg" alt="Rust、Tauri 2、Three.js"></a>
   <a href="docs/cli.md"><img src="docs/badges/agent.svg" alt="Agent Skill 和 JSON CLI"></a>
@@ -82,9 +82,9 @@ openbrf-studio --module . --json uses texture pol_torso1_n.dds
 
 | 平台 | 安装包 | 验证范围 |
 | --- | --- | --- |
-| Windows | [x64 ZIP](https://openbrfstudio.okethan.com/downloads/OpenBRF-Studio-windows-x64.zip) | 完整解压，需 WebView2。已交叉编译，尚未在 Windows 实机测试。 |
+| Windows | [x64 ZIP](https://openbrfstudio.okethan.com/downloads/OpenBRF-Studio-windows-x64.zip) | 完整解压，需 WebView2。在 Windows 构建环境验证命令行，桌面交互待实机验证。 |
 | macOS | [Apple Silicon ZIP](https://openbrfstudio.okethan.com/downloads/OpenBRF-Studio-macos-arm64.zip) | 已在 Apple 芯片 Mac 上试运行，尚未经过 Apple 公证。 |
-| Ubuntu 24.04 | [x64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.1.0_amd64.deb) · [ARM64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.1.0_arm64.deb) | x64 在 QEMU 中验证了查询和渲染，ARM64 在虚拟机中试运行。 |
+| Ubuntu 24.04 | [x64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.2.0_amd64.deb) · [ARM64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.2.0_arm64.deb) | 两个架构均在 Ubuntu 24.04 上构建并验证命令行。 |
 
 桌面界面为简体中文。项目与安装包不含战团本体或 MOD 文件。
 
