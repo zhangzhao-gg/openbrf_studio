@@ -171,7 +171,7 @@ fn slopes(t: &dds::Texture) -> bool {
     let step = (pixels.len() / 4 / 1024).max(1);
     let mut sum = [0u64; 4];
     let mut count = 0;
-    for p in pixels.chunks_exact(4).step_by(step) {
+    for p in pixels.as_chunks::<4>().0.iter().step_by(step) {
         for (s, v) in sum.iter_mut().zip(p) {
             *s += u64::from(*v);
         }

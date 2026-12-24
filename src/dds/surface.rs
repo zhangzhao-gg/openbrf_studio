@@ -149,7 +149,7 @@ impl Surface {
                 if step == 1 {
                     out.write_all(row)?;
                 } else {
-                    for pixel in row.chunks_exact(4).step_by(step as usize) {
+                    for pixel in row.as_chunks::<4>().0.iter().step_by(step as usize) {
                         out.write_all(pixel)?;
                     }
                 }

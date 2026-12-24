@@ -245,7 +245,7 @@ fn troop(rows: &[&str], names: &Names, index: usize) -> Result<Troop> {
     let equipment = rows[1].split_ascii_whitespace().collect::<Vec<_>>();
     ensure!(equipment.len() % 2 == 0, "库存数值不成对");
     let mut inventory = vec![];
-    for pair in equipment.chunks_exact(2) {
+    for pair in equipment.as_chunks::<2>().0 {
         let id = pair[0].parse::<i32>()?;
         if id >= 0 {
             inventory.push(id as usize);
@@ -302,9 +302,9 @@ pub(super) fn troops(root: &Path) -> Result<Vec<Troop>> {
         "兵种记录应为 {n} 组，每组 6 行，实际 {} 行",
         lines.len()
     );
-    let records: Vec<_> = lines.chunks_exact(6).enumerate().collect();
+    let records: Vec<_> = lines.as_chunks::<6>().0.iter().enumerate().collect();
     parallel::map(&records, |(i, rows)| {
-        troop(rows, &names, *i).with_context(|| format!("第 {i} 号兵种"))
+        troop(rows.as_slice(), &names, *i).with_context(|| format!("第 {i} 号兵种"))
     })
     .into_iter()
     .collect()

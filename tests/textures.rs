@@ -78,7 +78,13 @@ fn exports_full_size_even_when_preview_is_reduced() {
     let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
     let dims = reader.next_frame(&mut pixels).unwrap();
     assert_eq!((dims.width, dims.height), (5000, 6));
-    assert!(pixels.chunks_exact(4).all(|v| v == [255, 0, 0, 255]));
+    assert!(
+        pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|v| *v == [255, 0, 0, 255])
+    );
     assert!(!support::invoke(root, &args).status.success());
     assert_eq!(original, fs::read(file).unwrap());
 }

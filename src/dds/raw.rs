@@ -73,7 +73,10 @@ impl Raw {
             .chunks_exact(self.row(w, level))
             .zip(dst.chunks_exact_mut(w * 4))
         {
-            for (raw, pixel) in line.chunks_exact(self.stride).zip(out.chunks_exact_mut(4)) {
+            for (raw, pixel) in line
+                .chunks_exact(self.stride)
+                .zip(out.as_chunks_mut::<4>().0)
+            {
                 let color = match self.masks {
                     Some(masks) => {
                         let mut b = [0; 4];

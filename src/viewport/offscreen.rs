@@ -87,7 +87,7 @@ impl Offscreen {
         let mapped = buffer.slice(..).get_mapped_range()?;
         let mut out = Vec::with_capacity((width * height * 4) as usize);
         for row in mapped.chunks_exact(stride as usize) {
-            for p in row[..width as usize * 4].chunks_exact(4) {
+            for p in row[..width as usize * 4].as_chunks::<4>().0 {
                 let a = u32::from(p[3]);
                 let straight = |c: u8| match a {
                     0 => 0,

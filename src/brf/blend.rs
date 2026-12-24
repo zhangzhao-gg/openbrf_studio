@@ -36,7 +36,7 @@ impl Mesh {
             accumulate(&mut result.positions, &base, &target.positions, weight)?;
             accumulate(&mut result.normals, &normals, &target.normals, weight)?;
         }
-        for n in result.normals.chunks_exact_mut(3) {
+        for n in result.normals.as_chunks_mut::<3>().0 {
             let len = n[0].hypot(n[1]).hypot(n[2]);
             if len > 0. {
                 for x in n {

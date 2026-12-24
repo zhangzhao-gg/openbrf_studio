@@ -84,9 +84,9 @@ fn bounds(bytes: &[u8]) -> Result<Option<Bounds>> {
     }
     let mut min = [f32::INFINITY; 3];
     let mut max = [f32::NEG_INFINITY; 3];
-    for point in bytes.chunks_exact(12) {
-        for (axis, value) in point.chunks_exact(4).enumerate() {
-            let n = f32::from_le_bytes(value.try_into()?);
+    for point in bytes.as_chunks::<12>().0 {
+        for (axis, value) in point.as_chunks::<4>().0.iter().enumerate() {
+            let n = f32::from_le_bytes(*value);
             if !n.is_finite() {
                 continue;
             }
@@ -425,7 +425,12 @@ impl Mesh {
                 .checked_mul(12)
                 .context("面表过长")?,
         )?;
-        geo.indices = faces.chunks_exact(4).map(|c| word(c, 0)).collect();
+        geo.indices = faces
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| u32::from_le_bytes(*c))
+            .collect();
         ensure!(
             geo.indices.iter().all(|&i| i < self.vertices),
             "三角面索引越界"
