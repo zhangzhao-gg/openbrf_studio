@@ -47,8 +47,15 @@ jobs:
           exe=openbrf-studio
           if [[ "$RUNNER_OS" == Windows ]]; then exe+=.exe; fi
           cp "target/release/$exe" output/
-          "output/$exe" --version | grep -Fx "openbrf-studio $(node -p 'require(\"./package.json\").version')"
-          "output/$exe" --skill | cmp - skills/openbrf-studio/SKILL.md
+          node --input-type=module - "output/$exe" <<'JS'
+          import assert from 'node:assert/strict'
+          import { readFileSync } from 'node:fs'
+          import { execFileSync } from 'node:child_process'
+          const run = flag => execFileSync(process.argv[2], [flag], { encoding: 'utf8' })
+          const version = JSON.parse(readFileSync('package.json', 'utf8')).version
+          assert.equal(run('--version').trim(), 'openbrf-studio ' + version)
+          assert.equal(run('--skill'), readFileSync('skills/openbrf-studio/SKILL.md', 'utf8'))
+          JS
           "output/$exe" transfer --help
           echo "$GITHUB_SHA" > output/commit.txt
           (cd output && sha256sum "$exe" > SHA256SUMS)
