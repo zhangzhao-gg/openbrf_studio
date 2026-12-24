@@ -20,7 +20,7 @@ texpresso = "2"
 png = "0.18"
 glam = { version = "0.34", optional = true }
 pollster = { version = "1", optional = true }
-wgpu = { version = "30", optional = true, default-features = false, features = ["std", "parking_lot", "wgsl", "dx12", "metal", "vulkan", "gles"] }
+wgpu = { version = "30", optional = true, default-features = false, features = ["std", "parking_lot", "wgsl", "dx12", "metal", "vulkan"] }
 zune-jpeg = { version = "0.5", default-features = false, features = ["std"] }
 
 [build-dependencies]
@@ -41,6 +41,13 @@ strip = true
 opt-level = 3
 lto = "thin"
 codegen-units = 1
+
+# 渲染库按体积编译，解析和解码按速度编译
+[profile.release.package]
+naga = { opt-level = "s" }
+wgpu = { opt-level = "s" }
+wgpu-core = { opt-level = "s" }
+wgpu-hal = { opt-level = "s" }
 
 [[bench]]
 name = "library"
