@@ -8,7 +8,7 @@ use super::Action;
 use crate::{Args, SKILL};
 use anyhow::{Context, Result, bail, ensure};
 use clap::{CommandFactory, FromArgMatches};
-use openbrf_studio::Catalog;
+use openbrf_studio::{Catalog, transfer::Request};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -31,7 +31,9 @@ struct Server {
     game: Option<PathBuf>,
     open: HashMap<Key, Catalog>,
     syntax: clap::Command,
-    /// 本批查询已经检测过文件变化。
+    /// 正在执行一批只读命令。
+    sharing: bool,
+    /// 这批命令已经检测过文件变化。
     settled: bool,
 }
 
@@ -124,7 +126,34 @@ impl Server {
             let fresh = Catalog::open(&key.0, key.1.as_deref())?;
             self.open.insert(key.clone(), fresh);
         }
+        // 只读的一批命令共用这次变化检测
+        self.settled = self.sharing;
         Ok(&self.open[&key])
+    }
+
+    /// 命令自身携带的路径也必须在允许的目录内。
+    fn confine(&self, action: &Action) -> Result<()> {
+        match action {
+            Action::Transfer { request, .. } => {
+                // 与执行时使用同一个类型，写法不同的请求不会漏检
+                let request: Request = serde_json::from_str(request)?;
+                let paths = [&request.source, &request.source_game, &request.file];
+                for path in paths.into_iter().flatten() {
+                    self.allowed(path)?;
+                }
+            }
+            Action::Texture { out: Some(out), .. } => self.creatable(out)?,
+            #[cfg(feature = "render")]
+            Action::Render(render) => self.creatable(&render.out)?,
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn creatable(&self, file: &Path) -> Result<()> {
+        ensure!(file.file_name().is_some(), "输出路径缺少文件名");
+        self.allowed(file.parent().context("输出路径缺少目录")?)?;
+        Ok(())
     }
 
     fn run(&mut self, tool: &str, arguments: &Value) -> Result<Value> {
@@ -138,16 +167,15 @@ impl Server {
         }
         ensure!(arguments["args"].is_null(), "args 与 batch 只能传一个");
         let list = list.as_array().context("batch 需要数组")?;
+        self.sharing = tool == "query";
         let results = list
             .iter()
             .map(|args| {
-                let result = self.command(tool, args, module.as_ref());
-                // 只读命令共用第一次的变化检测，写入之后的下一条重新检测
-                self.settled = tool == "query";
-                result.unwrap_or_else(|e| json!({"error": format!("{e:#}")}))
+                self.command(tool, args, module.as_ref())
+                    .unwrap_or_else(|e| json!({"error": format!("{e:#}")}))
             })
             .collect();
-        self.settled = false;
+        (self.sharing, self.settled) = (false, false);
         Ok(Value::Array(results))
     }
 
@@ -176,14 +204,7 @@ impl Server {
         ensure!(parsed.game.is_none(), "本体目录在启动时用 --game 指定");
         ensure!(parsed.module.is_none(), "MOD 目录用 module 参数指定");
         let action = parsed.action.context("请指定子命令")?;
-        if let Action::Transfer { request, .. } = &action {
-            let request: Value = serde_json::from_str(request)?;
-            for field in ["source", "source_game", "file"] {
-                if let Some(path) = request[field].as_str() {
-                    self.allowed(Path::new(path))?;
-                }
-            }
-        }
+        self.confine(&action)?;
         action.query(self.catalog(module)?)
     }
 
@@ -269,6 +290,7 @@ pub fn serve(
         game,
         open: HashMap::new(),
         syntax: Args::command(),
+        sharing: false,
         settled: false,
     };
     for line in input.lines() {
