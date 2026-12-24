@@ -1,0 +1,105 @@
+# Agent 与 CLI
+
+[OpenBRF Studio](../README.md) · [桌面指南](desktop.md) · **Agent 与 CLI** · [预览约定](rendering.md)
+
+通用 [SKILL.md](../skills/openbrf-studio/SKILL.md) 和桌面内置版本来自同一份文件。可以将 `skills/openbrf-studio` 安装到 Agent 的技能目录，或用 `openbrf-studio --skill` 输出完整正文。安装 Skill 只提供调用规范，仍需本机可执行文件和 MOD 访问权限。
+
+## 从选中的兵种开始
+
+1. 选中兵种，点击「复制给 Agent」，把内容粘贴给可以使用本机终端的助手。附带的命令可直接运行，应用不需要常驻后台。
+2. 先核对 `selection`，按槽查看 `equipment`。沿 `outfit.parts` 的下标读取 `references` 和 `materials`，可追到网格、来源包和各通道的实际文件。
+3. 用 `uses texture` 反查共享贴图。区分当前穿戴的装备和所有可能引用它的兵种。涉及写入时，先生成修改计划，核对影响范围，得到用户授权后再确认。
+
+要看库存中没有穿出来的装备，读取 `troop.inventory` 中的编号，用 `list items '#编号'` 查具体物品。`outfit.choices` 给出各穿戴槽的候选项，`equipment` 只描述当前这套搭配。库存可能包含重复编号，汇总资源时去重，描述库存时保留原顺序和次数。
+
+下面的命令在《维新之岚》MOD 根目录执行。换用自己的 MOD 时，先从第一条命令的结果里选一个兵种 ID，再按实际材质替换贴图名。
+
+```sh
+openbrf-studio --module . --json list troops
+openbrf-studio --module . --json troop trp_yuqinbing
+openbrf-studio --module . --json list items '#970'
+openbrf-studio --module . --json troop trp_yuqinbing --set ranged=970
+openbrf-studio --module . --json uses texture pol_torso1_n.dds
+```
+
+这里的 `970` 是示例 MOD 的夏普斯来福枪编号。`--set` 仅在本次查询中试穿，并不修改库存。Studio 当前只支持同一 MOD 内的试穿，不会跨 MOD 复制资源或写入兵种、物品定义。
+
+## 找到程序
+
+- 安装桌面版后，点击「复制给 Agent」旁的箭头，选择「只读命令」即可看到本机可执行文件和项目的完整路径。
+- macOS 应用包内程序位于 `OpenBRF Studio.app/Contents/MacOS/openbrf-studio`。Windows 解压后在 PowerShell 中使用 `.\openbrf-studio.exe`。Linux 安装 DEB 后使用 `openbrf-studio`。
+- `openbrf-studio --skill` 打印通用说明。`openbrf-studio --help` 和子命令的 `--help` 列出参数。使用 `--game` 可指定包含 `CommonRes` 的本体目录。
+- [下载中文 Skill](https://openbrfstudio.okethan.com/downloads/openbrf-studio-skill.zip) 或 [Download English Skill](https://openbrfstudio.okethan.com/downloads/openbrf-studio-skill-en.zip)。解压后，将 `openbrf-studio` 文件夹放在助手支持的技能目录里。两个版本选一个即可。
+
+## 只构建命令行
+
+在源码根目录执行。查询和检查只需 Rust。将下列路径和网格名换成本机资源。
+
+```sh
+cargo build --release --locked --no-default-features
+./target/release/openbrf-studio scan --module "/path/to/mod" --game "/path/to/warband" --json
+./target/release/openbrf-studio trace mesh_name --module "/path/to/mod" --json
+```
+
+## 查询与检查
+
+以下示例假设 `openbrf-studio` 在 PATH 内，`$MOD` 指向 MOD 目录。先查列表，按结果替换示例名称和编号。
+
+```sh
+openbrf-studio --module "$MOD" list troops --json
+openbrf-studio --module "$MOD" list items sword --json
+openbrf-studio --module "$MOD" troop 42 --seed 7 --set head=18 --set horse=none --json
+openbrf-studio --module "$MOD" item 18 --wearer 42 --json
+openbrf-studio --module "$MOD" inspect --mesh '#42' --mesh '#43' --json
+openbrf-studio --module "$MOD" inspect --mesh armor.2 --group --json
+openbrf-studio --module "$MOD" geometry triangle --archive example.brf --frame 0 --json
+openbrf-studio --module "$MOD" list textures cloth --json
+openbrf-studio --module "$MOD" texture cloth.dds --out cloth.png --json
+openbrf-studio --module "$MOD" texture waterbump --frame 3 --out frame3.png --json
+openbrf-studio --module "$MOD" uses texture cloth.dds --json
+openbrf-studio --module "$MOD" check --deep --json
+```
+
+- `list` 支持 `troops`、`items`、`meshes`、`materials`、`textures`、`actions` 和 `animations`。可加文本过滤或 `'#42'` 精确查询。物品和兵种按编译表编号定位，网格编号只在当前索引有效。
+- `troop` 和 `item` 接受名称、内部 ID 或编号，重名时请用编号。`outfit.parts`、`references` 和 `materials` 按同一下标关联。`--face 0` 或 `--face 1` 选择第一组或第二组脸型。`--hand` 取 `auto`、`melee`、`ranged` 或 `none`。`--set` 可重复，支持 head、body、hands、feet、melee、ranged、ammo、shield、horse。
+- `inspect` 只读返回选定网格的编号、来源、包围盒、材质候选及贴图文件，保留输入顺序并按编号去重。支持 `--group` 和 `--archive`。`list materials` 同时提供着色器、标志位和高光参数。
+- `geometry` 提供展开后的 XYZ、法线、颜色、切线、UV、权重与三角形索引。UV 已翻转 V。`--frame` 取形变帧序号，0 表示基础网格。`trace.mesh.times` 列出附加帧时间。
+- `uses` 支持 `mesh`、`material`、`texture`、`item`。返回可能引用该资源的网格、物品和兵种。同名定义会扩大范围，脚本动态引用不计入。
+- `texture` 返回文件格式、首层尺寸与层级数。`--out` 可将主图导出 PNG。同名文件通过 `list textures` 的 `index` 选择，如 `texture '#42'`。`--frame` 选择贴图序列中的帧，默认 0。返回的 `index` 指向定义，`selected_index` 指向选定图像。`list textures` 的 `frames` 按原顺序列出图像编号，缺失位置为 `null`。该命令可在无桌面环境下运行。
+- `check` 返回缺包、装备、贴图和引用统计。`--deep` 额外解码全部基础网格、贴图主图与骨骼动画。检查成功时即使有提示也返回 0，请检查 `issues`、`warnings`、`missing_packages` 等字段。空网格和未解析材质可能来自占位记录。
+- `scan` 返回资源包及其来源、数量统计和缺包清单。缺包会列入 `missing`，不阻止其余资源的索引。
+- `trace` 按网格全名匹配，忽略 ASCII 大小写，返回所有匹配的网格、材质候选及对应的贴图通道。`file` 为空表示没有匹配到文件。
+- 省略 `--json` 可读文本。查询成功退出码为 0。运行时失败退出码为 1，JSON 模式下错误写入标准错误流。参数用法错误退出码为 2。
+
+## 脚本修改
+
+先在 MOD 副本上执行。以下命令不带 `--apply`，只输出计划。`archive` 用文件名，网格和材质用包内唯一全名。确认 `difference`、`impact` 和修改前后的摘要，再在**同一条命令**后加 `--apply "<token>"`。确认成功后 `applied` 为 true。不要在没有审阅计划时自动确认。`revert` 也需要预览与确认。
+
+```sh
+openbrf-studio --module "$MOD" edit --archive example.brf assign --mesh triangle --to deep_blue --json
+openbrf-studio --module "$MOD" edit --archive example.brf retexture --material red --slot normal --to cloth_n.dds --json
+openbrf-studio --module "$MOD" edit --archive example.brf transform --mesh triangle --scale 1.02 --rotate 0,0,15 --offset 0,0,-0.1 --json
+openbrf-studio --module "$MOD" edit --archive example.brf revert --json
+```
+
+新引用名称限 1 至 255 字节的可打印 ASCII，不允许路径。材质须能解析到已加载定义，贴图须能找到 DDS 或指定 `none` 清空。`--slot` 支持 `diffuse`、`diffuse2`、`normal`、`environment`、`specular`。变换使用度数和正的缩放比例。
+
+## 打开选定网格或生成预览图
+
+桌面版的 `view` 直接打开交互窗口，`render` 导出 PNG。两条命令均支持重复传入 `--mesh`，也可以用 `--group` 将指定网格扩展到同包同级的整组。可加 `--archive` 指定资源包。同一编号仅保留一次，导出结果的 `meshes` 列出请求的编号。
+
+```sh
+openbrf-studio --module "$MOD" view --mesh armor.1 --group
+openbrf-studio --module "$MOD" render --mesh armor --mesh armor.1 --out pair-mesh.png --json
+openbrf-studio --module "$MOD" render --mesh armor.lod2 --group --out lod2.png --json
+```
+
+`render` 使用桌面版的同一套 WebGL 渲染器。需要桌面会话与 WebGL 2，纯命令行构建不包含此命令。
+
+```sh
+openbrf-studio --module "$MOD" render --troop 42 --compare 43 --width 1400 --height 900 --out pair.png --json
+openbrf-studio --module "$MOD" render --item 18 --wearer 42 --angle -30 --transparent --out kit.png --json
+openbrf-studio --module "$MOD" render --mesh triangle --mode wire --out mesh.png --json
+```
+
+`--action` 接受 actions.txt 的动作名或 `bind`，`--variant` 从 0 开始，省略时选首个时长为正且匹配骨架的变体。缺少默认动作时会尝试站立或绑定姿势并给出提示。`--phase` 是 0 至 1 的进度。`--mounted` 要求有马匹。宽高各为 128 至 4096 像素，角度单位为度。输出目录须已存在，拒绝覆盖已有文件。检查返回的 `warnings` 确认是否缺少部件或贴图。

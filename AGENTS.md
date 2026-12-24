@@ -1,13 +1,16 @@
 # OpenBRF Studio 协作规范
 
-独立的战团资源工具，Rust + Tauri 2 + Three.js。默认只读。游戏安装和 MOD 均是外部输入。
+为 MOD 作者和 Agent 重构 OpenBRF 的核心功能。Rust + Tauri 2 + Three.js。默认只读。游戏安装和 MOD 均是外部输入。
 
 ## 仓库地图
 
 ```text
 openbrf-studio/
 ├── AGENTS.md           协作规范和全局导航
-├── README.md           使用方法和验证边界
+├── README.md           兵种预览、Agent 调用、下载和开发入口
+├── docs/               英文介绍、操作指南、命令行参考和预览约定
+│   ├── badges/         本地版本、平台、技术栈和 Agent 标签
+│   └── images/         不含个人路径的桌面界面截图
 ├── .gitignore          排除构建目录、本地设置和游戏资源
 ├── Cargo.toml          Rust 包、桌面功能和发布配置
 ├── Cargo.lock          Rust 依赖版本
@@ -43,7 +46,7 @@ openbrf-studio/
 - 文件解析和来源判断放在 Rust 库，桌面与 CLI 共用查询。前端只接收资源 ID 和索引里的名称。
 - 保留同名定义和来源，区分预览选择与引擎实际生效结果。本体始终只读。修改限于有明确计划和确认的 MOD Resource 文件。
 - 不提交游戏文件、个人路径、私有样本或上游检出目录。测试使用合成记录。
-- 接口与目录变化同步更新使用文档和对应模块清单。
+- 接口与目录变化同步更新使用文档和对应模块清单。更新 README 的版本或示例时，同步检查 [英文介绍、徽章与图片](docs/AGENTS.md)。
 - 验证桌面前执行 `npm ci` 和 `npm run build`。执行下列检查并实测一个外部 MOD。
 
 ```sh
@@ -77,3 +80,5 @@ cargo clippy --locked --all-targets --features custom-protocol -- -D warnings
 2026-12-24 支持一键复制 Agent 当前选择、通用 Skill 和批量只读 inspect。会话路径仅出现在本机生成的选择说明中。
 
 2026-12-24 网格列表采用行高亮。单击替换选集，Shift 连选，⌘ / Ctrl 增减。预览与 Agent 共用当前选集。
+
+2026-12-24 README 用同一名兵种演示并排试穿和 Agent 查询。完整桌面、命令行和预览约定迁入 docs/。
