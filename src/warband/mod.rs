@@ -93,17 +93,42 @@ pub fn resolve<'a>(
     Ok(i)
 }
 
+/// 不依赖资源包的文本表，可与 BRF 解析同时读取。
+pub(crate) struct Tables {
+    items: Vec<Item>,
+    troops: Vec<Troop>,
+    factions: Vec<Faction>,
+    skins: Vec<Skin>,
+    warnings: Vec<String>,
+}
+
+impl Tables {
+    pub fn read(root: &Path) -> Self {
+        let mut warnings = vec![];
+        Self {
+            items: optional(root, "item_kinds1.txt", &mut warnings, tables::items),
+            troops: optional(root, "troops.txt", &mut warnings, tables::troops),
+            factions: optional(root, "factions.txt", &mut warnings, tables::factions),
+            skins: optional(root, "skins.txt", &mut warnings, skins::load),
+            warnings,
+        }
+    }
+}
+
 impl Roster {
-    pub(crate) fn load(
+    pub(crate) fn new(
         root: &Path,
+        tables: Tables,
         meshes: &[Entry<Mesh>],
         animations: &[Entry<crate::Animation>],
     ) -> Self {
-        let mut warnings = vec![];
-        let mut items = optional(root, "item_kinds1.txt", &mut warnings, tables::items);
-        let troops = optional(root, "troops.txt", &mut warnings, tables::troops);
-        let factions = optional(root, "factions.txt", &mut warnings, tables::factions);
-        let skins = optional(root, "skins.txt", &mut warnings, skins::load);
+        let Tables {
+            mut items,
+            troops,
+            factions,
+            skins,
+            mut warnings,
+        } = tables;
         let actions = actions::load(root, animations).unwrap_or_else(|e| {
             warnings.push(format!("actions.txt  {e:#}"));
             vec![]

@@ -331,7 +331,16 @@ fn read_record(path: &Path, offset: usize, length: usize) -> Result<Vec<u8>> {
     file.read_exact(&mut bytes)?;
     Ok(bytes)
 }
+// 整包已在内存时直接取记录，避免逐个网格重新打开文件。
+fn slice(archive: &[u8], offset: usize, length: usize) -> Result<&[u8]> {
+    archive
+        .get(offset..offset + length)
+        .context("资源包已截断，请重新载入")
+}
 impl Mesh {
+    pub(crate) fn geometry_in(&self, archive: &[u8], frame: u32) -> Result<Geometry> {
+        self.decode(slice(archive, self.offset, self.length)?, frame)
+    }
     pub(crate) fn geometry(&self, path: &Path, frame: u32) -> Result<Geometry> {
         let bytes = read_record(path, self.offset, self.length)?;
         self.decode(&bytes, frame)

@@ -96,12 +96,17 @@ impl Reader<'_> {
 
 impl Animation {
     pub(crate) fn clip(&self, path: &Path) -> Result<Clip> {
+        self.decode(&super::read_record(path, self.offset, self.length)?)
+    }
+    pub(crate) fn clip_in(&self, archive: &[u8]) -> Result<Clip> {
+        self.decode(super::slice(archive, self.offset, self.length)?)
+    }
+    fn decode(&self, bytes: &[u8]) -> Result<Clip> {
         ensure!(
             self.bones <= 1024 && self.length <= 128 * 1024 * 1024,
             "动画数据过大"
         );
-        let bytes = super::read_record(path, self.offset, self.length)?;
-        let mut r = Reader(&bytes);
+        let mut r = Reader(bytes);
         let rotations = (0..self.bones).map(|_| r.keys()).collect::<Result<_>>()?;
         let translation = r.keys()?;
         ensure!(r.0.is_empty(), "动画数据已改变");

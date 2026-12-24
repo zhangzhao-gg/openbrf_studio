@@ -5,7 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 
-use crate::{Catalog, Entry, dds::Surface};
+use crate::{Catalog, Entry, dds::Surface, stamp::Stamp};
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::{
@@ -17,7 +17,6 @@ use std::{
         atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
     },
     thread,
-    time::SystemTime,
 };
 
 #[derive(Default)]
@@ -42,30 +41,6 @@ impl Scan {
         ensure!(!self.cancelled.load(Relaxed), "检查已取消");
         Ok(())
     }
-}
-
-#[derive(PartialEq)]
-struct Stamp {
-    size: u64,
-    modified: SystemTime,
-    #[cfg(windows)]
-    created: SystemTime,
-    #[cfg(unix)]
-    identity: (u64, u64, i64, i64),
-}
-
-fn stamp(path: &Path) -> Option<Stamp> {
-    #[cfg(unix)]
-    use std::os::unix::fs::MetadataExt;
-    let m = path.metadata().ok()?;
-    Some(Stamp {
-        size: m.len(),
-        modified: m.modified().ok()?,
-        #[cfg(windows)]
-        created: m.created().ok()?,
-        #[cfg(unix)]
-        identity: (m.dev(), m.ino(), m.ctime(), m.ctime_nsec()),
-    })
 }
 
 // 每个 Catalog 独享，槽位按固定的资源顺序分配。重建索引即清空。
@@ -122,33 +97,39 @@ fn jobs(c: &Catalog) -> Vec<Job<'_>> {
 }
 
 impl Job<'_> {
-    fn decode(&self, c: &Catalog, i: usize) -> Option<Value> {
+    fn decode(&self, c: &Catalog, archive: &Result<Vec<u8>>, i: usize) -> Option<Value> {
+        let bytes = || archive.as_ref().map_err(|e| anyhow::anyhow!("{e}"));
         match self.kind {
-            Kind::Mesh => c.geometry(i).err().map(|e|
-                json!({"type":"geometry","mesh":i,"error":e.to_string()})),
-            Kind::Texture => Surface::open(self.path).and_then(|img| img.rows(|_| Ok(())))
+            Kind::Mesh => bytes().and_then(|b| c.meshes[i].record.geometry_in(b, 0))
+                .err().map(|e| json!({"type":"geometry","mesh":i,"error":e.to_string()})),
+            // 块压缩和带掩码的像素对任意内容都能解码，打开时已校验格式与首层长度。JPEG 在打开时完整解码。
+            Kind::Texture => Surface::open(self.path)
                 .err().map(|e| json!({"type":"texture","index":i,"file":c.images[i].file,"error":e.to_string()})),
-            Kind::Animation => c.clip(i).err().map(|e|
-                json!({"type":"animation","index":i,"error":e.to_string()})),
+            Kind::Animation => bytes().and_then(|b| c.animations[i].record.clip_in(b))
+                .err().map(|e| json!({"type":"animation","index":i,"error":e.to_string()})),
         }
     }
 
     fn run(&mut self, c: &Catalog, scan: &Scan, previous: &mut Option<Stamp>) {
-        let before = stamp(self.path);
+        let before = Stamp::of(self.path);
         if before.is_some() && before == *previous {
             scan.reused.fetch_add(self.ids.len(), Relaxed);
             scan.done.fetch_add(self.ids.len(), Relaxed);
             return;
         }
         *previous = None;
+        let archive = match self.kind {
+            Kind::Texture => Ok(vec![]),
+            _ => std::fs::read(self.path).map_err(Into::into),
+        };
         for i in self.ids.clone() {
             if scan.cancelled.load(Relaxed) {
                 return;
             }
-            self.errors.extend(self.decode(c, i));
+            self.errors.extend(self.decode(c, &archive, i));
             scan.done.fetch_add(1, Relaxed);
         }
-        if self.errors.is_empty() && before == stamp(self.path) {
+        if self.errors.is_empty() && before == Stamp::of(self.path) {
             *previous = before;
         }
     }

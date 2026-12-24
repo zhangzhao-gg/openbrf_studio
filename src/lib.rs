@@ -8,8 +8,10 @@
 mod brf;
 mod dds;
 pub mod edit;
+mod parallel;
 mod project;
 pub mod resources;
+mod stamp;
 pub mod transfer;
 pub mod warband;
 use anyhow::{Context, Result, ensure};
@@ -17,10 +19,12 @@ pub use brf::{
     Animation, Bone, Bounds, Clip, Geometry, Material, Mesh, MeshFamily, MeshLevel, Skeleton,
 };
 use serde::Serialize;
+use stamp::Stamp;
 use std::{
     collections::HashMap,
     fs,
     path::{Path, PathBuf},
+    sync::OnceLock,
 };
 
 #[derive(Serialize)]
@@ -32,7 +36,25 @@ pub struct Source {
     #[serde(skip)]
     path: PathBuf,
     #[serde(skip)]
-    digest: String,
+    stamp: Option<Stamp>,
+    #[serde(skip)]
+    digest: OnceLock<String>,
+}
+
+impl Source {
+    /// 扫描时内容的摘要，首次写回或迁移时才计算。文件在扫描后变化则报错。
+    pub(crate) fn digest(&self) -> Result<&str> {
+        if let Some(known) = self.digest.get() {
+            return Ok(known);
+        }
+        let value = edit::digest(&fs::read(&self.path)?);
+        ensure!(self.unchanged(), "资源已改变，请重新扫描");
+        Ok(self.digest.get_or_init(|| value))
+    }
+
+    fn unchanged(&self) -> bool {
+        self.stamp.is_some() && Stamp::of(&self.path) == self.stamp
+    }
 }
 
 #[derive(Serialize)]
@@ -130,14 +152,26 @@ impl Catalog {
         let mut archives = vec![];
         let mut material_count = 0;
         let mut images = vec![];
-        for (path, line) in p.archives {
-            let source = archives.len();
-            let bytes = fs::read(&path).with_context(|| path.display().to_string())?;
+        let load = |(path, _): &(PathBuf, _)| {
+            // 先取时间戳再读内容，读取期间的改动会在写回前被发现。
+            let stamp = Stamp::of(path);
+            let bytes = fs::read(path).with_context(|| path.display().to_string())?;
             let bank =
                 brf::parse(&bytes).with_context(|| format!("BRF 解析失败 {}", path.display()))?;
+            Ok::<_, anyhow::Error>((stamp, bank))
+        };
+        let (tables, banks) = std::thread::scope(|scope| {
+            let tables = scope.spawn(|| warband::Tables::read(&p.root));
+            let banks = parallel::map(&p.archives, load);
+            (tables.join().expect("读取兵种与物品表"), banks)
+        });
+        for ((path, line), loaded) in p.archives.into_iter().zip(banks) {
+            let source = archives.len();
+            let (stamp, bank) = loaded?;
             archives.push(Source {
                 file: filename(&path),
-                digest: edit::digest(&bytes),
+                stamp,
+                digest: OnceLock::new(),
                 origin: origin(&p.root, &path),
                 line,
                 editable: path.parent() == Some(p.root.join("Resource").as_path()),
@@ -183,7 +217,7 @@ impl Catalog {
                     .push(Entry { source, record });
             }
         }
-        let roster = warband::Roster::load(&p.root, &meshes, &animations);
+        let roster = warband::Roster::new(&p.root, tables, &meshes, &animations);
         let texture_count = images.len();
         resources::include_extra_files(&p.root, &p.textures, &mut images);
         let sequences = resources::link_sequences(&p.textures, &archives, &mut images)?;
