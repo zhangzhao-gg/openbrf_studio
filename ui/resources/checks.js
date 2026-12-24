@@ -1,6 +1,6 @@
 /*
- * [INPUT]: 当前 MOD 的索引、检查结果与页面跳转
- * [OUTPUT]: 按类型分组的资源诊断面板，支持缺失帧定位
+ * [INPUT]: 当前 MOD 的索引、检查结果、任务进度与页面跳转
+ * [OUTPUT]: 按类型分组的资源诊断面板，支持进度、取消、复查与缺失帧定位
  * [POS]: 桌面端完整性检查入口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -90,36 +90,84 @@ function details(title, items, go) {
   }
   return group
 }
+let nextScan = 0
+async function scan(invoke, controls) {
+  const id = ++nextScan
+  const meter = document.createElement('progress')
+  meter.setAttribute('aria-label', '深度检查进度')
+  const count = document.createElement('span')
+  count.textContent = '准备检查…'
+  const stop = document.createElement('button')
+  stop.className = 'soft'
+  stop.textContent = '取消检查'
+  controls.replaceChildren(meter, count, stop)
+
+  const cancel = () => {
+    if (stop.disabled) return
+    stop.disabled = true
+    stop.textContent = '正在取消…'
+    invoke('scan_progress', { id, cancel: true }).catch(() => {})
+  }
+  stop.onclick = cancel
+  $('modal').addEventListener('close', cancel)
+  const timer = setInterval(async () => {
+    const status = await invoke('scan_progress', { id, cancel: false }).catch(() => null)
+    if (!status?.total) return
+    meter.max = status.total
+    meter.value = status.done
+    count.textContent = '已检查 ' + status.done + ' / ' + status.total + ' 项'
+  }, 120)
+  try {
+    return await invoke('diagnostics', { deep: true, id })
+  } finally {
+    clearInterval(timer)
+    $('modal').removeEventListener('close', cancel)
+  }
+}
+
 export async function openChecks(data, invoke, go, dialog) {
   const panel = document.createElement('div')
   panel.className = 'checks'
   dialog('资源检查', panel)
-  async function run(deep) {
-    panel.textContent = deep ? '正在解码全部网格、贴图和骨骼动作…' : '正在检查引用和兵种默认装备…'
+  panel.textContent = '正在检查引用和兵种默认装备…'
+  const info = document.createElement('p')
+  const note = document.createElement('p')
+  note.className = 'subtle'
+  note.textContent = '未解析材质和空网格可能用于脚本或占位。点击条目可以定位，检查不会修改文件。'
+  const controls = document.createElement('div')
+  controls.className = 'scanControls'
+  const button = document.createElement('button')
+  button.className = 'soft'
+  button.textContent = '深度检查网格、贴图与动画'
+  controls.append(button)
+
+  function show(report) {
+    info.textContent = report.mesh_count + ' 个网格 · ' + report.dds_count +
+      ' 个 DDS · ' + report.animation_count + ' 段动画'
+    panel.replaceChildren(info, note, controls)
+    const groups = entries(report, data)
+    for (const [name, rows] of groups) panel.append(details(name, rows, go))
+    if (!groups.size) panel.append('未发现异常')
+  }
+
+  button.onclick = async () => {
+    const start = performance.now()
+    const status = document.createElement('span')
     try {
-      const report = await invoke('diagnostics', { deep })
-      const info = document.createElement('p')
-      info.textContent =
-        report.mesh_count +
-        ' 个网格 · ' +
-        report.dds_count +
-        ' 个 DDS · ' +
-        report.animation_count +
-        ' 段动画'
-      const note = document.createElement('p')
-      note.className = 'subtle'
-      note.textContent = '未解析材质和空网格可能用于脚本或占位。点击条目可以定位，检查不会修改文件。'
-      const button = document.createElement('button')
-      button.className = 'soft'
-      button.textContent = deep ? '已检查全部基础网格、贴图和动画' : '深度检查网格、贴图与动画'
-      button.disabled = deep
-      button.onclick = () => run(true)
-      panel.replaceChildren(info, note, button)
-      for (const [name, rows] of entries(report, data)) panel.append(details(name, rows, go))
-      if (panel.childElementCount === 3) panel.append('未发现异常')
+      const report = await scan(invoke, controls)
+      show(report)
+      button.textContent = '重新检查'
+      const ms = Math.round(performance.now() - start)
+      status.textContent = '深度检查完成 · ' + (ms < 1000 ? ms + ' 毫秒' : (ms / 1000).toFixed(2) + ' 秒')
     } catch (e) {
-      panel.textContent = String(e)
+      status.textContent = String(e)
+    } finally {
+      controls.replaceChildren(button, status)
     }
   }
-  await run(false)
+  try {
+    show(await invoke('diagnostics', { deep: false }))
+  } catch (e) {
+    panel.textContent = String(e)
+  }
 }

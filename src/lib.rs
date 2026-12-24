@@ -1,5 +1,5 @@
 /*
- * [INPUT]: project、brf、warband、transfer、edit 与 dds
+ * [INPUT]: project、brf、warband、transfer、edit、resources 与 dds
  * [OUTPUT]: Catalog 与已解析目录、网格组、序列贴图索引和资源追踪结果
  * [POS]: 桌面与 CLI 共享的资源库
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -67,6 +67,7 @@ pub struct Catalog {
     shaders: Vec<Entry<brf::Shader>>,
     materials: HashMap<String, Vec<Entry<Material>>>,
     textures: project::Textures,
+    checks: resources::CheckCache,
     sequences: HashMap<String, usize>,
     root: PathBuf,
     game: Option<PathBuf>,
@@ -209,6 +210,7 @@ impl Catalog {
             materials,
             images,
             sequences,
+            checks: Default::default(),
             textures: p.textures,
             root: p.root,
             game: p.game,

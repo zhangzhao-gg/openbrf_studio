@@ -1,9 +1,10 @@
 /*
- * [INPUT]: Catalog 与查询参数
+ * [INPUT]: Catalog、深度检查选项和可取消的 Scan
  * [OUTPUT]: 可定位的序列缺帧、资源、兵种和装备异常与计数
  * [POS]: 桌面和命令行共用的资源检查
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
+use super::{Scan, deep};
 use crate::Catalog;
 use crate::warband::Selection;
 use anyhow::Result;
@@ -11,6 +12,14 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 pub fn check(c: &Catalog, deep: bool) -> Result<Value> {
+    check_with_scan(c, deep.then(Scan::default).as_ref())
+}
+
+pub fn check_with_scan(c: &Catalog, scan: Option<&Scan>) -> Result<Value> {
+    let deep = scan.is_some();
+    if let Some(scan) = scan {
+        scan.active()?;
+    }
     let mut issues: Vec<Value> = vec![];
     let mut empty = vec![];
     let mut absent = vec![];
@@ -48,10 +57,12 @@ pub fn check(c: &Catalog, deep: bool) -> Result<Value> {
                 }
             }
         }
-        if deep && let Err(e) = c.geometry(i) {
-            issues.push(json!({"type":"geometry","mesh":i,"error":e.to_string()}));
-        }
     }
+    let errors = scan
+        .map(|s| deep::validate(c, s))
+        .transpose()?
+        .unwrap_or_default();
+    issues.extend(errors.meshes);
     for (mat, name) in textures {
         issues.push(json!({"type":"missing_dds","material":mat,"name":name}));
     }
@@ -64,24 +75,7 @@ pub fn check(c: &Catalog, deep: bool) -> Result<Value> {
             }
         }
     }
-    if deep {
-        let mut decoded = BTreeSet::new();
-        for (i, image) in c.images.iter().enumerate() {
-            let Some(path) = &image.path else { continue };
-            if decoded.insert(path)
-                && let Err(e) = crate::dds::Surface::open(path).and_then(|img| img.rows(|_| Ok(())))
-            {
-                issues.push(
-                    json!({"type":"texture","index":i,"file":image.file,"error":e.to_string()}),
-                );
-            }
-        }
-        for i in 0..c.animations.len() {
-            if let Err(e) = c.clip(i) {
-                issues.push(json!({"type":"animation","index":i,"error":e.to_string()}));
-            }
-        }
-    }
+    issues.extend(errors.other);
     Ok(
         json!({"missing_packages":c.summary.missing,"warnings":c.summary.warnings,"deep":deep,
         "mesh_count":c.meshes.len(),"empty_meshes":empty.len(),"unresolved_material_references":absent.len(),

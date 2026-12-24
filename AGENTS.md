@@ -27,7 +27,7 @@ openbrf-studio/
 │   ├── transfer/       BRF 记录编辑、装备迁移、跨文件确认与撤销重做
 │   ├── edit/           MOD 修改计划、校验、备份与回退
 │   ├── desktop/        受控的本地 PNG 导出
-│   ├── resources/      材质、贴图、引用和检查
+│   ├── resources/      材质、贴图、引用和并行检查
 │   └── warband/        编译表、装备组合与兵种面部参数
 ├── skills/             可复制、可安装的本地调用说明
 │   └── openbrf-studio/ 单文件 Skill 和可选的 Codex 元数据
@@ -58,6 +58,8 @@ cargo test --locked --no-default-features
 cargo test --locked --features custom-protocol
 cargo clippy --locked --all-targets --features custom-protocol -- -D warnings
 ```
+
+2026-12-24 深度检查并行解码，复用当前索引内未变化的成功记录。桌面显示进度并支持取消。
 
 2026-12-24 增加资源编辑菜单、无试穿、跨 MOD 资源迁移、历史恢复与 Agent 入口。不写物品或兵种定义。
 

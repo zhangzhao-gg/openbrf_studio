@@ -1,11 +1,14 @@
 /*
  * [INPUT]: 合成 DXT1、同名本体文件和隔离的 MOD
- * [OUTPUT]: 优先级、序列缺帧、反查、深度检测及原尺寸 PNG 导出断言
+ * [OUTPUT]: 优先级、序列缺帧、反查、并行检查与缓存失效及原尺寸 PNG 导出断言
  * [POS]: 贴图索引和输出的端到端测试
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 mod support;
-use openbrf_studio::Catalog;
+use openbrf_studio::{
+    Catalog,
+    resources::{Scan, check_with_scan},
+};
 use serde_json::Value;
 use std::{fs, path::Path};
 
@@ -94,6 +97,63 @@ fn deep_check_reports_a_broken_unregistered_file() {
             .iter()
             .any(|i| i["type"] == "texture" && i["file"] == "broken.dds")
     );
+}
+
+fn deep_report(c: &Catalog, reused: usize) -> Value {
+    let scan = Scan::default();
+    let report = check_with_scan(c, Some(&scan)).unwrap();
+    let progress = scan.progress();
+    assert_eq!(progress["done"], progress["total"]);
+    assert_eq!(progress["reused"], reused);
+    report
+}
+
+#[test]
+fn deep_check_reuses_only_unchanged_successes_in_the_same_index() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    support::fixture(root);
+    let dds = root.join("Textures/red.dds");
+    let brf = root.join("Resource/example.brf");
+    let valid = dxt1(4, 4, 31);
+    fs::write(&dds, &valid).unwrap();
+    let c = Catalog::open(root, Some(root)).unwrap();
+    let first = deep_report(&c, 0);
+    assert_eq!(deep_report(&c, 2), first);
+    fs::write(&dds, b"broken").unwrap();
+    let broken = deep_report(&c, 1);
+    assert_eq!(broken["issues"][0]["type"], "texture");
+    assert_eq!(deep_report(&c, 1), broken);
+    fs::write(&dds, valid).unwrap();
+    assert_eq!(deep_report(&c, 1), first);
+    let fresh = Catalog::open(root, Some(root)).unwrap();
+    assert_eq!(deep_report(&fresh, 0), first);
+    fs::remove_file(brf).unwrap();
+    assert_eq!(deep_report(&c, 1)["issues"][0]["type"], "geometry");
+}
+
+#[test]
+fn cancelled_scan_can_retry_and_parallel_failures_keep_index_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    support::fixture(root);
+    for n in 0..32 {
+        fs::write(root.join(format!("Textures/{n}.dds")), b"oops").unwrap();
+    }
+    let c = Catalog::open(root, Some(root)).unwrap();
+    let scan = Scan::default();
+    scan.cancel();
+    assert!(check_with_scan(&c, Some(&scan)).is_err());
+    assert_eq!(scan.progress()["done"], 0);
+    let report = deep_report(&c, 0);
+    let issues = report["issues"].as_array().unwrap();
+    assert_eq!(issues[0]["type"], "missing_dds");
+    assert_eq!(issues.len(), 33);
+    for (i, issue) in issues[1..].iter().enumerate() {
+        assert_eq!(issue["type"], "texture");
+        assert_eq!(issue["index"], i);
+    }
+    assert_eq!(deep_report(&c, 1), report);
 }
 
 fn animated(root: &Path, omit: Option<usize>) {

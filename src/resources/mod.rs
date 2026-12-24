@@ -1,10 +1,11 @@
 /*
  * [INPUT]: BRF 贴图定义、MOD 和本体 DDS 文件索引
- * [OUTPUT]: 贴图条目、序列帧、已解析的来源与受索引限制的像素
+ * [OUTPUT]: 贴图条目、序列帧、已解析的来源、像素与可取消的深度检查
  * [POS]: 桌面与命令行共用的资源目录
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 mod checks;
+mod deep;
 mod export;
 pub use crate::dds::Info;
 pub use export::new_png;
@@ -12,7 +13,9 @@ mod references;
 mod sequence;
 use crate::{Catalog, Source, dds, filename, origin, project::Textures};
 use anyhow::{Context, Result};
-pub use checks::check;
+pub use checks::{check, check_with_scan};
+pub(crate) use deep::CheckCache;
+pub use deep::Scan;
 pub use references::{Reference, users};
 pub(crate) use sequence::link_sequences;
 use serde::Serialize;

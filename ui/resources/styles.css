@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 材质、贴图像素、引用与诊断的控件
- * [OUTPUT]: 可缩放的图像面板、序列播放、引用与诊断样式
+ * [OUTPUT]: 可缩放的图像面板、序列播放、引用、诊断和进度条样式
  * [POS]: 资源浏览器局部布局
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -162,4 +162,21 @@
   #diagnose {
     padding: 6px;
   }
+}
+.scanControls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.scanControls progress {
+  flex: 1;
+  min-width: 0;
+  height: 8px;
+  accent-color: var(--gold);
+}
+.scanControls button {
+  flex-shrink: 0;
 }

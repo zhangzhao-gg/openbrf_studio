@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Tauri、rfd、Catalog 和通用 Agent Skill
- * [OUTPUT]: 本机调用信息、资源迁移、初始选集、窗口、资源查询与确认后编辑
+ * [OUTPUT]: 本机调用信息、资源迁移、初始选集、窗口、资源查询、可取消的检查与确认后编辑
  * [POS]: 界面与资源库的通信层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -179,6 +179,7 @@ pub fn launch(
     }
     tauri::Builder::default()
         .manage(export)
+        .manage(resources::ActiveScan::default())
         .setup(move |app| {
             if exporting {
                 #[cfg(target_os = "macos")]
@@ -209,6 +210,7 @@ pub fn launch(
             resources::image_info,
             resources::resource_users,
             resources::diagnostics,
+            resources::scan_progress,
             edit::edit_options,
             edit::edit_plan,
             edit::material_preview,
