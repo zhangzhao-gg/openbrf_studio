@@ -294,6 +294,52 @@ impl Catalog {
         })
     }
 
+    /// 把一张贴图平铺成按比例缩放的平面。
+    pub fn texture_scene(&self, id: usize) -> Result<Scene> {
+        let image = self.images.get(id).context("贴图编号无效")?;
+        let path = image.path.clone().context("未匹配 DDS 文件")?;
+        let texture = dds::Surface::open(&path)?.texture()?;
+        let (w, h) = (texture.width as f32, texture.height as f32);
+        let (x, y) = (w / w.max(h) / 2., h / w.max(h) / 2.);
+        let geometry = Geometry {
+            positions: vec![-x, -y, 0., x, -y, 0., x, y, 0., -x, y, 0.],
+            normals: [0., 0., 1.].repeat(4),
+            uv: vec![0., 1., 1., 1., 1., 0., 0., 0.],
+            colors: vec![255; 12],
+            tangents: [1., 0., 0., 1.].repeat(4),
+            indices: vec![0, 1, 2, 0, 2, 3],
+            ..Default::default()
+        };
+        // 不受光照，按 alpha 混合
+        const FLAT: u32 = 1 << 6 | 1 << 8;
+        Ok(Scene {
+            pieces: vec![Piece {
+                mesh: usize::MAX,
+                geometry: Arc::new(geometry),
+                look: Some(Look {
+                    flags: FLAT,
+                    gloss: [1., 0., 0., 0.],
+                    iron: false,
+                    diffuse: Some(path.clone()),
+                    normal: None,
+                    specular: None,
+                }),
+                tint: Vec3::ONE,
+                mirror: false,
+                skin: None,
+                anchor: None,
+            }],
+            images: HashMap::from([(path, Arc::new(texture))]),
+            body: None,
+            bounds: Some((Vec3::new(-x, -y, 0.), Vec3::new(x, y, 0.))),
+            orientation: Orientation::Helmet,
+            oblique: false,
+            item: true,
+            action: "bind",
+            warnings: vec![],
+        })
+    }
+
     /// 兵种或物品的试穿场景。无试穿的物品按静态网格显示。
     pub fn outfit_scene(&self, selection: &Selection, mounted: bool) -> Result<Scene> {
         let outfit = self.outfit(selection)?;
@@ -414,6 +460,37 @@ impl Catalog {
         })
     }
 
+    /// 场景里的人物可以播放的动作名，按动作表顺序。
+    pub fn playable(&self, scene: &Scene) -> Vec<String> {
+        let Some(bones) = scene.bones().0 else {
+            return vec![];
+        };
+        self.roster
+            .actions
+            .iter()
+            .filter(|a| a.name.starts_with("ride_") == scene.mounted())
+            .filter(|a| a.variants.iter().any(|s| self.fits(s, bones)))
+            .map(|a| a.name.clone())
+            .collect()
+    }
+
+    fn fits(&self, row: &crate::warband::Sequence, bones: usize) -> bool {
+        row.seconds > 0.
+            && row
+                .clip
+                .is_some_and(|c| self.animations[c].record.bones as usize == bones)
+    }
+
+    /// 材质通道引用的贴图条目。
+    pub fn image_named(&self, source: usize, name: &str) -> Option<usize> {
+        self.sequence(name).or_else(|| {
+            let path = self.texture_path(source, name)?;
+            self.images
+                .iter()
+                .position(|i| i.path.as_ref() == Some(path))
+        })
+    }
+
     /// 动作表中与骨架匹配的一段。未指定变体时取第一段可用的。
     pub fn motion(&self, name: &str, bones: usize, variant: Option<usize>) -> Result<Motion> {
         let rows = self
@@ -422,11 +499,7 @@ impl Catalog {
             .iter()
             .find(|a| a.name == name)
             .map_or(&[][..], |a| &a.variants);
-        let fits = |s: &&crate::warband::Sequence| {
-            s.seconds > 0.
-                && s.clip
-                    .is_some_and(|c| self.animations[c].record.bones as usize == bones)
-        };
+        let fits = |s: &&crate::warband::Sequence| self.fits(s, bones);
         let row = match variant {
             Some(i) => rows.get(i).filter(fits),
             None => rows.iter().find(fits),
@@ -469,7 +542,7 @@ impl Scene {
         variant: Option<usize>,
         phase: f32,
     ) -> Result<()> {
-        let (Some(human), horse) = self.bones() else {
+        let (Some(human), _) = self.bones() else {
             return Ok(());
         };
         let name = action.unwrap_or(self.action);
@@ -487,23 +560,36 @@ impl Scene {
                 Err(e) => self.warnings.push(e.to_string()),
             }
         }
-        let steed = match (&chosen, horse.filter(|_| self.mounted())) {
-            (Some((name, _)), Some(bones)) => {
-                let gait = name
-                    .strip_prefix("ride_")
-                    .filter(|n| matches!(*n, "1" | "2" | "3" | "4"))
-                    .map_or("horse_stand".into(), |n| format!("horse_pace_{n}"));
-                match catalog.motion(&gait, bones, None) {
-                    Ok(motion) => Some(motion),
-                    Err(e) => {
-                        self.warnings.push(e.to_string());
-                        None
-                    }
-                }
-            }
-            _ => None,
-        };
+        let steed = chosen
+            .as_ref()
+            .and_then(|(name, _)| self.steed(catalog, name));
         self.pose(chosen.as_ref().map(|c| &c.1), steed.as_ref(), phase)
+    }
+
+    fn steed(&mut self, catalog: &Catalog, action: &str) -> Option<Motion> {
+        let bones = self.bones().1.filter(|_| self.mounted())?;
+        let gait = action
+            .strip_prefix("ride_")
+            .filter(|n| matches!(*n, "1" | "2" | "3" | "4"))
+            .map_or("horse_stand".into(), |n| format!("horse_pace_{n}"));
+        catalog
+            .motion(&gait, bones, None)
+            .map_err(|e| self.warnings.push(e.to_string()))
+            .ok()
+    }
+
+    /// 人物与坐骑在同一动作下的轨道，供连续播放。
+    pub fn motions(&mut self, catalog: &Catalog, action: &str) -> (Option<Motion>, Option<Motion>) {
+        let (Some(bones), true) = (self.bones().0, action != "bind") else {
+            return (None, None);
+        };
+        match catalog.motion(action, bones, None) {
+            Ok(motion) => (Some(motion), self.steed(catalog, action)),
+            Err(e) => {
+                self.warnings.push(e.to_string());
+                (None, None)
+            }
+        }
     }
 
     /// 把两套骨架摆到动作的同一进度，`phase` 取 0 到 1。
