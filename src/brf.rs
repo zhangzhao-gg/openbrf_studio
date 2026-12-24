@@ -52,6 +52,22 @@ pub struct Material {
     pub specular: [f32; 4],
 }
 
+crate::index::record!(Mesh {
+    name,
+    material,
+    points,
+    vertices,
+    bounds,
+    triangles,
+    bones,
+    morphs,
+    times,
+    material_bytes,
+    offset,
+    length,
+    stride,
+});
+
 // 首帧所有有效位置点都参与计算，包括未被三角面引用的点。对外使用磁盘 XYZ。
 // 含非有限坐标的网格仍可索引，读取几何时才报错。
 #[derive(Serialize, Debug)]
@@ -320,13 +336,14 @@ fn read_bank(bytes: &[u8], mut layout: Option<&mut Archive>) -> Result<Bank> {
     }
 }
 
-fn floats(bytes: &[u8], dst: &mut Vec<f32>) -> Result<()> {
-    for part in bytes.chunks_exact(4) {
-        let v = f32::from_le_bytes(part.try_into()?);
-        ensure!(v.is_finite(), "非有限坐标");
-        dst.push(v);
-    }
-    Ok(())
+fn word(bytes: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes(std::array::from_fn(|i| bytes[at + i]))
+}
+
+fn vector<const N: usize>(bytes: &[u8]) -> Result<[f32; N]> {
+    let v = std::array::from_fn(|i| f32::from_bits(word(bytes, i * 4)));
+    ensure!(v.iter().all(|x| x.is_finite()), "非有限坐标");
+    Ok(v)
 }
 
 fn read_record(path: &Path, offset: usize, length: usize) -> Result<Vec<u8>> {
@@ -368,39 +385,51 @@ impl Mesh {
             normals = n;
         }
         ensure!(r.int()? == self.vertices, "网格已改变，请重新载入");
-        let mut geo = Geometry::default();
-        for vertex in 0..self.vertices as usize {
-            let idx = r.int()? as usize;
+        let count = self.vertices as usize;
+        let table = r.take(count.checked_mul(self.stride).context("顶点表过长")?)?;
+        let mut geo = Geometry {
+            positions: Vec::with_capacity(count * 3),
+            normals: Vec::with_capacity(count * 3),
+            uv: Vec::with_capacity(count * 2),
+            colors: Vec::with_capacity(count * 3),
+            ..Default::default()
+        };
+        if !weights.is_empty() {
+            geo.joints.reserve(count * 4);
+            geo.weights.reserve(count * 4);
+        }
+        // 顶点依次为位置索引、BGRA 颜色、法线、可选的切线与副法线方向、一到两组 UV
+        let uv = if self.stride == 41 { 33 } else { 20 };
+        for (i, vertex) in table.chunks_exact(self.stride).enumerate() {
+            let idx = word(vertex, 0) as usize;
             ensure!(idx < n, "位置索引越界");
-            floats(&positions[idx * 12..idx * 12 + 12], &mut geo.positions)?;
+            geo.positions.extend(vector::<3>(&positions[idx * 12..])?);
             if let Some(w) = weights.get(idx) {
                 geo.joints.extend(w.ids);
                 geo.weights.extend(w.weights);
             }
-            let color = r.take(4)?;
-            geo.colors.extend([color[2], color[1], color[0]]);
-            let normal = r.take(12)?;
-            let normal = normals.get(vertex * 12..vertex * 12 + 12).unwrap_or(normal);
-            floats(normal, &mut geo.normals)?;
+            geo.colors.extend([vertex[6], vertex[5], vertex[4]]);
+            let normal = normals.get(i * 12..i * 12 + 12).unwrap_or(&vertex[8..20]);
+            geo.normals.extend(vector::<3>(normal)?);
             if self.stride == 41 {
-                floats(r.take(12)?, &mut geo.tangents)?;
+                geo.tangents.extend(vector::<3>(&vertex[20..])?);
                 // BRF 轴交换会反转叉积的方向。
-                geo.tangents
-                    .push(if r.take(1)?[0] == 0 { 1.0 } else { -1.0 });
+                geo.tangents.push(if vertex[32] == 0 { 1.0 } else { -1.0 });
             }
-            floats(r.take(8)?, &mut geo.uv)?;
-            let v = geo.uv.last_mut().unwrap();
-            *v = 1.0 - *v;
-            if self.stride == 36 {
-                r.take(8)?;
-            }
+            let [u, v] = vector(&vertex[uv..])?;
+            geo.uv.extend([u, 1.0 - v]);
         }
         ensure!(r.int()? == self.triangles, "面数已改变，请重新载入");
-        for _ in 0..self.triangles * 3 {
-            let idx = r.int()?;
-            ensure!(idx < self.vertices, "三角面索引越界");
-            geo.indices.push(idx);
-        }
+        let faces = r.take(
+            (self.triangles as usize)
+                .checked_mul(12)
+                .context("面表过长")?,
+        )?;
+        geo.indices = faces.chunks_exact(4).map(|c| word(c, 0)).collect();
+        ensure!(
+            geo.indices.iter().all(|&i| i < self.vertices),
+            "三角面索引越界"
+        );
         Ok(geo)
     }
 }

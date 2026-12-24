@@ -32,9 +32,17 @@ desktop = ["dep:tauri", "dep:tauri-build", "dep:rfd", "dep:base64"]
 render = ["dep:glam", "dep:pollster", "dep:wgpu"]
 custom-protocol = ["desktop", "tauri/custom-protocol"]
 
+# 语料测试要解码上百 MB 真实资源
+[profile.dev]
+opt-level = 1
+
 [profile.release]
 strip = true
-opt-level = "s"
-
-[profile.release.package.texpresso]
 opt-level = 3
+lto = "thin"
+codegen-units = 1
+
+[[bench]]
+name = "library"
+harness = false
+required-features = ["render"]

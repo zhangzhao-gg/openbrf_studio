@@ -27,6 +27,12 @@ pub struct Animation {
     #[serde(skip)]
     length: usize,
 }
+crate::index::record!(Animation {
+    name,
+    bones,
+    offset,
+    length
+});
 #[derive(Serialize, Debug)]
 pub struct Clip {
     pub rotations: Vec<Vec<(i32, [f32; 4])>>,

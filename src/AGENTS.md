@@ -2,6 +2,7 @@
 > L2 | 父级 [项目规范](../AGENTS.md)
 
 - `lib.rs` 通过 Catalog 提供资源索引、已解析的目录和依赖查询。
+- `index.rs` 把资源包的解析结果存到系统缓存目录，按时间戳复用。
 - `stamp.rs` 记录文件大小与时间，判断扫描后是否变化。
 - `parallel.rs` 按输入顺序返回并行任务的结果。
 - [viewport/](viewport/AGENTS.md) 装配场景并用 wgpu 绘制，桌面视口与命令行出图共用。

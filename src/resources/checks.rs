@@ -5,11 +5,11 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 use super::{Scan, deep};
-use crate::Catalog;
 use crate::warband::Selection;
+use crate::{Catalog, parallel};
 use anyhow::Result;
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 pub fn check(c: &Catalog, deep: bool) -> Result<Value> {
     check_with_scan(c, deep.then(Scan::default).as_ref())
@@ -38,30 +38,40 @@ pub fn check_with_scan(c: &Catalog, scan: Option<&Scan>) -> Result<Value> {
             }
         }
     }
-    for t in &c.roster.troops {
-        let out = c.outfit(&Selection {
+    let outfits = parallel::map(&c.roster.troops, |t| {
+        c.outfit(&Selection {
             troop: Some(t.index),
             ..Default::default()
-        })?;
+        })
+    });
+    for (t, out) in c.roster.troops.iter().zip(outfits) {
+        let out = out?;
         if !out.warnings.is_empty() {
             issues.push(json!({"type":"loadout","troop":t.index,"warnings":out.warnings}));
         }
     }
     let mut textures = BTreeSet::new();
+    let mut resolved = HashMap::new();
     for (i, m) in c.meshes.iter().enumerate() {
         if m.record.triangles == 0 {
             empty.push(i);
         }
-        let t = c.trace(i)?;
-        if t.materials.is_empty() {
-            absent.push(i);
-        }
-        if let Some(material) = t.materials.first() {
-            for map in &material.maps {
-                if map.file.is_none() && c.sequence(map.name).is_none() {
-                    textures.insert((material.name, map.name));
+        // 同一资源包里的同名材质解析结果相同
+        let found = *resolved
+            .entry((m.source, m.record.material.as_str()))
+            .or_insert_with(|| {
+                let materials = c.candidates(m.source, &m.record.material);
+                if let Some(material) = materials.first() {
+                    for map in &material.maps {
+                        if map.file.is_none() && c.sequence(map.name).is_none() {
+                            textures.insert((material.name, map.name));
+                        }
+                    }
                 }
-            }
+                !materials.is_empty()
+            });
+        if !found {
+            absent.push(i);
         }
     }
     let errors = scan

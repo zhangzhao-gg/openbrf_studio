@@ -34,16 +34,15 @@ pub struct Roster {
 fn optional<T>(
     root: &Path,
     file: &str,
-    warnings: &mut Vec<String>,
     load: fn(&Path) -> Result<Vec<T>>,
-) -> Vec<T> {
+) -> (Vec<T>, Option<String>) {
     if !root.join(file).is_file() {
-        return vec![];
+        return (vec![], None);
     }
-    load(root).unwrap_or_else(|e| {
-        warnings.push(format!("{file}  {e:#}"));
-        vec![]
-    })
+    match load(root) {
+        Ok(rows) => (rows, None),
+        Err(e) => (vec![], Some(format!("{file}  {e:#}"))),
+    }
 }
 
 // 只把同一个 BRF 的同级部件放在一起，排除其他包的同名备选与 LOD。
@@ -104,14 +103,24 @@ pub(crate) struct Tables {
 
 impl Tables {
     pub fn read(root: &Path) -> Self {
-        let mut warnings = vec![];
-        Self {
-            items: optional(root, "item_kinds1.txt", &mut warnings, tables::items),
-            troops: optional(root, "troops.txt", &mut warnings, tables::troops),
-            factions: optional(root, "factions.txt", &mut warnings, tables::factions),
-            skins: optional(root, "skins.txt", &mut warnings, skins::load),
-            warnings,
-        }
+        std::thread::scope(|scope| {
+            let items = scope.spawn(|| optional(root, "item_kinds1.txt", tables::items));
+            let troops = scope.spawn(|| optional(root, "troops.txt", tables::troops));
+            let (factions, no_factions) = optional(root, "factions.txt", tables::factions);
+            let (skins, no_skins) = optional(root, "skins.txt", skins::load);
+            let (items, no_items) = items.join().expect("读取物品表");
+            let (troops, no_troops) = troops.join().expect("读取兵种表");
+            Self {
+                items,
+                troops,
+                factions,
+                skins,
+                warnings: [no_items, no_troops, no_factions, no_skins]
+                    .into_iter()
+                    .flatten()
+                    .collect(),
+            }
+        })
     }
 }
 

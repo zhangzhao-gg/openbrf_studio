@@ -4,6 +4,7 @@
  * [POS]: warband 的文本导入层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
+use crate::parallel;
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 use std::{collections::HashMap, path::Path, str::FromStr};
@@ -224,7 +225,7 @@ pub(super) fn items(root: &Path) -> Result<Vec<Item>> {
         .enumerate()
         .filter(|(_, s)| s.trim_start().starts_with("itm_"))
     {
-        let row: Vec<_> = s.split_whitespace().collect();
+        let row: Vec<_> = s.split_ascii_whitespace().collect();
         items.push(item(&row, &names, items.len()).with_context(|| format!("第 {} 行", line + 1))?);
     }
     ensure!(items.len() == n, "应有 {n} 件物品，读到 {} 件", items.len());
@@ -232,7 +233,7 @@ pub(super) fn items(root: &Path) -> Result<Vec<Item>> {
 }
 
 fn troop(rows: &[&str], names: &Names, index: usize) -> Result<Troop> {
-    let row: Vec<_> = rows[0].split_whitespace().collect();
+    let row: Vec<_> = rows[0].split_ascii_whitespace().collect();
     let id = field(&row, 0)?;
     let label = field(&row, 1)?.replace('_', " ");
     let flags = unsigned(field(&row, 4)?)? as u32;
@@ -241,7 +242,7 @@ fn troop(rows: &[&str], names: &Names, index: usize) -> Result<Troop> {
         .filter(|i| *i > 0)
         .map(|i| i as usize)
         .collect();
-    let equipment = rows[1].split_whitespace().collect::<Vec<_>>();
+    let equipment = rows[1].split_ascii_whitespace().collect::<Vec<_>>();
     ensure!(equipment.len() % 2 == 0, "库存数值不成对");
     let mut inventory = vec![];
     for pair in equipment.chunks_exact(2) {
@@ -251,7 +252,7 @@ fn troop(rows: &[&str], names: &Names, index: usize) -> Result<Troop> {
         }
     }
     let level = rows[2]
-        .split_whitespace()
+        .split_ascii_whitespace()
         .nth(4)
         .context("缺少等级")?
         .parse()?;
@@ -261,7 +262,7 @@ fn troop(rows: &[&str], names: &Names, index: usize) -> Result<Troop> {
         .filter_map(|(i, s)| (flags & (1 << (20 + i)) != 0).then_some(s))
         .collect();
     let keys = rows[5]
-        .split_whitespace()
+        .split_ascii_whitespace()
         .map(unsigned)
         .collect::<Result<Vec<_>>>()?;
     ensure!(keys.len() == 8, "面部参数应为两组四段数字");
@@ -301,11 +302,12 @@ pub(super) fn troops(root: &Path) -> Result<Vec<Troop>> {
         "兵种记录应为 {n} 组，每组 6 行，实际 {} 行",
         lines.len()
     );
-    lines
-        .chunks_exact(6)
-        .enumerate()
-        .map(|(i, rows)| troop(rows, &names, i).with_context(|| format!("第 {i} 号兵种")))
-        .collect()
+    let records: Vec<_> = lines.chunks_exact(6).enumerate().collect();
+    parallel::map(&records, |(i, rows)| {
+        troop(rows, &names, *i).with_context(|| format!("第 {i} 号兵种"))
+    })
+    .into_iter()
+    .collect()
 }
 
 pub(super) fn factions(root: &Path) -> Result<Vec<Faction>> {
@@ -315,7 +317,7 @@ pub(super) fn factions(root: &Path) -> Result<Vec<Faction>> {
     let mut factions = vec![];
     // 战团会把上一阵营的称号信息和下一个阵营头部写在同一行。
     for line in text.lines().skip(2) {
-        let row = line.split_whitespace().collect::<Vec<_>>();
+        let row = line.split_ascii_whitespace().collect::<Vec<_>>();
         let Some(i) = row.iter().position(|s| s.starts_with("fac_")) else {
             continue;
         };

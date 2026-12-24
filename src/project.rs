@@ -5,7 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 //! 解析外部目录。资源引用只在已枚举的文件名中匹配。
-use crate::stamp::Stamp;
+use crate::{parallel, stamp::Stamp};
 use anyhow::{Context, Result, ensure};
 use std::{
     collections::BTreeMap,
@@ -172,19 +172,28 @@ impl Project {
                 (path, stamp)
             })
             .collect();
-        let mut common = Files::new();
-        let mut textures = Textures::default();
-        if let Some(g) = &game {
-            common = files(&g.join("CommonRes"), "brf")?;
-            textures.hd = files(&g.join("TexturesHD"), "dds")?;
-            if *g != root {
-                textures.base = files(&g.join("Textures"), "dds")?;
-            }
-        }
         // OpenBRF 预览始终检查 MOD 的 Textures，不依赖游戏的扫描开关。
-        textures.local = files(&root.join("Textures"), "dds")?;
-        let local = files(&root.join("Resource"), "brf")?;
-        let special = files(&root.join("Data"), "brf")?;
+        let base = game.as_ref().filter(|g| **g != root);
+        let folders = [
+            (Some(root.join("Textures")), "dds"),
+            (Some(root.join("Resource")), "brf"),
+            (Some(root.join("Data")), "brf"),
+            (game.as_ref().map(|g| g.join("CommonRes")), "brf"),
+            (game.as_ref().map(|g| g.join("TexturesHD")), "dds"),
+            (base.map(|g| g.join("Textures")), "dds"),
+        ];
+        let mut listed = parallel::map(&folders, |(dir, ext)| {
+            dir.as_ref().map_or(Ok(Files::new()), |dir| files(dir, ext))
+        })
+        .into_iter();
+        let mut next = || listed.next().expect("与目录数量一致");
+        let (textures, local, special, common) = (next()?, next()?, next()?, next()?);
+        let textures = Textures {
+            local: textures,
+            hd: next()?,
+            base: next()?,
+            adjacent: BTreeMap::new(),
+        };
         let mut project = Self {
             root,
             game,

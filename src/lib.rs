@@ -8,6 +8,7 @@
 mod brf;
 mod dds;
 pub mod edit;
+mod index;
 mod parallel;
 mod project;
 pub mod resources;
@@ -99,6 +100,7 @@ pub struct Catalog {
     root: PathBuf,
     game: Option<PathBuf>,
     inputs: Vec<(PathBuf, Option<Stamp>)>,
+    links: OnceLock<resources::Links>,
 }
 
 pub const MAP_NAMES: [&str; 5] = ["diffuse", "diffuse2", "normal", "environment", "specular"];
@@ -126,6 +128,17 @@ pub struct Trace<'a> {
     pub source: &'a Source,
     pub mesh: &'a Mesh,
     pub materials: Vec<Candidate<'a>>,
+}
+
+// 每个线程复用一块缓冲，避免为每个资源包重新申请和清零内存。
+pub(crate) fn read<T>(path: &Path, parse: impl FnOnce(&[u8]) -> Result<T>) -> Result<T> {
+    use std::{cell::RefCell, io::Read};
+    thread_local!(static BUFFER: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) });
+    BUFFER.with_borrow_mut(|buffer| {
+        buffer.clear();
+        fs::File::open(path)?.read_to_end(buffer)?;
+        parse(buffer)
+    })
 }
 
 fn origin(root: &Path, path: &Path) -> &'static str {
@@ -158,22 +171,29 @@ impl Catalog {
         let mut archives = vec![];
         let mut material_count = 0;
         let mut images = vec![];
+        let index = index::Index::open(&p.root);
         let load = |(path, _): &(PathBuf, _)| {
             // 先取时间戳再读内容，读取期间的改动会在写回前被发现。
             let stamp = Stamp::of(path);
-            let bank = fs::read(path)
-                .map_err(Into::into)
-                .and_then(|b| brf::parse(&b));
-            (stamp, bank)
+            if let Some(bank) = stamp.as_ref().and_then(|s| index.get(path, s)) {
+                return (stamp, Ok(bank), true);
+            }
+            let bank = read(path, brf::parse);
+            (stamp, bank, false)
         };
         let (tables, banks) = std::thread::scope(|scope| {
             let tables = scope.spawn(|| warband::Tables::read(&p.root));
             let banks = parallel::map(&p.archives, load);
             (tables.join().expect("读取兵种与物品表"), banks)
         });
+        if banks.iter().any(|(_, bank, known)| !known && bank.is_ok()) {
+            index.save(p.archives.iter().zip(&banks).filter_map(|((path, _), b)| {
+                Some((path.as_path(), b.0.as_ref()?, b.1.as_ref().ok()?))
+            }));
+        }
         for ((path, line), loaded) in p.archives.into_iter().zip(banks) {
             let source = archives.len();
-            let (stamp, bank) = loaded;
+            let (stamp, bank, _) = loaded;
             let (bank, error) = match bank {
                 Ok(bank) => (bank, None),
                 Err(e) => (Default::default(), Some(format!("{e:#}"))),
@@ -271,6 +291,7 @@ impl Catalog {
             root: p.root,
             game: p.game,
             inputs: p.inputs,
+            links: OnceLock::new(),
         })
     }
 
