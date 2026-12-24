@@ -13,26 +13,17 @@ use std::{
     process::{Command, Stdio},
 };
 
-/// 安装包把命令行放在 `nsh/assets/bin/<系统>/`，窗口程序在包内的固定位置。
+/// 安装包把命令行和窗口程序放在同一目录。
 fn application() -> Result<PathBuf> {
     if let Some(path) = env::var_os("OPENBRF_STUDIO_APP") {
         return Ok(path.into());
     }
     let program = env::current_exe()?.canonicalize()?;
-    let name = format!("OpenBRF Studio{}", env::consts::EXE_SUFFIX);
-    program
-        .ancestors()
-        .nth(4)
-        .filter(|nsh| nsh.ends_with("nsh") && program.starts_with(nsh.join("assets/bin")))
-        .and_then(|nsh| {
-            let root = nsh.parent()?;
-            Some(if cfg!(target_os = "macos") {
-                root.parent()?.join("MacOS").join(name)
-            } else {
-                root.join(name)
-            })
-        })
-        .filter(|path| path.is_file())
+    // nsh 在部分平台上去掉名称中的空格
+    ["OpenBRF Studio", "OpenBRFStudio"]
+        .map(|name| program.with_file_name(format!("{name}{}", env::consts::EXE_SUFFIX)))
+        .into_iter()
+        .find(|path| path.is_file())
         .context("找不到 OpenBRF Studio 窗口程序，请用 OPENBRF_STUDIO_APP 指定可执行文件")
 }
 
