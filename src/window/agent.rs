@@ -152,15 +152,23 @@ fn describe(model: Model, c: &Library) -> Subject {
     }
 }
 
-/// 参数逐个引用，空格、单引号、`#` 和 `$` 保持原义。
-pub fn command_line(args: &[String], windows: bool) -> String {
+/// 参数逐个引用，空格、引号、`#` 和 `$` 保持原义。
+fn command_line(args: &[String], windows: bool) -> String {
     let plain = |c: char| c.is_ascii_alphanumeric() || "_./=:-".contains(c);
     let quoted = args.iter().map(|arg| {
         if !arg.is_empty() && arg.chars().all(plain) {
             return arg.clone();
         }
-        let escaped = arg.replace('\'', if windows { "''" } else { r"'\''" });
-        format!("'{escaped}'")
+        let mut out = String::from("'");
+        for c in arg.chars() {
+            match c {
+                // PowerShell 把弯引号也当作单引号，重复一次表示字符本身
+                '\'' | '‘' | '’' | '‚' | '‛' if windows => out.extend([c, c]),
+                '\'' => out.push_str(r"'\''"),
+                _ => out.push(c),
+            }
+        }
+        out + "'"
     });
     let line = quoted.collect::<Vec<_>>().join(" ");
     if windows { format!("& {line}") } else { line }
@@ -317,4 +325,43 @@ pub fn view(model: Model, brief: Brief) -> View {
                 });
             },
         )))
+}
+
+/// 交给本机的 shell 执行，每个参数原样到达，不会执行名称中夹带的内容。
+#[test]
+fn hostile_names_reach_the_program_unchanged() {
+    let names = [
+        "Mount & Blade",
+        "it's",
+        "$HOME `whoami` $(whoami)",
+        "’; Write-Output 注入; ‘",
+        "‚a‛",
+        "#42",
+        "a\"b",
+        "",
+    ];
+    let mut args: Vec<String> = if cfg!(windows) {
+        vec!["Write-Output".into()]
+    } else {
+        vec!["printf".into(), "%s\n".into()]
+    };
+    args.extend(names.map(str::to_owned));
+    let line = command_line(&args, cfg!(windows));
+    let folder = tempfile::tempdir().unwrap();
+    let script = folder.path().join("copied.ps1");
+    // 带 BOM 的脚本按 UTF-8 读取
+    let utf8 = "[Console]::OutputEncoding = [Text.Encoding]::UTF8";
+    std::fs::write(&script, format!("\u{feff}{utf8}\r\n{line}")).unwrap();
+    let out = if cfg!(windows) {
+        std::process::Command::new("powershell")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+            .arg(&script)
+            .output()
+    } else {
+        std::process::Command::new("sh")
+            .args(["-c", &line])
+            .output()
+    };
+    let out = String::from_utf8(out.unwrap().stdout).unwrap();
+    assert_eq!(out.lines().collect::<Vec<_>>(), names);
 }
