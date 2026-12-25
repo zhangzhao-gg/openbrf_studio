@@ -40,7 +40,7 @@ openbrf-studio --module "$TARGET" --json transfer --request '{"op":"undo"}'
 
 ## 常驻服务
 
-连续查询时，让 Agent 通过 [MCP](https://modelcontextprotocol.io) 连接常驻的 Studio。MOD 只在启动后读取一次，之后单条查询在一毫秒左右返回，而每次启动命令行都要重新打开 MOD。
+连续查询时，让 Agent 通过 [MCP](https://modelcontextprotocol.io) 连接常驻的 Studio。此功能需要从源码构建，官网下载的 v0.2.1 尚未包含。首次查询时打开 MOD，后续查询复用索引。
 
 ```sh
 claude mcp add openbrf-studio -- openbrf-studio --module "$MOD" --game "$GAME" serve
@@ -57,8 +57,8 @@ claude mcp add openbrf-studio -- openbrf-studio --module "$MOD" --game "$GAME" s
 {"batch": [["troop", "42"], ["uses", "texture", "cloth.dds"], ["inspect", "--mesh", "#120"]]}
 ```
 
-- 资源包、文本表或资源目录有变化时，下一条查询会重新读取。
-- 默认只能读写 `--module` 和 `--game` 指定的目录，导出 PNG 的位置也在此范围内，路径使用绝对路径。跨 MOD 迁移的来源用 `serve --allow "$SOURCE"` 放行，可重复。`module` 参数可切换到已放行的其他 MOD。
+- 最多保留最近使用的 4 个 MOD 索引。资源包、配置、文本表或资源目录有变化时，下一次查询或下一批请求会重新读取。
+- 服务通过 `--game` 显式加载本体，只读使用，不自动查找 Steam。默认只允许在 `--module` 目录下操作，导出 PNG 使用绝对路径。跨 MOD 迁移的来源用 `serve --allow "$SOURCE"` 放行，可重复。`module` 参数可切换到已放行的其他 MOD。
 - 同时支持 MCP 2026-07-28 和 2024-11-05 至 2025-11-25 的版本。
 
 ## 找到程序
@@ -147,5 +147,5 @@ openbrf-studio --module "$MOD" render --mesh triangle --mode wire --out mesh.png
 从 v0.2.1 起，`openbrf-studio update check` 直接返回 JSON，不需要 MOD 路径。检查只访问官网版本清单，不上传场景、资源或路径。桌面启动时也会检查。命令行检查失败时保留当前版本，不能把失败当作没有更新。
 
 1. 仅在 `available` 和 `supported` 都为真时，向用户报告 `current`、`latest` 和 `changes`，等待这一次明确同意。返回的确认值不代表用户授权。
-2. 先让用户保存并关闭应用。使用同一程序运行 `openbrf-studio update install --confirm TOKEN`，将 TOKEN 替换为 `confirmation_token`。每次安装都重新核对清单和包摘要。确认失效或安装失败时重新检查，不能擅自重试。
+2. 先让用户保存并关闭应用，已连接 MCP 时也要停止常驻服务。使用同一程序运行 `openbrf-studio update install --confirm TOKEN`，将 TOKEN 替换为 `confirmation_token`。每次安装都重新核对清单和包摘要。确认失效或安装失败时重新检查，不能擅自重试。
 3. 使用 `openbrf-studio --version` 复查。macOS 与 Windows 便携版在原位置旁保留备份，返回 `backup`。Ubuntu DEB 用户需要系统授权，安装由 dpkg 管理。源码构建请单独在仓库更新。

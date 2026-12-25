@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Cargo 身份、官网签名清单、用户明确批准后由 Agent 回传的确认值
- * [OUTPUT]: 无需 MOD 的 update check/install 和只提示的桌面后台检查
+ * [OUTPUT]: 独立 update check/install、桌面检查、桌面与常驻服务共享的运行锁
  * [POS]: CLI 与桌面共用的升级边界，安装细节交给 install
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -189,7 +189,7 @@ fn consume(record: &Path, issued: u128) -> Result<()> {
     Ok(())
 }
 
-fn lock(exclusive: bool) -> Result<fs::File> {
+pub(super) fn lock(exclusive: bool) -> Result<fs::File> {
     let dir = cache()?;
     let file = fs::OpenOptions::new()
         .create(true)

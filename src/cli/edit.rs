@@ -18,7 +18,7 @@ pub struct Edit {
     archive: String,
     /// 省略时只预览，确认后传入上次返回的 token
     #[arg(long, global = true)]
-    apply: Option<String>,
+    pub(super) apply: Option<String>,
     #[command(subcommand)]
     op: Operation,
 }

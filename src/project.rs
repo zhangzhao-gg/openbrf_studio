@@ -1,5 +1,5 @@
 /*
- * [INPUT]: 目录、环境变量与 module.ini
+ * [INPUT]: 目录、是否自动寻找本体、环境变量与 module.ini
  * [OUTPUT]: 资源包顺序及贴图索引
  * [POS]: 解析库的文件定位层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -132,7 +132,7 @@ pub(crate) fn directives(ini: &str) -> impl Iterator<Item = (usize, bool, &str)>
 }
 
 impl Project {
-    pub fn open(dir: &Path, game: Option<&Path>) -> Result<Self> {
+    pub fn open(dir: &Path, game: Option<&Path>, discover: bool) -> Result<Self> {
         let root = dir.canonicalize().context("找不到 MOD 目录")?;
         let mut inputs: Vec<PathBuf> = [
             "module.ini",
@@ -151,15 +151,13 @@ impl Project {
         ]
         .map(|name| root.join(name))
         .into();
-        let data =
-            fs::read(root.join("module.ini")).context("请选择含 module.ini 的 MOD 根目录")?;
-        let ini = String::from_utf8_lossy(&data);
         let game = match game {
             Some(p) => {
                 ensure!(p.join("CommonRes").is_dir(), "本体目录中未找到 CommonRes");
                 Some(p.canonicalize()?)
             }
-            None => find_game(&root),
+            None if discover => find_game(&root),
+            None => None,
         };
         if let Some(game) = &game {
             inputs.extend(["CommonRes", "Textures", "TexturesHD"].map(|name| game.join(name)));
@@ -172,6 +170,9 @@ impl Project {
                 (path, stamp)
             })
             .collect();
+        let data =
+            fs::read(root.join("module.ini")).context("请选择含 module.ini 的 MOD 根目录")?;
+        let ini = String::from_utf8_lossy(&data);
         // OpenBRF 预览始终检查 MOD 的 Textures，不依赖游戏的扫描开关。
         let base = game.as_ref().filter(|g| **g != root);
         let folders = [

@@ -48,7 +48,7 @@
 </p>
 
 - **交给本机 Agent**　桌面端会复制 Skill、程序和项目路径、当前选择及一条只读命令。无需导出 BRF 或上传游戏文件。粘贴前可点按钮旁的箭头检查内容。
-- **连续查询**　让 Agent 以 [MCP 常驻服务](docs/cli.md#常驻服务) 连接 Studio，一次打开 MOD，之后每条查询约一毫秒，也可以成批提交。
+- **连续查询**　源码版支持 [MCP 常驻服务](docs/cli.md#常驻服务)。Agent 可以复用已加载的 MOD，一次提交多条查询。官网下载的 v0.2.1 仍使用 CLI。
 - **分享给协作者**　使用不含个人路径的 [通用 Skill](skills/openbrf-studio/SKILL.md) 或 [下载 Skill 包](https://openbrfstudio.okethan.com/downloads/openbrf-studio-skill.zip)。接收方需要本机程序和对 MOD 的访问权限。
 - **迁移资源**　开发版支持在两个 Studio 窗口间完整复制装备，也可让 Agent 用 [transfer](docs/cli.md#跨-mod-资源迁移) 预览分件、已有 LOD、材质和贴图的变更。物品页可选「无试穿」。
 - **确认修改**　Agent 可以替换已有材质引用、调整贴图通道或变换网格。先预览差异和受影响对象，确认后才写入并备份。游戏本体只读。
@@ -97,7 +97,7 @@ openbrf-studio --module . --json uses texture pol_torso1_n.dds
 
 ## 本地开发
 
-Studio 用 Rust 重写 OpenBRF 的核心读取与编辑功能，用 wgpu 绘制预览，桌面端与命令行共用同一套解析、编辑和渲染逻辑。桌面窗口由 Tauri 2 承载，视口使用 Three.js。
+Studio 用 Rust 重写 OpenBRF 的核心读取与编辑功能，桌面端与命令行共用解析与编辑逻辑。桌面窗口使用 Tauri 2 和 Three.js，源码版的命令行使用 wgpu 无窗口导出 PNG。
 
 准备稳定版 Rust、Node.js 22.12+、npm 和 [Tauri 开发依赖](https://v2.tauri.app/start/prerequisites/)，在仓库根目录执行以下命令。
 

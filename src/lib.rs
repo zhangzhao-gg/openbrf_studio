@@ -1,6 +1,6 @@
 /*
  * [INPUT]: project、brf、warband、transfer、edit、resources 与 dds
- * [OUTPUT]: Catalog 与已解析目录、网格组、序列贴图索引和资源追踪结果
+ * [OUTPUT]: Catalog 的自动定位与指定目录加载、网格组、序列贴图索引和资源追踪结果
  * [POS]: 桌面与 CLI 共享的资源库
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -99,6 +99,7 @@ pub struct Catalog {
     sequences: HashMap<String, usize>,
     root: PathBuf,
     game: Option<PathBuf>,
+    discover_game: bool,
     inputs: Vec<(PathBuf, Option<Stamp>)>,
     links: OnceLock<resources::Links>,
 }
@@ -162,7 +163,16 @@ fn key(name: &str) -> String {
 
 impl Catalog {
     pub fn open(dir: &Path, game: Option<&Path>) -> Result<Self> {
-        let p = project::Project::open(dir, game)?;
+        Self::open_project(dir, game, true)
+    }
+
+    /// 常驻服务只加载启动时明确传入的本体，不查找环境变量或 Steam。
+    pub fn open_explicit(dir: &Path, game: Option<&Path>) -> Result<Self> {
+        Self::open_project(dir, game, false)
+    }
+
+    fn open_project(dir: &Path, game: Option<&Path>, discover_game: bool) -> Result<Self> {
+        let p = project::Project::open(dir, game, discover_game)?;
         let mut meshes = vec![];
         let mut shaders = vec![];
         let mut skeletons = vec![];
@@ -290,6 +300,7 @@ impl Catalog {
             textures: p.textures,
             root: p.root,
             game: p.game,
+            discover_game,
             inputs: p.inputs,
             links: OnceLock::new(),
         })

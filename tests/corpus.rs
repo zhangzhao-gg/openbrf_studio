@@ -489,7 +489,12 @@ fn the_server_answers_like_the_command_line() {
         };
         serde_json::from_slice(&text).unwrap()
     };
-    let mut child = Command::new(program)
+    // CLI 可自动找到本体。常驻服务需显式传入同一目录，确保比较相同的数据源。
+    let mut command = Command::new(program);
+    if let Some(game) = Catalog::open(&module, None).unwrap().directories().1 {
+        command.arg("--game").arg(game);
+    }
+    let mut child = command
         .arg("--module")
         .arg(&module)
         .arg("serve")

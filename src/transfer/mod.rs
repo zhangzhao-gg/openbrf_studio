@@ -1,5 +1,5 @@
 /*
- * [INPUT]: Catalog、资源操作和可选确认令牌
+ * [INPUT]: Catalog 及其本体查找范围、资源操作和可选确认令牌
  * [OUTPUT]: transfer、资源映射与逐文件计划
  * [POS]: 桌面与命令行共用的资源编辑入口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -286,7 +286,13 @@ pub fn transfer(dst: &Catalog, request: &Request, token: Option<&str>) -> Result
         .source
         .as_ref()
         .filter(|p| p.as_path() != dst.root)
-        .map(|p| Catalog::open(p, request.source_game.as_deref().or(dst.game.as_deref())))
+        .map(|p| {
+            Catalog::open_project(
+                p,
+                request.source_game.as_deref().or(dst.game.as_deref()),
+                dst.discover_game,
+            )
+        })
         .transpose()?;
     let src = external.as_ref().unwrap_or(dst);
     let source_stamp = stamp(src)?;
@@ -355,7 +361,7 @@ pub fn transfer(dst: &Catalog, request: &Request, token: Option<&str>) -> Result
         ensure!(t == plan.token, "计划或资源已改变，请重新预览");
         w.job
             .commit(matches!(request.op, Op::Undo | Op::Redo), || {
-                let reopened = Catalog::open(&dst.root, dst.game.as_deref())?;
+                let reopened = Catalog::open_explicit(&dst.root, dst.game.as_deref())?;
                 if w.new
                     && request.op != Op::SaveAs
                     && plan.files.iter().any(|f| f.path.ends_with(".brf"))
@@ -370,7 +376,7 @@ pub fn transfer(dst: &Catalog, request: &Request, token: Option<&str>) -> Result
                     );
                 }
                 if cross && plan.files.iter().any(|f| f.source) {
-                    Catalog::open(&src.root, src.game.as_deref())?;
+                    Catalog::open_explicit(&src.root, src.game.as_deref())?;
                 }
                 Ok(())
             })?;

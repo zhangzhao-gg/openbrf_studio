@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 命令行参数、通用 SKILL.md 和 Catalog
- * [OUTPUT]: 版本检查与确认更新、可复制 Skill、初始网格、兵种或装备选集、资源查询、渲染和编辑结果
+ * [OUTPUT]: 独立更新、MCP 常驻查询、可复制 Skill、初始网格、兵种或装备选集、资源查询、渲染和编辑结果
  * [POS]: 二进制程序入口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -49,6 +49,7 @@ fn run(args: Args) -> Result<()> {
         return Ok(());
     }
     if let Action::Serve { allow } = &action {
+        let _update_guard = update::lock(false)?;
         return cli::serve::serve(
             args.module,
             args.game,

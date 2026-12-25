@@ -1,6 +1,6 @@
 /*
  * [INPUT]: clap 参数与统一的 Catalog
- * [OUTPUT]: 版本检查和更新命令、网格检查、交互预览、出图、查询、试穿、资源迁移与编辑计划
+ * [OUTPUT]: 独立更新命令、MCP 服务、网格检查、交互预览、出图、查询、试穿、资源迁移与编辑计划
  * [POS]: CLI 命令分发层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -105,7 +105,7 @@ pub enum Action {
     },
     /// 在标准输入输出上提供 MCP 服务，供 Agent 连续调用
     Serve {
-        /// 除 --module 和 --game 外允许访问的目录，可重复
+        /// 除 --module 外允许操作的目录（本体只读），可重复
         #[arg(long)]
         allow: Vec<std::path::PathBuf>,
     },
@@ -138,7 +138,7 @@ pub enum Action {
         kind: resources::Reference,
         name: String,
     },
-    /// 检查模型、装备和贴图，--deep 额外解码所有基础网格、贴图和骨骼动画
+    /// 检查模型、装备和贴图，--deep 额外解码基础网格与骨骼动画，校验贴图格式、尺寸和首层长度
     Check {
         #[arg(long)]
         deep: bool,

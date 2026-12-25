@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 合成 MOD 与命令行入口
- * [OUTPUT]: Skill、批量检查、反查、网格形变及错误协议的断言
+ * [OUTPUT]: Skill、常驻服务刷新与更新隔离、批量检查、反查、网格形变及错误协议的断言
  * [POS]: 面向 Agent 的命令行契约测试
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -142,4 +142,59 @@ fn same_name_parts_keep_distinct_materials_in_one_archive_and_lod() {
             .status
             .success()
     );
+}
+
+#[test]
+fn serve_refreshes_projects_and_keeps_updates_separate() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::{Command, Stdio};
+    let dir = tempfile::tempdir().unwrap();
+    let module = dir.path().join("mod");
+    let game = dir.path().join("game");
+    std::fs::create_dir_all(&module).unwrap();
+    std::fs::create_dir_all(game.join("CommonRes")).unwrap();
+    support::fixture(&module);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_openbrf-studio"))
+        .env("WARBAND_DIR", &game)
+        .arg("--module")
+        .arg(&module)
+        .arg("serve")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let mut output = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut call = |tool: &str, arguments: Value| -> Value {
+        let request = json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+            "params":{"name":tool,"arguments":arguments}});
+        writeln!(input, "{request}").unwrap();
+        let reply: Value = serde_json::from_str(&output.next().unwrap().unwrap()).unwrap();
+        serde_json::from_str(reply["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
+    };
+    let scan = json!({"args":["scan"]});
+    let first = call("query", scan.clone());
+    assert_eq!(first["game_found"], false);
+    assert_eq!(first["mesh_count"], 1);
+    std::fs::write(module.join("module.ini"), "load_mod_resource = missing\n").unwrap();
+    let batch = call(
+        "query",
+        json!({"batch":[["scan"],["update","check"],["scan"]]}),
+    );
+    assert_eq!(batch[0]["mesh_count"], 0);
+    assert!(batch[1]["error"].as_str().unwrap().contains("终端"));
+    assert_eq!(batch[0], batch[2]);
+    assert!(call("write", scan)["error"].is_string());
+    assert!(
+        call(
+            "query",
+            json!({"args":["texture","red","--out",module.join("red.png")]})
+        )["error"]
+            .as_str()
+            .unwrap()
+            .contains("只读")
+    );
+    assert!(!module.join("red.png").exists());
+    drop(input);
+    assert!(child.wait().unwrap().success());
 }

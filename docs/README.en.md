@@ -47,7 +47,7 @@ In the example above, the uniform on the right has five parts. The main mesh and
 </p>
 
 - **Work locally.** The clipboard includes program and project paths, selection details, the Skill and a read-only command. Review it with the arrow next to the button before sharing. Studio does not upload the mod.
-- **Query in bulk.** Connect the agent to `openbrf-studio --module <mod> serve`, an [MCP server](cli.md#常驻服务) that opens the mod once and answers each query in about a millisecond.
+- **Query in bulk.** Build from source for the [MCP server](cli.md#常驻服务). It reuses the loaded mod across queries and supports batches. The v0.2.1 download still uses the CLI.
 - **Share the instructions.** The [English Skill](https://openbrfstudio.okethan.com/en/SKILL.md) and its [ZIP package](https://openbrfstudio.okethan.com/downloads/openbrf-studio-skill-en.zip) contain no project paths. The agent needs a local copy of Studio and access to the mod.
 - **Transfer assets in the development build.** Copy a troop’s equipment between Studio windows or preview a [transfer](cli.md#跨-mod-资源迁移) through the CLI. The item viewer also offers a standalone model view. Item and troop definitions stay untouched.
 - **Review edits.** Preview the changes and affected assets before confirming a material reassignment, texture slot change or mesh transform. Confirmed writes back up the archive. Base game assets stay read-only.
@@ -88,7 +88,7 @@ Bring your own Warband installation and mod files. The downloads do not include 
 
 ## Build from source
 
-Studio reimplements the core of OpenBRF in Rust and draws previews with wgpu. The CLI and desktop apps share the same parsing, editing and rendering code. The desktop window uses Tauri 2 with a Three.js viewport.
+Studio reimplements the core of OpenBRF in Rust. The CLI and desktop app share parsing and editing code. The desktop window uses Tauri 2 with a Three.js viewport. The CLI built from source uses wgpu to render PNGs without a window.
 
 Install stable Rust, Node.js 22.12+, npm and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). Run these commands from the repository root.
 

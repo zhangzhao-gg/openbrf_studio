@@ -1,11 +1,11 @@
 # src/
 > L2 | 父级 [项目规范](../AGENTS.md)
 
-- `lib.rs` 通过 Catalog 提供资源索引、已解析的目录和依赖查询。
+- `lib.rs` 通过 Catalog 提供资源索引与依赖查询，常驻模式只加载明确指定的本体。
 - `index.rs` 把资源包的解析结果存到系统缓存目录，按时间戳复用。
 - `stamp.rs` 记录文件大小与时间，判断扫描后是否变化。
 - `parallel.rs` 按输入顺序返回并行任务的结果。
-- [viewport/](viewport/AGENTS.md) 装配场景并用 wgpu 绘制，桌面视口与命令行出图共用。
+- [viewport/](viewport/AGENTS.md) 装配场景并用 wgpu 绘制，用于无窗口导出 PNG，Tauri 视口仍使用 Three.js。
 - `project.rs` 解析 module.ini，定位本体和 MOD 的数据目录。
 - `brf.rs` 解析二进制记录、保留区段与记录边界与首帧包围盒，按需加载网格、顶点色和切线。
 - [brf/](brf/AGENTS.md) 解析骨骼、蒙皮、动画轨道与网格形变，识别同包分件与 LOD。
