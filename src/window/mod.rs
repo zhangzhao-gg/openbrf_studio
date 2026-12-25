@@ -29,7 +29,6 @@ use filter::{Page, exists};
 use model::Model;
 use nsh_base::{SelectItem, SliderValue, Theme, slider, theme};
 use nsh_core::{element::desktop::window as app_window, prelude::*};
-use nsh_engine::Root;
 use nsh_gpu::GpuViewExt;
 #[cfg(target_os = "linux")]
 use nsh_platform_linux as platform;
@@ -60,9 +59,9 @@ pub struct Start {
 static START: Mutex<Option<Start>> = Mutex::new(None);
 
 /// 无界面测试与真实窗口使用同一个根组件。
-pub fn root(start: Start) -> Root {
+pub fn root(start: Start) -> platform::Root {
     *START.lock().unwrap_or_else(PoisonError::into_inner) = Some(start);
-    Root::of::<App>()
+    platform::Root::of::<App>()
 }
 
 /// 双击启动时系统会附带一个控制台窗口，此时程序是其中唯一的进程，将它关闭。

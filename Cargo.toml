@@ -19,10 +19,9 @@ png = "0.18"
 glam = { version = "0.34", optional = true }
 pollster = { version = "1", optional = true }
 log = { version = "0.4", optional = true }
-# nsh 系列的版本必须相同，升级时一起修改
-nsh-base = { version = "=0.11.0", optional = true }
+# nsh 系列的版本必须相同，升级时一起修改。关闭用不到的 JS 引擎、编辑器、图表、终端和 SVG
+nsh-base = { version = "=0.11.0", optional = true, default-features = false }
 nsh-core = { version = "=0.11.0", optional = true }
-nsh-engine = { version = "=0.11.0", optional = true }
 nsh-gpu = { version = "=0.11.0", optional = true }
 wgpu = { version = "30", optional = true, default-features = false, features = ["std", "parking_lot", "wgsl", "dx12", "metal", "vulkan"] }
 zune-jpeg = { version = "0.5", default-features = false, features = ["std"] }
@@ -31,15 +30,16 @@ hex = "0.4"
 ed25519-dalek = "2.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-nsh-platform-linux = { version = "=0.11.0", optional = true, default-features = false, features = ["svg", "shader"] }
+nsh-platform-linux = { version = "=0.11.0", optional = true, default-features = false, features = ["shader"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-nsh-platform-macos = { version = "=0.11.0", optional = true, default-features = false, features = ["svg", "shader"] }
+nsh-platform-macos = { version = "=0.11.0", optional = true, default-features = false, features = ["shader"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-nsh-platform-windows = { version = "=0.11.0", optional = true, default-features = false, features = ["svg", "shader"] }
+nsh-platform-windows = { version = "=0.11.0", optional = true, default-features = false, features = ["shader"] }
 
 [dev-dependencies]
+nsh-engine = "=0.11.0"
 nsh-testing = "=0.11.0"
 
 [build-dependencies]
@@ -52,7 +52,6 @@ desktop = [
     "dep:log",
     "dep:nsh-base",
     "dep:nsh-core",
-    "dep:nsh-engine",
     "dep:nsh-gpu",
     "dep:nsh-platform-linux",
     "dep:nsh-platform-macos",
@@ -75,19 +74,18 @@ sha2 = { opt-level = 1 }
 texpresso = { opt-level = 1 }
 zune-jpeg = { opt-level = 1 }
 
-# 界面和渲染库按体积编译，解析、解码和蒙皮按速度编译
 [profile.release]
 strip = true
-opt-level = "s"
+opt-level = 3
 lto = "thin"
 codegen-units = 1
 
+# 渲染库按体积编译，解析和解码按速度编译
 [profile.release.package]
-openbrf-studio = { opt-level = 3 }
-glam = { opt-level = 3 }
-sha2 = { opt-level = 3 }
-texpresso = { opt-level = 3 }
-zune-jpeg = { opt-level = 3 }
+naga = { opt-level = "s" }
+wgpu = { opt-level = "s" }
+wgpu-core = { opt-level = "s" }
+wgpu-hal = { opt-level = "s" }
 
 [[bench]]
 name = "library"
