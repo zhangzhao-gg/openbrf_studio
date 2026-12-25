@@ -31,6 +31,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::OnceLock,
+    time::{Duration, SystemTime},
 };
 
 #[derive(Serialize, Clone)]
@@ -104,6 +105,7 @@ pub struct Catalog {
     game: Option<PathBuf>,
     discover_game: bool,
     inputs: Vec<(PathBuf, Option<Stamp>)>,
+    opened: SystemTime,
     links: OnceLock<resources::Links>,
 }
 
@@ -178,6 +180,7 @@ impl Catalog {
     }
 
     fn open_project(dir: &Path, game: Option<&Path>, discover_game: bool) -> Result<Self> {
+        let opened = SystemTime::now();
         let p = project::Project::open(dir, game, discover_game)?;
         let mut meshes = vec![];
         let mut shaders = vec![];
@@ -308,16 +311,22 @@ impl Catalog {
             game: p.game,
             discover_game,
             inputs: p.inputs,
+            opened,
             links: OnceLock::new(),
         })
     }
 
-    /// 扫描后资源包、文本表或资源目录是否有变化。
+    /// 扫描后资源包、文本表或资源目录是否有变化。扫描前刚改过的文件可能在
+    /// 同一时间刻度内再次变化而时间戳不变，这时也当作有变化，重新扫描一次。
     pub fn changed(&self) -> bool {
+        // Windows 的系统时钟约 16 毫秒走一格
+        let settled = self.opened - Duration::from_millis(50);
+        let fresh = |s: &Option<Stamp>| s.as_ref().is_some_and(|s| !s.before(settled));
+        let archives = &self.summary.archives;
         self.inputs
             .iter()
-            .any(|(path, stamp)| Stamp::of(path) != *stamp)
-            || self.summary.archives.iter().any(|a| !a.unchanged())
+            .any(|(path, stamp)| fresh(stamp) || Stamp::of(path) != *stamp)
+            || archives.iter().any(|a| fresh(&a.stamp) || !a.unchanged())
     }
 
     /// 当前索引使用的实际路径，包括自动找到的本体目录。
