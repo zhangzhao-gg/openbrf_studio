@@ -54,7 +54,7 @@ impl Clipboard {
         );
         let request: Request = serde_json::from_slice(&fs::read(&self.0)?)?;
         ensure!(
-            matches!(request.op, Op::Copy | Op::Full | Op::Cut)
+            matches!(request.op, Op::Copy | Op::Full | Op::Cut | Op::Action)
                 && request.stamp.is_some()
                 && request.source.is_some(),
             "剪贴板无效"

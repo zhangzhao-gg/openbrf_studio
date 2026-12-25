@@ -5,6 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 
+mod action;
 mod clipboard;
 mod copy;
 mod journal;
@@ -36,6 +37,8 @@ pub enum Op {
     Copy,
     Full,
     Cut,
+    /// 动作及其引用的动画
+    Action,
     Duplicate,
     Rename,
     Delete,
@@ -53,6 +56,7 @@ pub struct Pick {
     pub materials: Vec<usize>,
     pub textures: Vec<usize>,
     pub items: Vec<usize>,
+    pub actions: Vec<usize>,
     pub troop: Option<usize>,
 }
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -181,6 +185,7 @@ pub fn stamp(c: &Catalog) -> Result<String> {
         &c.roster.items,
         &c.roster.troops,
         &c.images,
+        &c.roster.actions,
     ))?))
 }
 
@@ -251,11 +256,35 @@ impl Work<'_> {
         self.job
             .add(false, "module.ini".into(), Some(&before), Some(data))
     }
+    /// 把目标资源包加入计划，新包同时注册到 module.ini。
+    fn store_output(&mut self) -> Result<()> {
+        let mut archives = self.dst.summary.archives.iter();
+        let before = archives
+            .find(|a| a.editable && a.file == self.archive)
+            .map(|a| a.digest())
+            .transpose()?;
+        if !self.new
+            || self.plan.mapping.iter().any(|v| v["action"] != "reuse")
+            || matches!(self.req.op, Op::New | Op::SaveAs)
+        {
+            self.job.add(
+                false,
+                format!("Resource/{}", self.archive),
+                before,
+                Some(self.out.bytes()?),
+            )?;
+            if self.new && self.req.op != Op::SaveAs {
+                self.register()?;
+            }
+        }
+        Ok(())
+    }
     fn build(&mut self) -> Result<()> {
         use Op::*;
         match self.req.op {
             Undo | Redo => return self.job.restore(self.req.op == Redo),
             Rename | Delete | Update => self.local()?,
+            Action => self.actions()?,
             _ => {
                 self.open_output()?;
                 match self.req.op {
@@ -279,28 +308,7 @@ impl Work<'_> {
                     Copy | Full | Duplicate | Cut => self.copy()?,
                     _ => unreachable!(),
                 }
-                let before = self
-                    .dst
-                    .summary
-                    .archives
-                    .iter()
-                    .find(|a| a.editable && a.file == self.archive)
-                    .map(|a| a.digest())
-                    .transpose()?;
-                if !self.new
-                    || self.plan.mapping.iter().any(|v| v["action"] != "reuse")
-                    || matches!(self.req.op, New | SaveAs)
-                {
-                    self.job.add(
-                        false,
-                        format!("Resource/{}", self.archive),
-                        before,
-                        Some(self.out.bytes()?),
-                    )?;
-                    if self.new && self.req.op != SaveAs {
-                        self.register()?;
-                    }
-                }
+                self.store_output()?;
             }
         }
         for (id, bank) in &self.edits {
@@ -338,7 +346,7 @@ pub fn transfer(dst: &Catalog, request: &Request, token: Option<&str>) -> Result
     if cross
         && !matches!(
             request.op,
-            Op::Full | Op::Copy | Op::Cut | Op::Undo | Op::Redo
+            Op::Full | Op::Copy | Op::Cut | Op::Action | Op::Undo | Op::Redo
         )
     {
         bail!("此操作仅支持当前 MOD")

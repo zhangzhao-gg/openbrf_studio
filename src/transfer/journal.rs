@@ -65,7 +65,7 @@ fn hash(v: &Option<Vec<u8>>) -> Option<String> {
     v.as_deref().map(digest)
 }
 fn relative(name: &str) -> Result<()> {
-    if name == "module.ini" {
+    if matches!(name, "module.ini" | "actions.txt") {
         return Ok(());
     }
     let (dir, file) = name.split_once('/').context("无效路径")?;

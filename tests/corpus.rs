@@ -419,6 +419,114 @@ fn a_troop_moves_between_real_modules_and_undoes_cleanly() {
     assert_eq!(fs::read(dir.path().join("module.ini")).unwrap(), ini);
 }
 
+/// 把一个真实 MOD 自带的动作搬进另一个 MOD。脚本按顺序号引用动作，所以原有动作的位置不能变。
+#[test]
+fn actions_move_between_real_modules_and_keep_their_numbers() {
+    let Some(target) = corpus("gekokujo") else {
+        return;
+    };
+    let words = |line: &str| {
+        line.split_whitespace()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    for (name, source) in available() {
+        let from = Catalog::open(&source, None).unwrap();
+        let own = |clip: Option<usize>| {
+            let clip = clip.map(|i| from.animations[i].source);
+            clip.is_some_and(|s| from.summary.archives[s].origin == "mod")
+        };
+        let actions = from.roster.actions.iter().enumerate();
+        let picked: Vec<usize> = actions
+            .filter(|(_, a)| a.variants.iter().all(|v| own(v.clip)))
+            .map(|(i, _)| i)
+            .take(12)
+            .collect();
+        if picked.is_empty() {
+            continue;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        copy(&target.join("Resource"), &dir.path().join("Resource"));
+        fs::copy(target.join("module.ini"), dir.path().join("module.ini")).unwrap();
+        // 目标少一个动作，迁移后应加在末尾
+        let table = fs::read_to_string(target.join("actions.txt")).unwrap();
+        let mut lines: Vec<&str> = table.lines().collect();
+        let missing = from.roster.actions[picked[0]].name.clone();
+        if let Some(at) = lines
+            .iter()
+            .position(|l| words(l).first() == Some(&missing))
+        {
+            let rows: usize = words(lines[at]).last().unwrap().parse().unwrap();
+            lines.drain(at..=at + rows);
+        }
+        let heads = |lines: &[&str]| {
+            let (mut at, mut found) = (1, vec![]);
+            while at < lines.len() {
+                let head = words(lines[at]);
+                at += 1 + head.last().unwrap().parse::<usize>().unwrap();
+                found.push(head[0].clone());
+            }
+            found
+        };
+        let kept = heads(&lines);
+        let total = kept.len().to_string();
+        lines[0] = &total;
+        let before = lines.join("\n") + "\n";
+        fs::write(dir.path().join("actions.txt"), &before).unwrap();
+        let ini = fs::read(dir.path().join("module.ini")).unwrap();
+
+        let to = Catalog::open(dir.path(), None).unwrap();
+        let request: Request = serde_json::from_value(json!({
+            "op": "action", "source": source, "archive": "moved_motions.brf", "create": true,
+            "pick": {"actions": picked}
+        }))
+        .unwrap();
+        let plan = transfer(&to, &request, None).unwrap();
+        assert_eq!(
+            fs::read_to_string(dir.path().join("actions.txt")).unwrap(),
+            before,
+            "{name} 预览不应写入"
+        );
+        transfer(&to, &request, json!(plan)["token"].as_str()).unwrap();
+
+        let after = fs::read_to_string(dir.path().join("actions.txt")).unwrap();
+        let after: Vec<&str> = after.lines().collect();
+        let numbered = heads(&after);
+        assert_eq!(numbered[..kept.len()], kept, "{name} 原有动作的顺序号不变");
+        assert_eq!(after[0].trim(), numbered.len().to_string());
+        assert_eq!(numbered[kept.len()], missing, "{name} 新动作接在末尾");
+        let moved = Catalog::open(dir.path(), None).unwrap();
+        for &i in &picked {
+            let old = &from.roster.actions[i];
+            let new = moved
+                .roster
+                .actions
+                .iter()
+                .find(|a| a.name == old.name)
+                .unwrap();
+            assert_eq!(new.variants.len(), old.variants.len());
+            for (a, b) in new.variants.iter().zip(&old.variants) {
+                assert_eq!((a.start, a.end, a.seconds), (b.start, b.end, b.seconds));
+                let (a, b) = (a.clip.expect("动画随动作迁移"), b.clip.unwrap());
+                let (a, b) = (moved.clip(a).unwrap(), from.clip(b).unwrap());
+                assert_eq!(a.rotations, b.rotations, "{name} {}", old.name);
+                assert_eq!(a.translation, b.translation, "{name} {}", old.name);
+            }
+        }
+        eprintln!("{name}：迁移 {} 个动作", picked.len());
+
+        let undo: Request = serde_json::from_value(json!({"op": "undo"})).unwrap();
+        let plan = transfer(&moved, &undo, None).unwrap();
+        transfer(&moved, &undo, json!(plan)["token"].as_str()).unwrap();
+        assert_eq!(
+            fs::read_to_string(dir.path().join("actions.txt")).unwrap(),
+            before
+        );
+        assert_eq!(fs::read(dir.path().join("module.ini")).unwrap(), ini);
+        assert!(!dir.path().join("Resource/moved_motions.brf").exists());
+    }
+}
+
 /// The Last Days 的 uruk_meshes.brf 含有非有限坐标，其余资源仍可使用。
 #[test]
 fn a_module_with_a_broken_mesh_still_opens() {
