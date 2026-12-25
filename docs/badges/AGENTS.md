@@ -8,4 +8,6 @@
 - `stack.svg` 桌面应用的技术栈。
 - `agent.svg` 可使用的 Agent 接口和调用说明。
 
+2026-12-25 同步 0.2.1 预览版标签。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
