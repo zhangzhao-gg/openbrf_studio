@@ -79,13 +79,14 @@ pub struct Request {
     pub name: Option<String>,
     pub file: Option<PathBuf>,
     pub material: Option<String>,
-    /// SMD 对应的骨架，省略时按骨骼名称判断
-    pub skeleton: Option<String>,
     pub shader: Option<String>,
     pub maps: Option<[String; 5]>,
     pub flags: Option<u32>,
     pub specular: Option<[f32; 4]>,
     pub warband: Option<bool>,
+    /// SMD 对应的骨架，省略时按骨骼名称判断。请求可以写成数组，新字段只加在末尾并带默认值
+    #[serde(default)]
+    pub skeleton: Option<String>,
 }
 impl Request {
     pub fn new(op: Op) -> Self {
@@ -100,12 +101,12 @@ impl Request {
             name: None,
             file: None,
             material: None,
-            skeleton: None,
             shader: None,
             maps: None,
             flags: None,
             specular: None,
             warband: None,
+            skeleton: None,
         }
     }
 }
