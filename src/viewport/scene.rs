@@ -34,6 +34,29 @@ impl Orientation {
     }
 }
 
+/// 尚未写入的修改，只影响预览。
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Draft {
+    /// 网格改用的材质名，以及同名定义中的第几份。
+    pub material: Option<(usize, String, usize)>,
+    /// 网格的一个材质通道改用另一张贴图，`none` 表示清空。
+    pub map: Option<(usize, String, String)>,
+    /// 网格的缩放、位移和旋转角度。
+    pub transform: Option<(usize, f32, [f32; 3], [f32; 3])>,
+}
+
+/// 贴图的查看方式。
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum Channel {
+    #[default]
+    Rgba,
+    Rgb,
+    Red,
+    Green,
+    Blue,
+    Alpha,
+}
+
 pub(super) struct Look {
     pub flags: u32,
     pub gloss: [f32; 4],
@@ -78,6 +101,8 @@ pub struct Scene {
     pub oblique: bool,
     /// 单独查看的物品按轮廓取景。
     pub item: bool,
+    /// 立在地面上。平铺的贴图不显示地面网格。
+    pub ground: bool,
     /// 与手持武器相称的默认动作。
     pub action: &'static str,
     pub warnings: Vec<String>,
@@ -152,6 +177,9 @@ struct Request {
     frame: u32,
     blend: Vec<(u32, f32)>,
     material: String,
+    definition: usize,
+    map: Option<(String, String)>,
+    transform: Option<(f32, [f32; 3], [f32; 3])>,
     weld: bool,
 }
 
@@ -162,11 +190,18 @@ struct Loaded {
 }
 
 impl Catalog {
-    fn look(&self, source: usize, material: &str) -> Option<Look> {
-        let m = self.candidates(source, material).into_iter().next()?;
+    fn look(&self, r: &Request) -> Option<Look> {
+        let source = self.meshes[r.mesh].source;
+        let m = self
+            .candidates(source, &r.material)
+            .into_iter()
+            .nth(r.definition)?;
         let path = |slot: &str| {
-            let map = m.maps.iter().find(|map| map.slot == slot)?;
-            self.texture_path(source, map.name).cloned()
+            let name = match &r.map {
+                Some((changed, name)) if changed == slot => name,
+                _ => m.maps.iter().find(|map| map.slot == slot)?.name,
+            };
+            self.texture_path(source, name).cloned()
         };
         let specular = path("specular");
         Some(Look {
@@ -182,7 +217,14 @@ impl Catalog {
 
     fn load(&self, requests: &[Request], warnings: &mut Vec<String>) -> Vec<Option<Loaded>> {
         let loaded = parallel::map(requests, |r| {
-            let mut g = self.preview_geometry(r.mesh, r.frame, &r.blend)?;
+            let mut g = match r.transform {
+                Some((scale, offset, rotate)) => {
+                    let m = &self.meshes[r.mesh];
+                    let path = &self.summary.archives[m.source].path;
+                    m.record.transformed(path, scale, offset, rotate)?
+                }
+                None => self.preview_geometry(r.mesh, r.frame, &r.blend)?,
+            };
             ensure!(!g.indices.is_empty(), "空网格");
             if g.tangents.is_empty() {
                 tangents(&mut g);
@@ -193,7 +235,7 @@ impl Catalog {
             Ok::<_, anyhow::Error>(Loaded {
                 mesh: r.mesh,
                 geometry: Arc::new(g),
-                look: self.look(self.meshes[r.mesh].source, &r.material),
+                look: self.look(r),
             })
         });
         loaded
@@ -246,15 +288,28 @@ impl Catalog {
 
     /// 按文件坐标合看一组网格。
     pub fn mesh_scene(&self, ids: &[usize]) -> Result<Scene> {
+        self.mesh_scene_with(ids, &Draft::default())
+    }
+
+    /// 合看网格，并套用尚未写入的修改。
+    pub fn mesh_scene_with(&self, ids: &[usize], draft: &Draft) -> Result<Scene> {
         let requests = ids
             .iter()
             .map(|&mesh| {
                 let record = &self.meshes.get(mesh).context("无此网格")?.record;
+                let material = draft.material.as_ref().filter(|m| m.0 == mesh);
+                let map = draft.map.as_ref().filter(|m| m.0 == mesh);
                 Ok(Request {
                     mesh,
                     frame: 0,
                     blend: vec![],
-                    material: record.material.clone(),
+                    material: material.map_or(&record.material, |m| &m.1).clone(),
+                    definition: material.map_or(0, |m| m.2),
+                    map: map.map(|m| (m.1.clone(), m.2.clone())),
+                    transform: draft
+                        .transform
+                        .filter(|t| t.0 == mesh)
+                        .map(|t| (t.1, t.2, t.3)),
                     weld: false,
                 })
             })
@@ -289,16 +344,32 @@ impl Catalog {
             orientation: Orientation::Standard,
             oblique: false,
             item: false,
+            ground: true,
             action: "bind",
             warnings,
         })
     }
 
     /// 把一张贴图平铺成按比例缩放的平面。
-    pub fn texture_scene(&self, id: usize) -> Result<Scene> {
+    pub fn texture_scene(&self, id: usize, channel: Channel) -> Result<Scene> {
         let image = self.images.get(id).context("贴图编号无效")?;
         let path = image.path.clone().context("未匹配 DDS 文件")?;
-        let texture = dds::Surface::open(&path)?.texture()?;
+        let texture = match channel {
+            Channel::Rgba => dds::Surface::open(&path)?.texture()?,
+            _ => {
+                let mut texture = dds::Surface::open(&path)?.pixels()?;
+                for p in texture.bytes.as_chunks_mut::<4>().0 {
+                    *p = match channel {
+                        Channel::Rgba | Channel::Rgb => [p[0], p[1], p[2], 255],
+                        Channel::Red => [p[0], p[0], p[0], 255],
+                        Channel::Green => [p[1], p[1], p[1], 255],
+                        Channel::Blue => [p[2], p[2], p[2], 255],
+                        Channel::Alpha => [p[3], p[3], p[3], 255],
+                    };
+                }
+                texture
+            }
+        };
         let (w, h) = (texture.width as f32, texture.height as f32);
         let (x, y) = (w / w.max(h) / 2., h / w.max(h) / 2.);
         let geometry = Geometry {
@@ -335,6 +406,7 @@ impl Catalog {
             orientation: Orientation::Helmet,
             oblique: false,
             item: true,
+            ground: false,
             action: "bind",
             warnings: vec![],
         })
@@ -392,6 +464,9 @@ impl Catalog {
                     .material
                     .clone()
                     .unwrap_or_else(|| self.meshes[p.mesh].record.material.clone()),
+                definition: 0,
+                map: None,
+                transform: None,
                 weld: p.mirror && p.slot == "face",
             })
             .collect();
@@ -455,6 +530,7 @@ impl Catalog {
             orientation: Orientation::Standard,
             oblique: false,
             item: false,
+            ground: true,
             action,
             warnings,
         })
@@ -472,6 +548,17 @@ impl Catalog {
             .filter(|a| a.variants.iter().any(|s| self.fits(s, bones)))
             .map(|a| a.name.clone())
             .collect()
+    }
+
+    /// 动作的每个变体能否用于场景里的人物。
+    pub fn variants(&self, scene: &Scene, action: &str) -> Vec<bool> {
+        let (Some(bones), Some(row)) = (
+            scene.bones().0,
+            self.roster.actions.iter().find(|a| a.name == action),
+        ) else {
+            return vec![];
+        };
+        row.variants.iter().map(|s| self.fits(s, bones)).collect()
     }
 
     fn fits(&self, row: &crate::warband::Sequence, bones: usize) -> bool {
@@ -579,11 +666,16 @@ impl Scene {
     }
 
     /// 人物与坐骑在同一动作下的轨道，供连续播放。
-    pub fn motions(&mut self, catalog: &Catalog, action: &str) -> (Option<Motion>, Option<Motion>) {
+    pub fn motions(
+        &mut self,
+        catalog: &Catalog,
+        action: &str,
+        variant: Option<usize>,
+    ) -> (Option<Motion>, Option<Motion>) {
         let (Some(bones), true) = (self.bones().0, action != "bind") else {
             return (None, None);
         };
-        match catalog.motion(action, bones, None) {
+        match catalog.motion(action, bones, variant) {
             Ok(motion) => (Some(motion), self.steed(catalog, action)),
             Err(e) => {
                 self.warnings.push(e.to_string());

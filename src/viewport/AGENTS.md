@@ -7,5 +7,6 @@
 - `gpu.rs` 管理管线、几何与贴图缓存，把一帧编码到目标贴图。块压缩贴图原样上传。
 - `shader.wgsl` 按 [预览约定](../../docs/rendering.md) 着色。
 - `offscreen.rs` 在没有窗口时出图。
+- `tests.rs` 用真实 MOD 检查取景、拾取、动作插值和动作选择。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md

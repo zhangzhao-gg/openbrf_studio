@@ -41,7 +41,7 @@ pub struct Mesh {
     stride: usize,
 }
 
-#[derive(Serialize, Debug)]
+#[derive(Serialize, Clone, Debug)]
 pub struct Material {
     pub name: String,
     pub shader: String,

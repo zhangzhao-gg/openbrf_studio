@@ -45,6 +45,18 @@ impl Camera {
         )
     }
 
+    /// 正对平铺的贴图，让一个纹素占一个像素。`texels` 是贴图长边，`pixels` 是视口高度。
+    pub fn exact(&mut self, texels: f32, pixels: f32) {
+        let tan = (self.fov.to_radians() / 2.).tan();
+        let away = (self.eye - self.target).normalize_or(Vec3::Z);
+        let distance = pixels / (2. * tan * texels);
+        self.range.0 = self.range.0.min(distance);
+        self.range.1 = self.range.1.max(distance);
+        self.near = self.near.min(distance / 2.);
+        self.far = self.far.max(distance * 2.);
+        self.eye = self.target + away * distance;
+    }
+
     // 正上或正下方看时改用 Z 轴定向。
     fn up(&self) -> Vec3 {
         let d = (self.target - self.eye).normalize_or(Vec3::NEG_Z);
