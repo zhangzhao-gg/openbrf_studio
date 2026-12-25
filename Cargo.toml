@@ -18,7 +18,7 @@ texpresso = "2"
 png = "0.18"
 glam = { version = "0.34", optional = true }
 pollster = { version = "1", optional = true }
-log = { version = "0.4", optional = true }
+log = { version = "0.4", optional = true, features = ["std"] }
 # nsh 系列的版本必须相同，升级时一起修改。关闭用不到的 JS 引擎、编辑器、图表、终端和 SVG
 nsh-base = { version = "=0.11.0", optional = true, default-features = false }
 nsh-core = { version = "=0.11.0", optional = true }
