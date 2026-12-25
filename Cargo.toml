@@ -75,18 +75,19 @@ sha2 = { opt-level = 1 }
 texpresso = { opt-level = 1 }
 zune-jpeg = { opt-level = 1 }
 
+# 界面和渲染库按体积编译，解析、解码和蒙皮按速度编译
 [profile.release]
 strip = true
-opt-level = 3
+opt-level = "s"
 lto = "thin"
 codegen-units = 1
 
-# 渲染库按体积编译，解析和解码按速度编译
 [profile.release.package]
-naga = { opt-level = "s" }
-wgpu = { opt-level = "s" }
-wgpu-core = { opt-level = "s" }
-wgpu-hal = { opt-level = "s" }
+openbrf-studio = { opt-level = 3 }
+glam = { opt-level = 3 }
+sha2 = { opt-level = 3 }
+texpresso = { opt-level = 3 }
+zune-jpeg = { opt-level = 3 }
 
 [[bench]]
 name = "library"
