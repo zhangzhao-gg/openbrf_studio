@@ -3,6 +3,7 @@
 
 - `corpus.rs` 在公开的真实 MOD 上核对几何、动作、贴图、写回、跨 MOD 迁移、损坏文件和常驻服务。语料由 [scripts/](../scripts/AGENTS.md) 下载，缺少时跳过。
 - `facts/` 保存独立实现从真实 MOD 得出的摘要、数量和统计值，不含游戏资源。
+- `helmets.rs` 在真实头盔上制造挂接错误，核对诊断和修正结果，并确认公开 MOD 没有误报。
 - `smd.rs` 核对 SMD 导出的数值和骨骼姿势，以及导入后的形状、权重、动画和拒绝条件。
 - `reference/smd.py` 用 numpy 直接从 BRF 计算 SMD 应有的数值，写入 `facts/smd.json`。
 - `reference/facts.py` 生成 `facts/`。BRF 按公开模板读取，DDS 由 Pillow 解码，不依赖本项目代码。

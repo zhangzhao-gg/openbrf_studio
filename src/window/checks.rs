@@ -29,6 +29,7 @@ fn label(kind: &str) -> &'static str {
         "archive" => "资源包无法解析",
         "missing_mesh" => "模型缺失",
         "loadout" => "穿戴提示",
+        "helmet" => "头盔错位",
         "missing_dds" => "贴图未匹配",
         "missing_frame" => "序列缺帧",
         "geometry" => "网格异常",
@@ -57,6 +58,19 @@ fn describe(c: &Library, row: &Value, materials: &HashMap<&str, usize>) -> Issue
                 format!("{name}  #{id} · {role} → {}", word("model")),
                 Some((Page::Item, id)),
             )
+        }
+        "helmet" => {
+            let id = number("item");
+            let name = &c.roster.items[id].name;
+            let mut text = format!("{name}  #{id} · {}", word("error"));
+            if let Some(fix) = row["fix"].as_object() {
+                let list = |key: &str| {
+                    let values = fix[key].as_array().into_iter().flatten();
+                    values.map(Value::to_string).collect::<Vec<_>>().join(", ")
+                };
+                text += &format!("，旋转 {}，平移 {}", list("rotate"), list("offset"));
+            }
+            (text, Some((Page::Item, id)))
         }
         "loadout" => {
             let id = number("troop");

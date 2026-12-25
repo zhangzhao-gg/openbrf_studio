@@ -59,6 +59,8 @@ scripts/corpus.sh gekokujo undead-calradia
 scripts/check.sh
 ```
 
+2026-12-25 资源检查指出会错位的头盔，并给出修正变换。
+
 2026-12-25 支持用 SMD 导出和导入蒙皮模型与动画，骨骼按名称对应。
 
 2026-12-25 支持迁移动作及其动画，读取骑砍 1 格式的动作头。
