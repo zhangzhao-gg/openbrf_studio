@@ -1,7 +1,7 @@
 /*
  * [INPUT]: 网格选集、Catalog 与试穿参数
  * [OUTPUT]: 角色、无试穿物品或网格的 PNG 与结构化结果
- * [POS]: Agent 出图命令，不需要窗口和 WebView
+ * [POS]: Agent 出图命令，不需要窗口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 use super::{OutfitArgs, mesh::MeshArgs};

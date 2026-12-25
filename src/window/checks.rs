@@ -1,0 +1,359 @@
+/*
+ * [INPUT]: 资源检查报告、深度检查的进度与取消
+ * [OUTPUT]: 按类型分组、可以定位到记录的问题清单
+ * [POS]: 窗口的完整性检查入口
+ * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+ */
+use super::{
+    dialogs::Dialog,
+    filter::Page,
+    model::{Library, Model},
+    widgets::{action, muted, rule},
+};
+use crate::resources::{Scan, check_with_scan};
+use nsh_base::theme;
+use nsh_core::prelude::*;
+use serde_json::Value;
+use std::{collections::HashMap, sync::Arc, time::Duration};
+
+#[derive(Clone, PartialEq, Debug)]
+struct Issue {
+    text: String,
+    place: Option<(Page, usize)>,
+}
+
+type Groups = Vec<(&'static str, Vec<Issue>)>;
+
+fn label(kind: &str) -> &'static str {
+    match kind {
+        "archive" => "资源包无法解析",
+        "missing_mesh" => "模型缺失",
+        "loadout" => "穿戴提示",
+        "missing_dds" => "贴图未匹配",
+        "missing_frame" => "序列缺帧",
+        "geometry" => "网格异常",
+        "animation" => "动作异常",
+        "texture" => "贴图解码失败",
+        _ => "其他",
+    }
+}
+
+fn describe(c: &Library, row: &Value, materials: &HashMap<&str, usize>) -> Issue {
+    let word = |key: &str| row[key].as_str().unwrap_or_default();
+    let number = |key: &str| row[key].as_u64().unwrap_or_default() as usize;
+    let (text, place) = match word("type") {
+        "archive" => (format!("{} · {}", word("file"), word("error")), None),
+        "missing_mesh" => {
+            let id = number("item");
+            let role = match word("role") {
+                "default" => "默认",
+                "carry" => "背负",
+                "projectile" => "飞行",
+                "inventory" => "库存",
+                role => role,
+            };
+            let name = &c.roster.items[id].name;
+            (
+                format!("{name}  #{id} · {role} → {}", word("model")),
+                Some((Page::Item, id)),
+            )
+        }
+        "loadout" => {
+            let id = number("troop");
+            let notes: Vec<_> = row["warnings"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
+            let name = &c.roster.troops[id].name;
+            (
+                format!("{name}  #{id} · {}", notes.join("，")),
+                Some((Page::Troop, id)),
+            )
+        }
+        "missing_frame" => (
+            format!("{}_{}.dds", word("name"), number("frame")),
+            Some((Page::Texture, number("index"))),
+        ),
+        "missing_dds" => (
+            format!("{} → {}", word("material"), word("name")),
+            materials
+                .get(word("material"))
+                .map(|&id| (Page::Material, id)),
+        ),
+        "geometry" => {
+            let id = number("mesh");
+            (
+                format!("{} · {}", c.meshes[id].record.name, word("error")),
+                Some((Page::Mesh, id)),
+            )
+        }
+        "texture" => (
+            format!("{} · {}", word("file"), word("error")),
+            Some((Page::Texture, number("index"))),
+        ),
+        "animation" => (
+            format!(
+                "{} · {}",
+                c.animations[number("index")].record.name,
+                word("error")
+            ),
+            None,
+        ),
+        _ => (row.to_string(), None),
+    };
+    Issue { text, place }
+}
+
+fn arrange(c: &Library, report: &Value) -> Groups {
+    let mut groups: Groups = vec![];
+    let mut push =
+        |name: &'static str, issue: Issue| match groups.iter_mut().find(|(n, _)| *n == name) {
+            Some((_, list)) => list.push(issue),
+            None => groups.push((name, vec![issue])),
+        };
+    let mut materials = HashMap::new();
+    for (id, m) in c.materials().enumerate() {
+        materials.entry(m.record.name.as_str()).or_insert(id);
+    }
+    let list = |key: &str| report[key].as_array().into_iter().flatten();
+    for row in list("issues") {
+        let name = label(row["type"].as_str().unwrap_or_default());
+        push(name, describe(c, row, &materials));
+    }
+    for note in list("missing_packages").chain(list("warnings")) {
+        let text = note
+            .as_str()
+            .map_or_else(|| note.to_string(), str::to_owned);
+        push("加载提示", Issue { text, place: None });
+    }
+    let ids = |key: &str| {
+        list(key)
+            .filter_map(Value::as_u64)
+            .map(|i| i as usize)
+            .collect::<Vec<_>>()
+    };
+    for id in ids("unmatched_texture_ids") {
+        let text = c.images[id].name.clone();
+        let place = Some((Page::Texture, id));
+        push("贴图定义缺文件", Issue { text, place });
+    }
+    for id in ids("unresolved_mesh_ids") {
+        let m = &c.meshes[id].record;
+        let text = format!("{} → {}", m.name, m.material);
+        let place = Some((Page::Mesh, id));
+        push("未解析材质", Issue { text, place });
+    }
+    for id in ids("empty_mesh_ids") {
+        let text = c.meshes[id].record.name.clone();
+        let place = Some((Page::Mesh, id));
+        push("空网格", Issue { text, place });
+    }
+    groups
+}
+
+pub fn open(model: Model) {
+    model.dialog.set(Some(Dialog::Checks));
+}
+
+#[derive(Clone, PartialEq, Default)]
+struct Progress {
+    running: bool,
+    done: u64,
+    total: u64,
+}
+
+#[derive(Clone, PartialEq)]
+enum Line {
+    Group(&'static str, usize, bool),
+    Issue(Issue),
+}
+
+pub fn view(model: Model) -> View {
+    let row = nsh_core::prelude::view;
+    let Some(c) = model.current() else {
+        return row();
+    };
+    let groups = signal(None::<Arc<Groups>>);
+    let opened = signal(Vec::<&'static str>::new());
+    let progress = signal(Progress::default());
+    let note = signal("正在检查引用和兵种默认装备…".to_owned());
+    let active = stored(None::<Arc<Scan>>);
+    let run = {
+        let c = c.clone();
+        move |deep: bool| {
+            let scan = deep.then(|| Arc::new(Scan::default()));
+            active.replace(scan.clone());
+            progress.set(Progress {
+                running: deep,
+                ..Progress::default()
+            });
+            let library = c.clone();
+            spawn(async move {
+                let start = std::time::Instant::now();
+                let watched = scan.clone();
+                let ticker = watched.map(|scan| {
+                    set_interval(Duration::from_millis(120), move || {
+                        let now = scan.progress();
+                        progress.update(|p| {
+                            p.done = now["done"].as_u64().unwrap_or_default();
+                            p.total = now["total"].as_u64().unwrap_or_default();
+                        });
+                    })
+                });
+                let shown = library.clone();
+                let result = blocking(move || {
+                    let report = check_with_scan(&library, scan.as_deref())?;
+                    Ok::<_, anyhow::Error>(arrange(&library, &report))
+                })
+                .await;
+                if let Some(ticker) = ticker {
+                    ticker.cancel();
+                }
+                progress.set(Progress::default());
+                note.set(match result.map_err(anyhow::Error::from).flatten() {
+                    Ok(found) => {
+                        let summary = &shown.summary;
+                        let count: usize = found.iter().map(|g| g.1.len()).sum();
+                        groups.set(Some(Arc::new(found)));
+                        let time = if deep {
+                            format!("深度检查用时 {} 毫秒", start.elapsed().as_millis())
+                        } else {
+                            "尚未逐个解码".to_owned()
+                        };
+                        format!(
+                            "{} 个网格 · {} 个 DDS · {} 段动画　·　{count} 项提示　·　{time}",
+                            summary.mesh_count,
+                            summary.dds_count,
+                            shown.animations.len()
+                        )
+                    }
+                    Err(e) => format!("{e:#}"),
+                });
+            });
+        }
+    };
+    run(false);
+    // 关闭对话框时停止检查
+    cleanup(move || {
+        if let Some(scan) = active.get() {
+            scan.cancel();
+        }
+    });
+    let lines = computed(move || {
+        let mut lines = vec![];
+        for (name, issues) in groups.get().iter().flat_map(|g| g.iter()) {
+            let open = opened.with(|o| o.contains(name));
+            lines.push(Line::Group(name, issues.len(), open));
+            if open {
+                lines.extend(issues.iter().cloned().map(Line::Issue));
+            }
+        }
+        lines
+    });
+    let busy = move || progress.with(|p| p.running);
+    row()
+        .flex_shrink(1.)
+        .child(
+            row()
+                .gap(px(4.))
+                .px(px(18.))
+                .py(px(10.))
+                .child(muted(move || note.get()))
+                .child(muted(
+                    "未解析材质和空网格可能用于脚本或占位。点击条目可以定位，检查不会修改文件。"
+                        .to_owned(),
+                )),
+        )
+        .child(rule())
+        .child(
+            list(
+                move || lines.with(Vec::len),
+                move |at| {
+                    line(model, opened, move || {
+                        lines.with(|l| l.get(at.index()).cloned())
+                    })
+                },
+            )
+            .estimated_item_size(px(30.))
+            .label("检查结果")
+            .h(px(420.)),
+        )
+        .child(rule())
+        .child(
+            row()
+                .flex_row()
+                .items_center()
+                .gap(px(12.))
+                .px(px(14.))
+                .py(px(10.))
+                .child(action(
+                    move || {
+                        if busy() {
+                            "取消检查"
+                        } else {
+                            "深度检查网格、贴图与动画"
+                        }
+                        .to_owned()
+                    },
+                    || true,
+                    move || {
+                        if untracked(busy) {
+                            if let Some(scan) = active.get() {
+                                scan.cancel();
+                            }
+                        } else {
+                            run(true);
+                        }
+                    },
+                ))
+                .child(when(busy, move || {
+                    muted(move || {
+                        progress.with(|p| match p.total {
+                            0 => "准备检查…".to_owned(),
+                            total => format!("已检查 {} / {total} 项", p.done),
+                        })
+                    })
+                    .tabular_nums()
+                })),
+        )
+}
+
+fn line(
+    model: Model,
+    opened: Signal<Vec<&'static str>>,
+    line: impl Fn() -> Option<Line> + Copy + 'static,
+) -> View {
+    let title = move || match line() {
+        Some(Line::Group(name, count, open)) => {
+            format!("{}　{name} · {count}", if open { "▾" } else { "▸" })
+        }
+        Some(Line::Issue(issue)) => issue.text + if issue.place.is_some() { "  ↗" } else { "" },
+        None => String::new(),
+    };
+    let group = move || matches!(line(), Some(Line::Group(..)));
+    nsh_core::prelude::view()
+        .h(px(30.))
+        .justify_center()
+        .pl(move || px(if group() { 18. } else { 40. }))
+        .pr(px(18.))
+        .hover(|s| s.bg(move || theme().secondary))
+        .on_press(move || match untracked(line) {
+            Some(Line::Group(name, ..)) => {
+                opened.update(|o| match o.iter().position(|n| *n == name) {
+                    Some(i) => drop(o.remove(i)),
+                    None => o.push(name),
+                })
+            }
+            Some(Line::Issue(Issue {
+                place: Some((page, id)),
+                ..
+            })) => {
+                model.dialog.set(None);
+                model.go(page, Some(id));
+            }
+            _ => {}
+        })
+        .child(text(title).text_sm().number_of_lines(1))
+}

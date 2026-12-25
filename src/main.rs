@@ -8,13 +8,9 @@ use anyhow::{Context, Result};
 use clap::Parser;
 mod cli;
 use cli::Action;
-use openbrf_studio::Catalog;
+use openbrf_studio::{Catalog, SKILL};
 use std::path::PathBuf;
-#[cfg(feature = "desktop")]
-mod desktop;
 mod update;
-
-const SKILL: &str = include_str!("../skills/openbrf-studio/SKILL.md");
 
 #[derive(Parser)]
 #[command(version, about = "OpenBRF Studio · 战团资源浏览器")]
@@ -40,7 +36,7 @@ fn run(args: Args) -> Result<()> {
     }
     let Some(action) = args.action else {
         #[cfg(feature = "desktop")]
-        return desktop::launch(args.module, args.game, None);
+        return open_window(args.module, args.game, None);
         #[cfg(not(feature = "desktop"))]
         anyhow::bail!("请指定命令，使用 --help 查看列表");
     };
@@ -70,20 +66,25 @@ fn run(args: Args) -> Result<()> {
     else {
         return action.run(&cat, args.json);
     };
-    let actor = match (troop, item) {
-        (Some(t), _) => Some(serde_json::json!({"page":"troop","id":cat.roster.troop_id(&t)?})),
-        (_, Some(i)) => Some(serde_json::json!({"page":"item","id":cat.roster.item_id(&i)?})),
-        _ => None,
-    };
-    let ids = if actor.is_none() {
-        meshes.resolve(&cat)?
-    } else {
-        vec![]
+    let view = match (troop, item) {
+        (Some(t), _) => serde_json::json!({"page":"troop","id":cat.roster.troop_id(&t)?}),
+        (_, Some(i)) => serde_json::json!({"page":"item","id":cat.roster.item_id(&i)?}),
+        _ => serde_json::json!({"page":"mesh","ids":meshes.resolve(&cat)?}),
     };
     #[cfg(feature = "desktop")]
-    return desktop::launch(args.module, args.game, Some((cat, (ids, actor))));
+    return open_window(args.module, args.game, Some(view));
     #[cfg(not(feature = "desktop"))]
-    cli::window::open(&cat, &ids, actor)
+    anyhow::bail!("此构建不含窗口，无法显示 {view}，请使用 render 导出 PNG")
+}
+/// 窗口打开期间持有更新锁，避免程序被替换。
+#[cfg(feature = "desktop")]
+fn open_window(
+    module: Option<PathBuf>,
+    game: Option<PathBuf>,
+    view: Option<serde_json::Value>,
+) -> Result<()> {
+    let _update_guard = update::desktop(false)?;
+    openbrf_studio::window::launch(openbrf_studio::window::Start { module, game, view })
 }
 fn main() {
     let args = Args::parse();

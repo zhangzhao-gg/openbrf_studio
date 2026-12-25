@@ -17,6 +17,9 @@ pub mod transfer;
 #[cfg(feature = "render")]
 pub mod viewport;
 pub mod warband;
+#[cfg(feature = "desktop")]
+pub mod window;
+
 use anyhow::{Context, Result, ensure};
 pub use brf::{
     Animation, Bone, Bounds, Clip, Geometry, Material, Mesh, MeshFamily, MeshLevel, Skeleton,
@@ -30,7 +33,7 @@ use std::{
     sync::OnceLock,
 };
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 pub struct Source {
     pub file: String,
     pub origin: &'static str,
@@ -63,7 +66,7 @@ impl Source {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 pub struct Entry<T> {
     pub source: usize,
     #[serde(flatten)]
@@ -103,6 +106,9 @@ pub struct Catalog {
     inputs: Vec<(PathBuf, Option<Stamp>)>,
     links: OnceLock<resources::Links>,
 }
+
+/// 供 Agent 使用的通用说明，不含本机路径。
+pub const SKILL: &str = include_str!("../skills/openbrf-studio/SKILL.md");
 
 pub const MAP_NAMES: [&str; 5] = ["diffuse", "diffuse2", "normal", "environment", "specular"];
 

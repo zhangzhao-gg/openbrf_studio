@@ -8,6 +8,17 @@ use crate::{Catalog, dds, key};
 use anyhow::{Context, Result, ensure};
 use std::{fs::File, path::Path};
 
+/// 资源名来自 MOD 文件，只保留文字、数字、横线和下划线作为建议的文件名。
+pub fn png_name(name: &str) -> String {
+    let safe: String = name
+        .chars()
+        .filter(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
+        .take(80)
+        .collect();
+    let stem = if safe.is_empty() { "preview" } else { &safe };
+    format!("{stem}.png")
+}
+
 pub fn new_png(path: &Path, write: impl FnOnce(&mut File) -> Result<()>) -> Result<()> {
     ensure!(
         path.extension()
