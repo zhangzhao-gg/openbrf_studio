@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://openbrfstudio.okethan.com/en/#download"><img src="badges/preview.svg" alt="Preview v0.2.2"></a>
   <a href="https://openbrfstudio.okethan.com/en/#download"><img src="badges/desktop.svg" alt="Windows, macOS, Linux"></a>
-  <a href="#build-from-source"><img src="badges/stack.svg" alt="Rust, Tauri 2, Three.js"></a>
+  <a href="#build-from-source"><img src="badges/stack.svg" alt="Rust, nsh, wgpu"></a>
   <a href="https://openbrfstudio.okethan.com/en/SKILL.md"><img src="badges/agent.svg" alt="Agent Skill and JSON CLI"></a>
 </p>
 
@@ -102,7 +102,7 @@ Tests run on public mods. Their assets belong to their authors and stay in `.loc
 
 ```sh
 scripts/corpus.sh gekokujo undead-calradia
-cargo test
+scripts/check.sh
 ```
 
 The detailed [desktop guide](desktop.md), [CLI reference](cli.md) and [OpenBRF rendering notes](rendering.md) are currently in Chinese. Please include your OS, app version, reproduction steps and expected result when reporting an issue. Remove private paths first.

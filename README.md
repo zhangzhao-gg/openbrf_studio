@@ -109,7 +109,7 @@ cargo run --release
 
 ```sh
 scripts/corpus.sh gekokujo undead-calradia
-cargo test
+scripts/check.sh
 OPENBRF_STUDIO_CACHE=target/index WARBAND_DIR="/path/to/MountBlade Warband" cargo bench --no-default-features --features render
 ```
 

@@ -43,16 +43,15 @@ jobs:
           sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers
       - name: Corpus
         run: scripts/corpus.sh gekokujo undead-calradia
-      - name: Format
-        run: cargo fmt --check
-      - name: Clippy
-        run: cargo clippy --locked --all-targets --no-default-features --features render -- -D warnings
-      - name: Test
+      - name: Docs
+        if: runner.os == 'Linux'
+        run: scripts/check.sh docs
+      - name: Check
         env:
           OPENBRF_CORPUS_REQUIRED: gekokujo,undead-calradia
         run: |
           if [[ "$RUNNER_OS" != Windows ]]; then export OPENBRF_GPU_REQUIRED=1; fi
-          cargo test --locked --no-default-features --features render
+          scripts/check.sh library
 
   desktop:
     strategy:
@@ -80,9 +79,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends libgtk-4-dev clang
       - name: Corpus
         run: scripts/corpus.sh gekokujo undead-calradia
-      - name: Clippy
-        run: cargo clippy --locked --all-targets -- -D warnings
-      - name: Window
+      - name: Check
         env:
           OPENBRF_CORPUS_REQUIRED: gekokujo,undead-calradia
-        run: cargo test --locked --test window --lib --bins
+        run: scripts/check.sh desktop

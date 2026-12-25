@@ -1,0 +1,32 @@
+name: 问题反馈
+description: 打不开、显示不对、写入出错或结果与游戏内不同
+body:
+  - type: input
+    id: version
+    attributes:
+      label: 版本与系统
+      description: 运行 openbrf-studio --version 查看版本
+      placeholder: 0.2.2，Windows 11
+    validations:
+      required: true
+  - type: input
+    id: mod
+    attributes:
+      label: MOD 名称与来源
+      description: 只写名称和公开下载地址，不要上传游戏文件
+  - type: textarea
+    id: steps
+    attributes:
+      label: 操作步骤与实际结果
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期结果
+  - type: textarea
+    id: logs
+    attributes:
+      label: 错误信息
+      description: 从终端启动可以看到警告。粘贴前隐去本机路径
+      render: text

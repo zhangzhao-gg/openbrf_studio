@@ -7,6 +7,7 @@
 ```text
 openbrf-studio/
 ├── AGENTS.md           协作规范和全局导航
+├── CLAUDE.md           让 Claude Code 读取本文件
 ├── README.md           兵种预览、Agent 调用、下载和开发入口
 ├── docs/               英文介绍、操作指南、命令行参考和预览约定
 │   ├── badges/         本地版本、平台、技术栈和 Agent 标签
@@ -16,7 +17,7 @@ openbrf-studio/
 ├── .gitattributes      统一换行，标明二进制文件
 ├── .gitignore          排除构建目录、本地设置和游戏资源
 ├── benches/            真实 MOD 上的性能对照
-├── scripts/            真实语料清单与下载脚本
+├── scripts/            真实语料下载、合并前检查和打包脚本
 ├── rust-toolchain.toml Rust 工具链版本
 ├── Cargo.toml          Rust 包、桌面功能和发布配置
 ├── Cargo.lock          Rust 依赖版本
@@ -48,17 +49,14 @@ openbrf-studio/
 - 文件解析和来源判断放在 Rust 库，桌面与 CLI 共用查询。前端只接收资源 ID 和索引里的名称。
 - 保留同名定义和来源，区分预览选择与引擎实际生效结果。本体始终只读。修改须先计划再确认，仅限 MOD 的 Resource、Textures 和新增包注册所需的 module.ini。剪切也检查源 MOD 引用。
 - 不提交游戏文件、个人路径、私有样本或上游检出目录。测试优先使用 `scripts/corpus.sh` 下载的真实 MOD，预期值来自独立实现，不用本项目的输出当答案。
-- 接口与目录变化同步更新使用文档和对应模块清单。更新 README 的版本或示例时，同步检查 [英文介绍、徽章与图片](docs/AGENTS.md)。
+- 接口与目录变化同步更新使用文档和对应模块清单，`scripts/docs.py` 会检查漏写。更新 README 的版本或示例时，同步检查 [英文介绍、徽章与图片](docs/AGENTS.md)。
 - 执行下列检查并实测一个外部 MOD。
 - nsh 系列的版本锁定为同一个版本，在 Cargo.toml 中一起升级。
 - 安装包内的路径由已发布版本的更新程序决定，见 `scripts/package.sh` 开头，不能改名。
 
 ```sh
 scripts/corpus.sh gekokujo undead-calradia
-cargo fmt --check
-cargo test --locked
-cargo clippy --locked --all-targets -- -D warnings
-cargo clippy --locked --all-targets --no-default-features --features render -- -D warnings
+scripts/check.sh
 ```
 
 2026-12-25 桌面窗口改用 nsh，与命令行合为一个程序，三维视口由 wgpu 直接绘制。

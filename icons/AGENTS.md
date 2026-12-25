@@ -5,6 +5,7 @@
 
 - `icon.icns` 用于 macOS。
 - `icon.ico` 用于 Windows。
-- `icon.png` 用于 Linux 与窗口图标。
+- `icon.png` 用于 Linux。
+- `windows.manifest` 声明 Windows 程序使用的控件版本、UTF-8 代码页和长路径支持。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
