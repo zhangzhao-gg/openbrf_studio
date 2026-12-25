@@ -419,111 +419,117 @@ fn a_troop_moves_between_real_modules_and_undoes_cleanly() {
     assert_eq!(fs::read(dir.path().join("module.ini")).unwrap(), ini);
 }
 
-/// 把一个真实 MOD 自带的动作搬进另一个 MOD。脚本按顺序号引用动作，所以原有动作的位置不能变。
+/// 动作表按动作切开，保留每行的原文和换行。
+fn action_blocks(table: &str) -> Vec<(String, String)> {
+    let mut lines = table.split_inclusive('\n').skip(1);
+    let mut blocks = vec![];
+    while let Some(head) = lines.next() {
+        let mut words = head.split_whitespace();
+        let name = words.next().unwrap().to_owned();
+        let rows = words.last().unwrap().parse().unwrap();
+        let body: String = lines.by_ref().take(rows).collect();
+        blocks.push((name, format!("{head}{body}")));
+    }
+    blocks
+}
+
+/// 把真实 MOD 自带的动作搬进另一个 MOD。脚本按顺序号引用动作，所以原有动作的位置不能变，
+/// 没选中的动作连空白和换行都不能变。
+fn move_actions(source: &Path, from: &Catalog, target: &Path) {
+    let own = |clip: Option<usize>| {
+        let clip = clip.map(|i| from.animations[i].source);
+        clip.is_some_and(|s| from.summary.archives[s].origin == "mod")
+    };
+    let actions = from.roster.actions.iter().enumerate();
+    let picked: Vec<usize> = actions
+        .filter(|(_, a)| a.variants.iter().all(|v| own(v.clip)))
+        .map(|(i, _)| i)
+        .take(12)
+        .collect();
+    if picked.is_empty() {
+        return;
+    }
+    let names: Vec<_> = picked
+        .iter()
+        .map(|&i| &from.roster.actions[i].name)
+        .collect();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("actions.txt");
+    copy(&target.join("Resource"), &dir.path().join("Resource"));
+    fs::copy(target.join("module.ini"), dir.path().join("module.ini")).unwrap();
+    // 目标少一个动作，迁移后应加在末尾
+    let table = fs::read_to_string(target.join("actions.txt")).unwrap();
+    let mut old = action_blocks(&table);
+    old.retain(|(name, _)| name != names[0]);
+    let ending = if table.contains("\r\n") { "\r\n" } else { "\n" };
+    let body: String = old.iter().map(|(_, text)| text.as_str()).collect();
+    let before = format!("{}{ending}{body}", old.len());
+    fs::write(&path, &before).unwrap();
+    let ini = fs::read(dir.path().join("module.ini")).unwrap();
+
+    let to = Catalog::open(dir.path(), None).unwrap();
+    let request: Request = serde_json::from_value(json!({
+        "op": "action", "source": source, "archive": "moved_motions.brf", "create": true,
+        "pick": {"actions": picked}
+    }))
+    .unwrap();
+    let plan = transfer(&to, &request, None).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), before, "预览不应写入");
+    transfer(&to, &request, json!(plan)["token"].as_str()).unwrap();
+
+    let after = fs::read_to_string(&path).unwrap();
+    let new = action_blocks(&after);
+    assert_eq!(after.lines().next().unwrap().trim(), new.len().to_string());
+    assert_eq!(&new[old.len()].0, names[0], "新动作接在末尾");
+    for (old, new) in old.iter().zip(&new) {
+        assert_eq!(old.0, new.0, "原有动作的顺序号不变");
+        assert!(
+            names.contains(&&old.0) || old.1 == new.1,
+            "{} 不应改动",
+            old.0
+        );
+    }
+    let columns = |text: &str| text.lines().next().unwrap().split_whitespace().count();
+    assert!(new.iter().all(|b| columns(&b.1) == columns(&old[0].1)));
+    assert_eq!(after.matches('\n').count(), after.matches(ending).count());
+
+    let moved = Catalog::open(dir.path(), None).unwrap();
+    for name in &names {
+        let find = |c: &Catalog| c.roster.actions.iter().rposition(|a| a.name == **name);
+        let old = &from.roster.actions[find(from).unwrap()];
+        let new = &moved.roster.actions[find(&moved).unwrap()];
+        assert_eq!(new.variants.len(), old.variants.len());
+        for (a, b) in new.variants.iter().zip(&old.variants) {
+            assert_eq!((a.start, a.end, a.seconds), (b.start, b.end, b.seconds));
+            let a = moved.clip(a.clip.expect("动画随动作迁移")).unwrap();
+            let b = from.clip(b.clip.unwrap()).unwrap();
+            assert_eq!(a.rotations, b.rotations, "{name}");
+            assert_eq!(a.translation, b.translation, "{name}");
+        }
+    }
+
+    let undo: Request = serde_json::from_value(json!({"op": "undo"})).unwrap();
+    let plan = transfer(&moved, &undo, None).unwrap();
+    transfer(&moved, &undo, json!(plan)["token"].as_str()).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), before);
+    assert_eq!(fs::read(dir.path().join("module.ini")).unwrap(), ini);
+    assert!(!dir.path().join("Resource/moved_motions.brf").exists());
+    let (a, b) = (&from.summary.module, target.file_name().unwrap());
+    eprintln!("{a} → {}：{} 个动作", b.display(), names.len());
+}
+
 #[test]
 fn actions_move_between_real_modules_and_keep_their_numbers() {
-    let Some(target) = corpus("gekokujo") else {
-        return;
-    };
-    let words = |line: &str| {
-        line.split_whitespace()
-            .map(str::to_owned)
-            .collect::<Vec<_>>()
-    };
-    for (name, source) in available() {
-        let from = Catalog::open(&source, None).unwrap();
-        let own = |clip: Option<usize>| {
-            let clip = clip.map(|i| from.animations[i].source);
-            clip.is_some_and(|s| from.summary.archives[s].origin == "mod")
-        };
-        let actions = from.roster.actions.iter().enumerate();
-        let picked: Vec<usize> = actions
-            .filter(|(_, a)| a.variants.iter().all(|v| own(v.clip)))
-            .map(|(i, _)| i)
-            .take(12)
-            .collect();
-        if picked.is_empty() {
-            continue;
-        }
-        let dir = tempfile::tempdir().unwrap();
-        copy(&target.join("Resource"), &dir.path().join("Resource"));
-        fs::copy(target.join("module.ini"), dir.path().join("module.ini")).unwrap();
-        // 目标少一个动作，迁移后应加在末尾
-        let table = fs::read_to_string(target.join("actions.txt")).unwrap();
-        let mut lines: Vec<&str> = table.lines().collect();
-        let missing = from.roster.actions[picked[0]].name.clone();
-        if let Some(at) = lines
+    let modules = available();
+    for (name, source) in &modules {
+        let from = Catalog::open(source, None).unwrap();
+        // 战团格式的目标用 gekokujo，骑砍 1 格式的用 swconquest
+        for (_, target) in modules
             .iter()
-            .position(|l| words(l).first() == Some(&missing))
+            .filter(|(n, _)| n != name && matches!(*n, "gekokujo" | "swconquest"))
         {
-            let rows: usize = words(lines[at]).last().unwrap().parse().unwrap();
-            lines.drain(at..=at + rows);
+            move_actions(source, &from, target);
         }
-        let heads = |lines: &[&str]| {
-            let (mut at, mut found) = (1, vec![]);
-            while at < lines.len() {
-                let head = words(lines[at]);
-                at += 1 + head.last().unwrap().parse::<usize>().unwrap();
-                found.push(head[0].clone());
-            }
-            found
-        };
-        let kept = heads(&lines);
-        let total = kept.len().to_string();
-        lines[0] = &total;
-        let before = lines.join("\n") + "\n";
-        fs::write(dir.path().join("actions.txt"), &before).unwrap();
-        let ini = fs::read(dir.path().join("module.ini")).unwrap();
-
-        let to = Catalog::open(dir.path(), None).unwrap();
-        let request: Request = serde_json::from_value(json!({
-            "op": "action", "source": source, "archive": "moved_motions.brf", "create": true,
-            "pick": {"actions": picked}
-        }))
-        .unwrap();
-        let plan = transfer(&to, &request, None).unwrap();
-        assert_eq!(
-            fs::read_to_string(dir.path().join("actions.txt")).unwrap(),
-            before,
-            "{name} 预览不应写入"
-        );
-        transfer(&to, &request, json!(plan)["token"].as_str()).unwrap();
-
-        let after = fs::read_to_string(dir.path().join("actions.txt")).unwrap();
-        let after: Vec<&str> = after.lines().collect();
-        let numbered = heads(&after);
-        assert_eq!(numbered[..kept.len()], kept, "{name} 原有动作的顺序号不变");
-        assert_eq!(after[0].trim(), numbered.len().to_string());
-        assert_eq!(numbered[kept.len()], missing, "{name} 新动作接在末尾");
-        let moved = Catalog::open(dir.path(), None).unwrap();
-        for &i in &picked {
-            let old = &from.roster.actions[i];
-            let new = moved
-                .roster
-                .actions
-                .iter()
-                .find(|a| a.name == old.name)
-                .unwrap();
-            assert_eq!(new.variants.len(), old.variants.len());
-            for (a, b) in new.variants.iter().zip(&old.variants) {
-                assert_eq!((a.start, a.end, a.seconds), (b.start, b.end, b.seconds));
-                let (a, b) = (a.clip.expect("动画随动作迁移"), b.clip.unwrap());
-                let (a, b) = (moved.clip(a).unwrap(), from.clip(b).unwrap());
-                assert_eq!(a.rotations, b.rotations, "{name} {}", old.name);
-                assert_eq!(a.translation, b.translation, "{name} {}", old.name);
-            }
-        }
-        eprintln!("{name}：迁移 {} 个动作", picked.len());
-
-        let undo: Request = serde_json::from_value(json!({"op": "undo"})).unwrap();
-        let plan = transfer(&moved, &undo, None).unwrap();
-        transfer(&moved, &undo, json!(plan)["token"].as_str()).unwrap();
-        assert_eq!(
-            fs::read_to_string(dir.path().join("actions.txt")).unwrap(),
-            before
-        );
-        assert_eq!(fs::read(dir.path().join("module.ini")).unwrap(), ini);
-        assert!(!dir.path().join("Resource/moved_motions.brf").exists());
     }
 }
 

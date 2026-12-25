@@ -79,7 +79,7 @@ impl Block {
     }
 
     /// 骑砍 1 的动作头是名称、标志、变体数，战团在标志后多一列主标志。
-    fn columns(&self) -> usize {
+    pub fn columns(&self) -> usize {
         self.lines[0].split_whitespace().count()
     }
 }

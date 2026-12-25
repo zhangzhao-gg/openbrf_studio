@@ -22,6 +22,14 @@ fn named<'a>(c: &'a Catalog, name: &str) -> Option<&'a crate::Entry<Animation>> 
     hits.find(|a| a.record.name.eq_ignore_ascii_case(name))
 }
 
+/// 与 named 取同一条，同包重名时也以最后一条为准。
+fn clip<'a>(bank: &'a Archive, name: &str) -> Result<&'a Record> {
+    bank.records(KIND)
+        .filter(|r| r.name.eq_ignore_ascii_case(name))
+        .last()
+        .with_context(|| format!("找不到动画 {name}"))
+}
+
 /// 骨骼数量相同的骨架，取骨骼名和层级用于比较。
 fn rigs(c: &Catalog, bones: u32) -> impl Iterator<Item = &Skeleton> {
     let all = c.skeletons.iter().map(|s| &s.record);
@@ -41,6 +49,7 @@ impl Work<'_> {
         let (_, mut from) = table(self.src)?;
         let (before, mut to) = table(self.dst)?;
         let mut moved = BTreeMap::new();
+        let mut banks = BTreeMap::new();
         let mut added = vec![];
         let picked: BTreeSet<_> = self.req.pick.actions.iter().copied().collect();
         for id in picked {
@@ -52,11 +61,21 @@ impl Work<'_> {
                 .collect();
             for name in names {
                 if let Entry::Vacant(slot) = moved.entry(name.to_ascii_lowercase()) {
-                    slot.insert(self.animation(&name, &mut added)?);
+                    slot.insert(self.animation(&name, &mut added, &mut banks)?);
                 }
             }
             let at = from.blocks.iter().position(|b| b.name == action.name);
             let mut block = from.blocks.remove(at.context("动作已改变，请重新扫描")?);
+            if to
+                .blocks
+                .first()
+                .is_some_and(|b| b.columns() != block.columns())
+            {
+                self.plan.warnings.insert(
+                    "一边是骑砍 1 格式的动作表，另一边是战团格式。动作头已按目标的列数改写，标志含义可能不同，请进游戏核对"
+                        .into(),
+                );
+            }
             block.rename(|old| moved.get(&old.to_ascii_lowercase()).cloned());
             let same = to
                 .blocks
@@ -90,7 +109,12 @@ impl Work<'_> {
     }
 
     /// 目标中与来源动画等价的名称。缺少时加入待写入的记录，同名但内容不同时改名。
-    fn animation(&mut self, name: &str, added: &mut Vec<Record>) -> Result<String> {
+    fn animation(
+        &mut self,
+        name: &str,
+        added: &mut Vec<Record>,
+        banks: &mut BTreeMap<usize, Archive>,
+    ) -> Result<String> {
         let Some(entry) = named(self.src, name) else {
             ensure!(named(self.dst, name).is_some(), "找不到动画 {name}");
             self.plan
@@ -112,7 +136,7 @@ impl Work<'_> {
                 "两边 {bones} 根骨骼的骨架名称或层级不同，{name} 播放后姿势可能不对"
             ));
         }
-        let mut record = self.input(entry.source)?.one(KIND, name)?.clone();
+        let mut record = clip(self.input(entry.source)?, name)?.clone();
         for n in 0..10000 {
             let new = match n {
                 0 => record.name.clone(),
@@ -120,14 +144,20 @@ impl Work<'_> {
             };
             valid(&new)?;
             let taken = added.iter().any(|r| r.name.eq_ignore_ascii_case(&new));
-            match named(self.dst, &new) {
+            let old = named(self.dst, &new);
+            if let Some(old) = old
+                && let Entry::Vacant(slot) = banks.entry(old.source)
+            {
+                slot.insert(read(self.dst, old.source)?);
+            }
+            match old {
                 None if !taken => {
                     self.map("animation", name, &new, "insert");
                     record.rename(&new);
                     added.push(record);
                     return Ok(new);
                 }
-                Some(old) if read(self.dst, old.source)?.one(KIND, &new)?.data == record.data => {
+                Some(old) if clip(&banks[&old.source], &new)?.data == record.data => {
                     self.map("animation", name, &new, "reuse");
                     return Ok(new);
                 }
