@@ -220,7 +220,11 @@ impl Smd {
         let v = numbers(line, at)?;
         ensure!(v.len() >= 9, "第 {at} 行的顶点应有 9 个以上的数");
         let links = v.get(9).map_or(0, |n| n.clamp(0., 1024.) as usize);
-        let pairs = v.get(10..10 + links * 2);
+        // 静态模型的行里没有权重数量这一列
+        let pairs = match links {
+            0 => Some(&[][..]),
+            _ => v.get(10..10 + links * 2),
+        };
         let pairs = pairs.with_context(|| format!("第 {at} 行的权重不完整"))?;
         let mut weights: Vec<(usize, f64)> = vec![];
         let mut add = |bone: f64, weight: f64| -> Result<()> {
@@ -234,11 +238,12 @@ impl Smd {
             }
             Ok(())
         };
-        for pair in pairs.chunks_exact(2) {
-            add(pair[0], pair[1])?;
+        let pairs = pairs.as_chunks::<2>().0;
+        for &[bone, weight] in pairs {
+            add(bone, weight)?;
         }
         // 权重合计不足 1 时，其余归行首的骨骼
-        let missing = 1. - pairs.chunks_exact(2).map(|p| p[1]).sum::<f64>();
+        let missing = 1. - pairs.iter().map(|p| p[1]).sum::<f64>();
         if missing > 1e-5 {
             add(v[0], missing)?;
         }
