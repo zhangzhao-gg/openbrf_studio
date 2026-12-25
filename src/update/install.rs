@@ -1,5 +1,5 @@
 /*
- * [INPUT]: 签名清单里的包信息、真实程序路径和用户确认的版本
+ * [INPUT]: 签名清单里的包信息、可选的 Windows 运行库、真实程序路径和用户确认的版本
  * [OUTPUT]: 校验后安装，便携包保留备份，校验或切换失败回退
  * [POS]: 更新模块唯一允许替换应用的入口，不进入 MOD 目录
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -146,7 +146,7 @@ fn install(exe: &Path, package: &Package, version: &str) -> Result<Value> {
     });
     check_version(&app.join(&name), version)?;
     let mut files = vec![(exe.to_owned(), app.join(name))];
-    if APP == "oh-my-scene" {
+    if APP == "oh-my-scene" && app.join("libunwind.dll").is_file() {
         for dll in ["WebView2Loader.dll", "libunwind.dll"] {
             if fs::read(root.join(dll))? != fs::read(app.join(dll))? {
                 files.push((root.join(dll), app.join(dll)));
