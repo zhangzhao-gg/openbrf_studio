@@ -88,6 +88,12 @@ openbrf-studio --module . --json uses texture pol_torso1_n.dds
 
 桌面界面为简体中文。项目与安装包不含战团本体或 MOD 文件。
 
+## 检查更新
+
+从 v0.2.1 起，桌面启动时在后台检查新版。Agent 每次会话先运行 `openbrf-studio update check`，无需打开 MOD。发现新版时先告诉你版本和变化。你同意并退出应用后，Agent 才能用本次返回的 `confirmation_token` 运行 `openbrf-studio update install --confirm TOKEN`。确认只用一次。如果版本、说明或安装包有变化，就要重新确认。
+
+更新只处理官网安装的程序。macOS 与 Windows 在原位置旁保留备份，Linux 通过系统授权安装 DEB。设置 `OPENBRF_NO_UPDATE_CHECK=1` 可跳过桌面启动检查。旧版没有更新命令时，复制官网最新提示词给 Agent 查版本。
+
 ## 本地开发
 
 Studio 用 Rust 重写 OpenBRF 的核心读取与编辑功能，Tauri 2 承载桌面界面，Three.js 通过 WebGL 2 绘制预览。桌面端与命令行共用同一套解析和编辑逻辑。

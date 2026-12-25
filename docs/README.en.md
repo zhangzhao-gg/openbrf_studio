@@ -102,3 +102,7 @@ Use `npm run desktop` to package the app. For a Rust-only CLI without the viewer
 The detailed [desktop guide](desktop.md), [CLI reference](cli.md) and [OpenBRF rendering notes](rendering.md) are currently in Chinese. Please include your OS, app version, reproduction steps and expected result when reporting an issue. Remove private paths first.
 
 Thanks to the contributors to OpenBRF and [OpenBRF Redux](https://github.com/Swyter/openbrf-redux). Studio is an independent community project with no affiliation to TaleWorlds.
+
+## Updates
+
+Starting with v0.2.1, the desktop app checks for updates at startup. The agent runs `openbrf-studio update check` once per session, reports both versions and the changes, and waits for your approval each time. Save and quit before installing. If you use an older release, copy the latest agent prompt from the website to check for updates. Set `OPENBRF_NO_UPDATE_CHECK=1` to skip the desktop check.

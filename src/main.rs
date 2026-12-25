@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 命令行参数、通用 SKILL.md 和 Catalog
- * [OUTPUT]: 可复制 Skill、初始网格、兵种或装备选集、资源查询、渲染和编辑结果
+ * [OUTPUT]: 版本检查与确认更新、可复制 Skill、初始网格、兵种或装备选集、资源查询、渲染和编辑结果
  * [POS]: 二进制程序入口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -12,6 +12,7 @@ use openbrf_studio::Catalog;
 use std::path::PathBuf;
 #[cfg(feature = "desktop")]
 mod desktop;
+mod update;
 
 const SKILL: &str = include_str!("../skills/openbrf-studio/SKILL.md");
 
@@ -43,6 +44,10 @@ fn run(args: Args) -> Result<()> {
         #[cfg(not(feature = "desktop"))]
         anyhow::bail!("请指定命令，使用 --help 查看列表");
     };
+    if let Action::Update(command) = &action {
+        println!("{}", update::run(command)?);
+        return Ok(());
+    }
     let cat = Catalog::open(
         args.module.as_deref().context("需要 --module 目录")?,
         args.game.as_deref(),

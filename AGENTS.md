@@ -91,3 +91,7 @@ cargo clippy --locked --all-targets --features custom-protocol -- -D warnings
 2026-12-24 网格列表采用行高亮。单击替换选集，Shift 连选，⌘ / Ctrl 增减。预览与 Agent 共用当前选集。
 
 2026-12-24 README 用同一名兵种演示并排试穿和 Agent 查询。完整桌面、命令行和预览约定迁入 docs/。
+
+## 版本更新
+
+2026-12-25 新增 [src/update/](src/update/AGENTS.md)。桌面启动异步检查，Agent 先检查后征得同意。官网签名清单、Cargo 版本、安装包和变更说明一起核对。两款程序独立构建，修改更新模块时核对另一仓库同名目录。

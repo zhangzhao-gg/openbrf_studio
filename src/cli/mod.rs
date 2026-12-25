@@ -1,6 +1,6 @@
 /*
  * [INPUT]: clap 参数与统一的 Catalog
- * [OUTPUT]: 网格检查、交互预览、出图、查询、试穿、资源迁移与编辑计划
+ * [OUTPUT]: 版本检查和更新命令、网格检查、交互预览、出图、查询、试穿、资源迁移与编辑计划
  * [POS]: CLI 命令分发层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -74,6 +74,9 @@ impl OutfitArgs {
 
 #[derive(Subcommand)]
 pub enum Action {
+    /// 不打开 MOD，检查版本或安装用户确认过的更新
+    #[command(subcommand)]
+    Update(crate::update::Update),
     /// 在交互窗口打开网格、兵种或物品
     #[cfg(feature = "desktop")]
     View {
@@ -155,6 +158,7 @@ pub enum Action {
 impl Action {
     fn query(&self, c: &Catalog) -> Result<Value> {
         Ok(match self {
+            Self::Update(_) => unreachable!("更新在打开 MOD 前处理"),
             #[cfg(feature = "desktop")]
             Self::Render(_) | Self::View { .. } => anyhow::bail!("需要桌面渲染器"),
             Self::Inspect(meshes) => meshes.inspect(c)?,

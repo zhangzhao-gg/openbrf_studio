@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Tauri、rfd、Catalog 和通用 Agent Skill
- * [OUTPUT]: 本机调用信息、资源迁移、初始选集、窗口、资源查询、可取消的检查与确认后编辑
+ * [OUTPUT]: 启动时只读检查版本、本机调用信息、资源迁移、初始选集、窗口、资源查询、可取消的检查与确认后编辑
  * [POS]: 界面与资源库的通信层
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -172,6 +172,7 @@ pub fn launch(
         None => (None, Vec::new(), None, None),
     };
     let exporting = export.is_some();
+    let _update_guard = crate::update::desktop(exporting)?;
     if exporting {
         let w = &mut ctx.config_mut().app.windows[0];
         w.visible = false;

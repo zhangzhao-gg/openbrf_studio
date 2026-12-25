@@ -1,7 +1,7 @@
 # src/cli/
 > L2 | 父级 [内核地图](../AGENTS.md)
 
-- `mod.rs` 分发 transfer 计划和确认、声明批量检查、交互预览与命令行参数并选择文本或 JSON 输出。
+- `mod.rs` 声明独立更新命令，分发 transfer 计划和确认、声明批量检查、交互预览与命令行参数并选择文本或 JSON 输出。
 - `edit.rs` 将修改与回退参数转换成共享编辑请求。
 - `query.rs` 组合文本筛选、材质参数、列表与网格定位参数。
 - `mesh.rs` 为 inspect、view 和 render 解析同一选集并提取不含顶点数组的分件信息。

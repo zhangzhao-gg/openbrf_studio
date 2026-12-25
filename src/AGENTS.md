@@ -10,6 +10,7 @@
 - `dds.rs` 按预览尺寸选择 DDS 层级并解码为 RGBA8。
 - [dds/](dds/AGENTS.md) 解码非压缩、浮点和扩展名错配的图像。
 - [resources/](resources/AGENTS.md) 索引贴图定义、序列帧及磁盘 DDS，共用引用关系、并行检查与索引内缓存。
+- [update/](update/AGENTS.md) 启动检查、签名验证、确认与分平台安装，不读取项目。
 - `main.rs` 嵌入可移植的 Skill，分发交互启动和 CLI 命令，处理网格与角色启动参数，管理 JSON 输出和退出码。
 - [cli/](cli/AGENTS.md) 面向用户和 Agent 的命令行查询。
 - `desktop.rs` 管理检查任务、资源迁移、本机 Agent 调用信息、初始网格、桌面会话与一次性任务，向 WebView 暴露查询与受控编辑。
