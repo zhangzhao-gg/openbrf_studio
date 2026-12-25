@@ -84,6 +84,7 @@ fn start(module: &Path, view: Option<Value>) -> Headless {
         module: Some(module.to_owned()),
         game: None,
         view,
+        update: None,
     }));
     config.viewport = size(px(1280.), px(820.));
     config.environment.idiom = Idiom::Desktop;
@@ -716,6 +717,30 @@ fn a_rescan_keeps_the_place_and_failures_are_explained(corpus: &Path) {
     assert!(app.shows("maple_red_2"));
 }
 
+fn a_new_version_is_announced_inside_the_window(corpus: &Path) {
+    // 官网 0.2.2 清单经签名校验后的内容
+    let info = || {
+        Ok(json!({
+            "app": "openbrf-studio", "current": "0.2.1", "latest": "0.2.2",
+            "platform": "macos-aarch64", "supported": true, "available": true,
+            "requires_approval": true,
+            "changes": ["修复同一 BRF 内重名分件被忽略、兵种预览缺少衣甲的问题。"],
+        }))
+    };
+    let mut config = EngineConfig::new(root(Start {
+        module: Some(corpus.to_owned()),
+        update: Some(info),
+        ..Start::default()
+    }));
+    config.viewport = size(px(1280.), px(820.));
+    let mut app = Headless::start(config).unwrap();
+    app.wait_for("text:OpenBRF Studio 有新版本").unwrap();
+    app.wait_for("text:/0.2.1 → 0.2.2/").unwrap();
+    app.press("text:关闭").unwrap();
+    // 提示不影响打开 MOD
+    app.wait_for("id:browser").unwrap();
+}
+
 type Test = fn(&Path);
 
 fn main() {
@@ -739,7 +764,7 @@ fn main() {
         );
     }
     let filter = std::env::args().skip(1).find(|a| !a.starts_with('-'));
-    let tests: [(&str, Test); 14] = [
+    let tests: &[(&str, Test)] = &[
         ("start", starts_where_the_command_line_points),
         ("selection", selection_follows_the_modifier_keys),
         ("levels", levels_switch_the_whole_group),
@@ -753,12 +778,13 @@ fn main() {
         ("brief", the_brief_runs_on_the_command_line),
         ("checks", checks_lead_to_the_record),
         ("pictures", pictures_show_channels_and_export_at_full_size),
+        ("update", a_new_version_is_announced_inside_the_window),
         (
             "rescan",
             a_rescan_keeps_the_place_and_failures_are_explained,
         ),
     ];
-    for (name, test) in tests {
+    for &(name, test) in tests {
         if filter.as_ref().is_none_or(|f| name.contains(f.as_str())) {
             let start = std::time::Instant::now();
             test(&corpus);

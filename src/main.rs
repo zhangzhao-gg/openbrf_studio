@@ -76,15 +76,21 @@ fn run(args: Args) -> Result<()> {
     #[cfg(not(feature = "desktop"))]
     anyhow::bail!("此构建不含窗口，无法显示 {view}，请使用 render 导出 PNG")
 }
-/// 窗口打开期间持有更新锁，避免程序被替换。
+/// 窗口打开期间持有更新锁，避免程序被替换。新版提示由窗口显示。
 #[cfg(feature = "desktop")]
 fn open_window(
     module: Option<PathBuf>,
     game: Option<PathBuf>,
     view: Option<serde_json::Value>,
 ) -> Result<()> {
-    let _update_guard = update::desktop(false)?;
-    openbrf_studio::window::launch(openbrf_studio::window::Start { module, game, view })
+    let _update_guard = update::desktop(true)?;
+    let check = std::env::var_os("OPENBRF_NO_UPDATE_CHECK").is_none();
+    openbrf_studio::window::launch(openbrf_studio::window::Start {
+        module,
+        game,
+        view,
+        update: check.then_some(|| update::run(&update::Update::Check)),
+    })
 }
 fn main() {
     let args = Args::parse();

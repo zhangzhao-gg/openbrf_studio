@@ -53,6 +53,8 @@ pub struct Start {
     pub game: Option<PathBuf>,
     /// `{"page":"troop","id":42}` 或 `{"page":"mesh","ids":[1,2]}`
     pub view: Option<Value>,
+    /// 查询新版，在后台运行。
+    pub update: Option<fn() -> anyhow::Result<Value>>,
 }
 
 static START: Mutex<Option<Start>> = Mutex::new(None);
@@ -848,6 +850,35 @@ fn workspace(model: Model) -> View {
         .child(inspector::inspector(model))
 }
 
+/// 有新版时说明版本和变化。安装由用户交给 Agent，这里只提醒一次。
+fn announce(model: Model, check: fn() -> anyhow::Result<Value>) {
+    model.task(async move {
+        let info = match blocking(check).await.map_err(anyhow::Error::from).flatten() {
+            Ok(info) => info,
+            Err(e) => return log::info!("没有查到新版信息 {e:#}"),
+        };
+        if info["requires_approval"] != true {
+            return;
+        }
+        let word = |key: &str| info[key].as_str().unwrap_or_default();
+        let changes = info["changes"].as_array().into_iter().flatten();
+        let changes: Vec<_> = changes.filter_map(Value::as_str).collect();
+        let body = format!(
+            "{} → {}\n\n{}\n\n复制提示词给 Agent，确认后再更新。当前版本可以继续使用。",
+            word("current"),
+            word("latest"),
+            changes.join("\n")
+        );
+        // 不打断正在填写或阅读的对话框
+        while untracked(|| model.dialog.with(Option::is_some)) {
+            timer(std::time::Duration::from_secs(1)).await;
+        }
+        model
+            .dialog
+            .set(Some(Dialog::notice("OpenBRF Studio 有新版本", body)));
+    });
+}
+
 /// 主窗口。
 #[component]
 pub fn App() -> impl IntoElement {
@@ -860,10 +891,13 @@ pub fn App() -> impl IntoElement {
     commands::bind(model);
     effect(move || commands::menu_bar(model));
     let start = START.lock().unwrap_or_else(PoisonError::into_inner).take();
-    if let Some(start) = start
-        && let Some(module) = start.module
-    {
-        model.open(module, start.game, start.view);
+    if let Some(start) = start {
+        if let Some(check) = start.update {
+            announce(model, check);
+        }
+        if let Some(module) = start.module {
+            model.open(module, start.game, start.view);
+        }
     }
     let content = move || {
         view()
