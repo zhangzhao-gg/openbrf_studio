@@ -18,6 +18,7 @@ use {
     std::{
         fs::File,
         io::{self, Read, Write},
+        os::unix::fs::PermissionsExt,
         process::Stdio,
     },
 };
@@ -230,7 +231,9 @@ pub(super) fn receive(
     ensure!(newer(CURRENT, &release.version)?, "只能安装更新的版本");
     let package = release.packages.get(&platform());
     let package = package.context("当前平台无安装包")?;
-    let stage = tempfile::tempdir_in("/tmp")?;
+    let stage = tempfile::Builder::new()
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir_in("/tmp")?;
     let deb = stage.path().join("release.deb");
     let mut file = File::create_new(&deb)?;
     io::copy(&mut input.take(package.bytes.saturating_add(1)), &mut file)?;

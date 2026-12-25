@@ -190,14 +190,19 @@ mod privileged {
     #[ignore = "需要 root"]
     fn apt_installs_the_package_or_leaves_the_system_alone() {
         let folder = tempfile::tempdir().unwrap();
-        install::apt(&deb(folder.path(), "studio-update-test", "")).unwrap();
+        let receive = |file: std::path::PathBuf| {
+            let bytes = fs::read(file).unwrap();
+            let (data, key) = parcel("9.0.0", &bytes, &bytes);
+            install::receive(&data[..], &key, install::apt)
+        };
+        receive(deb(folder.path(), "studio-update-test", "")).unwrap();
         assert!(installed("studio-update-test"));
         let broken = deb(
             folder.path(),
             "studio-update-broken",
             "Depends: studio-no-such-package\n",
         );
-        assert!(install::apt(&broken).is_err());
+        assert!(receive(broken).is_err());
         assert!(!installed("studio-update-broken"));
         let purge = ["purge", "--yes", "studio-update-test"];
         assert!(
