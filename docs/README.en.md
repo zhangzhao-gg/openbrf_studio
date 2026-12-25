@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://openbrfstudio.okethan.com/en/#download"><img src="badges/preview.svg" alt="Preview v0.2.1"></a>
+  <a href="https://openbrfstudio.okethan.com/en/#download"><img src="badges/preview.svg" alt="Preview v0.2.2"></a>
   <a href="https://openbrfstudio.okethan.com/en/#download"><img src="badges/desktop.svg" alt="Windows, macOS, Linux"></a>
   <a href="#build-from-source"><img src="badges/stack.svg" alt="Rust, Tauri 2, Three.js"></a>
   <a href="https://openbrfstudio.okethan.com/en/SKILL.md"><img src="badges/agent.svg" alt="Agent Skill and JSON CLI"></a>
@@ -47,7 +47,7 @@ In the example above, the uniform on the right has five parts. The main mesh and
 </p>
 
 - **Work locally.** The clipboard includes program and project paths, selection details, the Skill and a read-only command. Review it with the arrow next to the button before sharing. Studio does not upload the mod.
-- **Query in bulk.** Build from source for the [MCP server](cli.md#常驻服务). It reuses the loaded mod across queries and supports batches. The v0.2.1 download still uses the CLI.
+- **Query in bulk.** Use the [MCP server](cli.md#常驻服务) to reuse the loaded mod and query troops, equipment and materials in batches. The CLI also works on its own.
 - **Share the instructions.** The [English Skill](https://openbrfstudio.okethan.com/en/SKILL.md) and its [ZIP package](https://openbrfstudio.okethan.com/downloads/openbrf-studio-skill-en.zip) contain no project paths. The agent needs a local copy of Studio and access to the mod.
 - **Transfer assets in the development build.** Copy a troop’s equipment between Studio windows or preview a [transfer](cli.md#跨-mod-资源迁移) through the CLI. The item viewer also offers a standalone model view. Item and troop definitions stay untouched.
 - **Review edits.** Preview the changes and affected assets before confirming a material reassignment, texture slot change or mesh transform. Confirmed writes back up the archive. Base game assets stay read-only.
@@ -82,13 +82,13 @@ The same index links `outfit.parts`, `references` and `materials`. The reverse l
 | --- | --- | --- |
 | Windows | [x64 ZIP](https://openbrfstudio.okethan.com/downloads/OpenBRF-Studio-windows-x64.zip) | Extract the entire ZIP. Requires WebView2. CLI checked on a Windows runner. Desktop testing on a physical PC is pending. |
 | macOS | [Apple silicon ZIP](https://openbrfstudio.okethan.com/downloads/OpenBRF-Studio-macos-arm64.zip) | Tested locally on Apple silicon. The build is not notarized by Apple. |
-| Ubuntu 24.04 | [x64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.2.1_amd64.deb) · [ARM64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.2.1_arm64.deb) | Both architectures built and CLI checked on Ubuntu 24.04. |
+| Ubuntu 24.04 | [x64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.2.2_amd64.deb) · [ARM64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.2.2_arm64.deb) | Both architectures built and CLI checked on Ubuntu 24.04. |
 
 Bring your own Warband installation and mod files. The downloads do not include game or mod assets.
 
 ## Build from source
 
-Studio reimplements the core of OpenBRF in Rust. The CLI and desktop app share parsing and editing code. The desktop window uses Tauri 2 with a Three.js viewport. The CLI built from source uses wgpu to render PNGs without a window.
+Studio reimplements the core of OpenBRF in Rust. The CLI and desktop app share parsing and editing code. The desktop window uses Tauri 2 with a Three.js viewport. The CLI uses wgpu to render PNGs without a window.
 
 Install stable Rust, Node.js 22.12+, npm and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). Run these commands from the repository root.
 

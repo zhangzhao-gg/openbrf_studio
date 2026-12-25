@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://openbrfstudio.okethan.com/#download"><img src="docs/badges/preview.svg" alt="预览版 v0.2.1"></a>
+  <a href="https://openbrfstudio.okethan.com/#download"><img src="docs/badges/preview.svg" alt="预览版 v0.2.2"></a>
   <a href="https://openbrfstudio.okethan.com/#download"><img src="docs/badges/desktop.svg" alt="Windows、macOS、Linux"></a>
   <a href="#本地开发"><img src="docs/badges/stack.svg" alt="Rust、Tauri 2、Three.js"></a>
   <a href="docs/cli.md"><img src="docs/badges/agent.svg" alt="Agent Skill 和 JSON CLI"></a>
@@ -48,7 +48,7 @@
 </p>
 
 - **交给本机 Agent**　桌面端会复制 Skill、程序和项目路径、当前选择及一条只读命令。无需导出 BRF 或上传游戏文件。粘贴前可点按钮旁的箭头检查内容。
-- **连续查询**　源码版支持 [MCP 常驻服务](docs/cli.md#常驻服务)。Agent 可以复用已加载的 MOD，一次提交多条查询。官网下载的 v0.2.1 仍使用 CLI。
+- **连续查询**　Agent 通过 [MCP 常驻服务](docs/cli.md#常驻服务) 复用已加载的 MOD，批量查询兵种、装备和材质，也可以直接用 CLI。
 - **分享给协作者**　使用不含个人路径的 [通用 Skill](skills/openbrf-studio/SKILL.md) 或 [下载 Skill 包](https://openbrfstudio.okethan.com/downloads/openbrf-studio-skill.zip)。接收方需要本机程序和对 MOD 的访问权限。
 - **迁移资源**　开发版支持在两个 Studio 窗口间完整复制装备，也可让 Agent 用 [transfer](docs/cli.md#跨-mod-资源迁移) 预览分件、已有 LOD、材质和贴图的变更。物品页可选「无试穿」。
 - **确认修改**　Agent 可以替换已有材质引用、调整贴图通道或变换网格。先预览差异和受影响对象，确认后才写入并备份。游戏本体只读。
@@ -85,7 +85,7 @@ openbrf-studio --module . --json uses texture pol_torso1_n.dds
 | --- | --- | --- |
 | Windows | [x64 ZIP](https://openbrfstudio.okethan.com/downloads/OpenBRF-Studio-windows-x64.zip) | 完整解压，需 WebView2。在 Windows 构建环境验证命令行，桌面交互待实机验证。 |
 | macOS | [Apple Silicon ZIP](https://openbrfstudio.okethan.com/downloads/OpenBRF-Studio-macos-arm64.zip) | 已在 Apple 芯片 Mac 上试运行，尚未经过 Apple 公证。 |
-| Ubuntu 24.04 | [x64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.2.1_amd64.deb) · [ARM64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.2.1_arm64.deb) | 两个架构均在 Ubuntu 24.04 上构建并验证命令行。 |
+| Ubuntu 24.04 | [x64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.2.2_amd64.deb) · [ARM64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.2.2_arm64.deb) | 两个架构均在 Ubuntu 24.04 上构建并验证命令行。 |
 
 桌面界面为简体中文。项目与安装包不含战团本体或 MOD 文件。
 
@@ -97,7 +97,7 @@ openbrf-studio --module . --json uses texture pol_torso1_n.dds
 
 ## 本地开发
 
-Studio 用 Rust 重写 OpenBRF 的核心读取与编辑功能，桌面端与命令行共用解析与编辑逻辑。桌面窗口使用 Tauri 2 和 Three.js，源码版的命令行使用 wgpu 无窗口导出 PNG。
+Studio 用 Rust 重写 OpenBRF 的核心读取与编辑功能，桌面端与命令行共用解析与编辑逻辑。桌面窗口使用 Tauri 2 和 Three.js，命令行使用 wgpu 无窗口导出 PNG。
 
 准备稳定版 Rust、Node.js 22.12+、npm 和 [Tauri 开发依赖](https://v2.tauri.app/start/prerequisites/)，在仓库根目录执行以下命令。
 

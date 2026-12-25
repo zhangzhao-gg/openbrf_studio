@@ -69,6 +69,8 @@ cargo test --locked --features custom-protocol
 cargo clippy --locked --all-targets --features custom-protocol -- -D warnings
 ```
 
+2026-12-25 发布 0.2.2，包含加速索引、MCP、无窗口出图与同名分件修复。
+
 2026-12-25 合入 #1，保留独立更新流程。装备预览、整组选择和 Agent 出图保留同包同级的全部重名网格。
 
 2026-12-25 MCP 只使用指定本体，限制常驻索引数量，服务运行期间阻止替换程序。

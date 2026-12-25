@@ -40,7 +40,7 @@ openbrf-studio --module "$TARGET" --json transfer --request '{"op":"undo"}'
 
 ## 常驻服务
 
-连续查询时，让 Agent 通过 [MCP](https://modelcontextprotocol.io) 连接常驻的 Studio。此功能需要从源码构建，官网下载的 v0.2.1 尚未包含。首次查询时打开 MOD，后续查询复用索引。
+连续查询时，让 Agent 通过 [MCP](https://modelcontextprotocol.io) 连接常驻的 Studio。从 v0.2.2 起，官网安装包已包含 `serve` 命令。首次查询时打开 MOD，后续查询复用索引。
 
 ```sh
 claude mcp add openbrf-studio -- openbrf-studio --module "$MOD" --game "$GAME" serve
