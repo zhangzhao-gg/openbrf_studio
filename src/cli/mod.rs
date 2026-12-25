@@ -10,6 +10,7 @@ mod query;
 #[cfg(feature = "render")]
 mod render;
 pub mod serve;
+mod smd;
 
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Subcommand};
@@ -150,6 +151,8 @@ pub enum Action {
         #[arg(long)]
         out: Option<std::path::PathBuf>,
     },
+    /// 将带骨骼权重的模型或骨骼动画导出为 SMD，供 Blender 和 3ds Max 编辑
+    Smd(smd::Smd),
     /// 导出单个网格的原始几何、材质和蒙皮信息到标准输出
     Geometry {
         mesh: String,
@@ -176,6 +179,7 @@ impl Action {
                 apply.as_deref()
             )?),
             Self::Edit(edit) => json!(edit.run(c)?),
+            Self::Smd(smd) => smd.run(c)?,
             Self::Scan => json!(c.summary),
             Self::Trace { mesh } => json!(c.lookup(mesh)?),
             Self::List { kind, query } => json!(query::list(c, *kind, query)),

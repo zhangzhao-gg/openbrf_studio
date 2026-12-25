@@ -90,7 +90,7 @@ fn tools() -> Value {
         {
             "name": "write",
             "title": "写入文件",
-            "description": "会产生文件的命令：带 --apply 令牌的 edit 和 transfer，以及用 --out 导出 PNG 的 render 和 texture。写入 MOD 前先用 query 取得计划，由用户确认后再携带计划中的 token。",
+            "description": "会产生文件的命令：带 --apply 令牌的 edit 和 transfer，以及用 --out 导出文件的 render、texture 和 smd。写入 MOD 前先用 query 取得计划，由用户确认后再携带计划中的 token。",
             "inputSchema": schema,
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false}
         }
@@ -158,6 +158,7 @@ impl Server {
                 }
             }
             Action::Texture { out: Some(out), .. } => self.creatable(out)?,
+            Action::Smd(smd) => self.creatable(&smd.out)?,
             #[cfg(feature = "render")]
             Action::Render(render) => self.creatable(&render.out)?,
             _ => {}
@@ -219,6 +220,7 @@ impl Server {
             Action::Edit(edit) => edit.apply.is_some(),
             Action::Transfer { apply, .. } => apply.is_some(),
             Action::Texture { out, .. } => out.is_some(),
+            Action::Smd(_) => true,
             #[cfg(feature = "render")]
             Action::Render(_) => true,
             _ => false,

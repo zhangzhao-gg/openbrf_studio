@@ -6,7 +6,7 @@
  */
 use crate::{Bone, Clip};
 use anyhow::{Context, Result, ensure};
-use glam::{Mat4, Quat, Vec3};
+use glam::{Mat4, Vec3};
 
 /// 着色器调色板的骨骼上限。
 pub(super) const BONES: usize = 64;
@@ -17,17 +17,6 @@ pub(super) struct Rig {
     rest: Vec<Mat4>,
     inverse: Vec<Mat4>,
     pub world: Vec<Mat4>,
-}
-
-// 相邻关键帧不一定等间隔。返回左右两帧和比例。
-pub(super) fn bracket<T: Copy>(track: &[(i32, T)], time: f32) -> Option<(T, T, f32)> {
-    let after = track.partition_point(|(t, _)| *t as f32 <= time);
-    let (start, first) = *track.get(after.saturating_sub(1))?;
-    if after == 0 || after == track.len() {
-        return Some((first, first, 0.));
-    }
-    let (end, second) = track[after];
-    Some((first, second, (time - start as f32) / (end - start) as f32))
 }
 
 fn local(bone: &Bone) -> Mat4 {
@@ -79,16 +68,13 @@ impl Rig {
     }
 
     fn evaluate(&mut self, clip: Option<&Clip>, time: f32) {
-        let shift = clip
-            .and_then(|c| bracket(&c.translation, time))
-            .map_or(Vec3::ZERO, |(a, b, t)| Vec3::from(a).lerp(Vec3::from(b), t));
+        let shift = clip.map_or(Vec3::ZERO, |c| c.shift(time));
         let root = Mat4::from_translation(shift);
         for &i in &self.order {
             let (_, parent, position) = self.bones[i];
-            let turn = clip.and_then(|c| bracket(&c.rotations[i], time));
-            let local = turn.map_or(self.rest[i], |(a, b, t)| {
-                let (a, b) = (Quat::from_array(a), Quat::from_array(b));
-                Mat4::from_rotation_translation(a.normalize().slerp(b.normalize(), t), position)
+            let turn = clip.and_then(|c| c.turn(i, time));
+            let local = turn.map_or(self.rest[i], |turn| {
+                Mat4::from_rotation_translation(turn, position)
             });
             self.world[i] = match parent {
                 ..0 => root,

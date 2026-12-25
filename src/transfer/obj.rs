@@ -5,8 +5,8 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 
-use super::*;
-use crate::brf::encoded;
+use super::{shape::Shape, *};
+use crate::smd::Corner;
 type V = [f32; 3];
 
 fn index(s: &str, len: usize) -> Result<usize> {
@@ -42,7 +42,7 @@ fn mesh(text: &str, material: &str, wb: bool) -> Result<Vec<u8>> {
     let mut xyz = Vec::<V>::new();
     let mut uv = vec![];
     let mut normals = vec![];
-    let mut verts = vec![];
+    let mut shape = Shape::default();
     for line in text.lines() {
         let cols = line
             .split('#')
@@ -60,7 +60,7 @@ fn mesh(text: &str, material: &str, wb: bool) -> Result<Vec<u8>> {
             }
             "vt" => {
                 let [u, v] = vector(args)?;
-                uv.push([u, 1. - v]);
+                uv.push([u, v]);
             }
             "f" => {
                 ensure!((3..=4).contains(&args.len()), "请先把多边形三角化");
@@ -73,7 +73,7 @@ fn mesh(text: &str, material: &str, wb: bool) -> Result<Vec<u8>> {
                         .filter(|s| !s.is_empty())
                         .map(|s| index(s, uv.len()))
                         .transpose()?
-                        .map_or([0.; 2], |i| uv[i]);
+                        .map_or([0., 1.], |i| uv[i]);
                     let norm = fields
                         .next()
                         .filter(|s| !s.is_empty())
@@ -86,36 +86,18 @@ fn mesh(text: &str, material: &str, wb: bool) -> Result<Vec<u8>> {
                     let tri = [face[0], face[i - 1], face[i]];
                     let [a, b, c] = tri.map(|p| xyz[p.0]);
                     let n = normal(a, b, c)?;
-                    for (p, t, v) in tri {
-                        verts.push((p, t, v.unwrap_or(n)));
-                    }
+                    shape.triangle(tri.map(|(point, uv, normal)| Corner {
+                        position: xyz[point],
+                        normal: normal.unwrap_or(n),
+                        uv,
+                        weights: vec![],
+                    }));
                 }
             }
             _ => {}
         }
     }
-    ensure!(
-        !verts.is_empty() && verts.len() <= 65535,
-        "OBJ 需要 1 到 21845 个三角面"
-    );
-    let mut out = vec![0; 4];
-    out.extend(encoded(material));
-    out.extend(u32::try_from(xyz.len())?.to_le_bytes());
-    out.extend(xyz.into_iter().flatten().flat_map(f32::to_le_bytes));
-    out.extend([0; 8]);
-    let count = verts.len() as u32;
-    out.extend(count.to_le_bytes());
-    for (p, t, n) in verts {
-        out.extend((p as u32).to_le_bytes());
-        out.extend([255; 4]);
-        out.extend(n.into_iter().chain(t).flat_map(f32::to_le_bytes));
-        if !wb {
-            out.extend(t.into_iter().flat_map(f32::to_le_bytes));
-        }
-    }
-    out.extend((count / 3).to_le_bytes());
-    out.extend((0..count).flat_map(u32::to_le_bytes));
-    Ok(out)
+    shape.encode(material, wb)
 }
 impl Work<'_> {
     pub fn obj(&mut self) -> Result<()> {

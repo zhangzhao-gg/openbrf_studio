@@ -16,6 +16,8 @@ pub(crate) use groups::group_key;
 pub use groups::{MeshFamily, MeshLevel};
 mod rig;
 mod transform;
+#[cfg(all(test, feature = "render"))]
+pub(crate) use rig::bracket;
 pub use rig::{Animation, Bone, Clip, Skeleton};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;

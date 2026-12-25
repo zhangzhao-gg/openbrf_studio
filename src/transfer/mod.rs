@@ -11,6 +11,8 @@ mod copy;
 mod journal;
 mod local;
 mod obj;
+mod shape;
+mod smd;
 mod texture;
 use crate::{
     Catalog,
@@ -46,6 +48,8 @@ pub enum Op {
     Update,
     Dds,
     Obj,
+    /// 蒙皮模型或骨骼动画
+    Smd,
     Undo,
     Redo,
 }
@@ -75,6 +79,8 @@ pub struct Request {
     pub name: Option<String>,
     pub file: Option<PathBuf>,
     pub material: Option<String>,
+    /// SMD 对应的骨架，省略时按骨骼名称判断
+    pub skeleton: Option<String>,
     pub shader: Option<String>,
     pub maps: Option<[String; 5]>,
     pub flags: Option<u32>,
@@ -94,6 +100,7 @@ impl Request {
             name: None,
             file: None,
             material: None,
+            skeleton: None,
             shader: None,
             maps: None,
             flags: None,
@@ -305,6 +312,7 @@ impl Work<'_> {
                     Material => self.add_material()?,
                     Dds => self.external_dds()?,
                     Obj => self.obj()?,
+                    Smd => self.smd()?,
                     Copy | Full | Duplicate | Cut => self.copy()?,
                     _ => unreachable!(),
                 }

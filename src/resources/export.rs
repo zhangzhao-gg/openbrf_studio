@@ -20,10 +20,19 @@ pub fn png_name(name: &str) -> String {
 }
 
 pub fn new_png(path: &Path, write: impl FnOnce(&mut File) -> Result<()>) -> Result<()> {
+    new_file(path, "png", write)
+}
+
+/// 写完整后才出现在目标位置，不覆盖已有文件。
+pub fn new_file(
+    path: &Path,
+    extension: &str,
+    write: impl FnOnce(&mut File) -> Result<()>,
+) -> Result<()> {
     ensure!(
         path.extension()
-            .is_some_and(|s| s.eq_ignore_ascii_case("png")),
-        "请使用 .png 扩展名"
+            .is_some_and(|s| s.eq_ignore_ascii_case(extension)),
+        "请使用 .{extension} 扩展名"
     );
     ensure!(!path.try_exists()?, "文件已存在，请使用新文件名");
     let absolute = std::env::current_dir()?.join(path);

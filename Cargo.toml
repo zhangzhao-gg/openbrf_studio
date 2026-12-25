@@ -16,7 +16,7 @@ sha2 = "0.11"
 rfd = { version = "0.15", optional = true }
 texpresso = "2"
 png = "0.18"
-glam = { version = "0.34", optional = true }
+glam = "0.34"
 pollster = { version = "1", optional = true }
 log = { version = "0.4", optional = true, features = ["std"] }
 # nsh 系列的版本必须相同，升级时一起修改。关闭用不到的 JS 引擎、编辑器、图表、终端和 SVG
@@ -59,7 +59,7 @@ desktop = [
     "dep:rfd",
     "dep:winresource",
 ]
-render = ["dep:glam", "dep:pollster", "dep:wgpu"]
+render = ["dep:pollster", "dep:wgpu"]
 
 # 语料测试要解码上百 MB 真实资源。依赖只优化参与解码的几个，缩短编译并减少内存占用
 [profile.dev]

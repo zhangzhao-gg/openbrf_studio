@@ -5,6 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 use super::{Context, Path, Reader, Result, Serialize, ensure};
+use glam::{Quat, Vec3};
 
 #[derive(Serialize, Debug)]
 pub struct Bone {
@@ -37,6 +38,31 @@ crate::index::record!(Animation {
 pub struct Clip {
     pub rotations: Vec<Vec<(i32, [f32; 4])>>,
     pub translation: Vec<(i32, [f32; 3])>,
+}
+
+/// 相邻关键帧不一定等间隔。返回左右两帧和比例。
+pub(crate) fn bracket<T: Copy>(track: &[(i32, T)], time: f32) -> Option<(T, T, f32)> {
+    let after = track.partition_point(|(t, _)| *t as f32 <= time);
+    let (start, first) = *track.get(after.saturating_sub(1))?;
+    if after == 0 || after == track.len() {
+        return Some((first, first, 0.));
+    }
+    let (end, second) = track[after];
+    Some((first, second, (time - start as f32) / (end - start) as f32))
+}
+
+impl Clip {
+    /// 骨骼在某一时刻的局部旋转，没有关键帧时为空。
+    pub(crate) fn turn(&self, bone: usize, time: f32) -> Option<Quat> {
+        let (a, b, t) = bracket(self.rotations.get(bone)?, time)?;
+        let (a, b) = (Quat::from_array(a), Quat::from_array(b));
+        Some(a.normalize().slerp(b.normalize(), t))
+    }
+    /// 根骨骼在某一时刻的位移。
+    pub(crate) fn shift(&self, time: f32) -> Vec3 {
+        let keys = bracket(&self.translation, time);
+        keys.map_or(Vec3::ZERO, |(a, b, t)| Vec3::from(a).lerp(b.into(), t))
+    }
 }
 
 impl Reader<'_> {

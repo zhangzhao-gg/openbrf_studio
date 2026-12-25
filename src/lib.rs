@@ -1,5 +1,5 @@
 /*
- * [INPUT]: project、brf、warband、transfer、edit、resources 与 dds
+ * [INPUT]: project、brf、warband、transfer、edit、resources、smd 与 dds
  * [OUTPUT]: Catalog 的自动定位与指定目录加载、网格组、序列贴图索引和资源追踪结果
  * [POS]: 桌面与 CLI 共享的资源库
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -12,6 +12,7 @@ mod index;
 mod parallel;
 mod project;
 pub mod resources;
+mod smd;
 mod stamp;
 pub mod transfer;
 #[cfg(feature = "render")]

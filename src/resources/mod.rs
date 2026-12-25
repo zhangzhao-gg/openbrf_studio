@@ -8,7 +8,7 @@ mod checks;
 mod deep;
 mod export;
 pub use crate::dds::Info;
-pub use export::{new_png, png_name};
+pub use export::{new_file, new_png, png_name};
 mod references;
 mod sequence;
 use crate::{Catalog, Source, dds, filename, origin, project::Textures};
