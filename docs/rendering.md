@@ -17,7 +17,7 @@
 
 - [OpenBRF Redux 的 Compute LODs](https://github.com/Swyter/openbrf-redux/blob/c7596ba57a9f9d7f0f5b5c0ded12451ab7011a03/main_ImpExp.cpp#L36-L117) 从原模分别减面。[默认选项](https://github.com/Swyter/openbrf-redux/blob/c7596ba57a9f9d7f0f5b5c0ded12451ab7011a03/askLodOptionsDialog.cpp#L45-L56) 勾选四级，保留面数目标依次为 50%、25%、12.5%、6.25%。Studio 读取并切换已有层级，暂未实现生成低模。
 - 按 [OpenBRF 的 brfTexture.cpp](https://github.com/Swyter/openbrf-redux/blob/c7596ba57a9f9d7f0f5b5c0ded12451ab7011a03/brfTexture.cpp#L37-L49) 解读序列标志。帧数为 `((flags >> 24) & 15) * 4`，依次匹配 `名称_0.dds`、`名称_1.dds` 等。只有全部帧都能定位的序列才可用作新的材质引用。
-- 支持 DXT1、DXT3、DXT5、常见未压缩 RGB、灰度 DDS 和 G16R16F，兼容扩展名为 DDS 的 JPEG。DDS 首层边长上限 8192。`render` 把 DXT 贴图连同自带的 mip 原样交给 GPU，没有 mip 时逐级取平均。桌面窗口逐块解码，视口上限 4096，人物或超过 32 件的组合上限 512，优先选用已有 mip 层。浮点数据按 0 至 1 显示，PNG 为每通道 8 位，立方体贴图仅读首面。项目不含游戏资源。
+- 支持 DXT1、DXT3、DXT5、常见未压缩 RGB、灰度 DDS 和 G16R16F，兼容扩展名为 DDS 的 JPEG。DDS 首层边长上限 8192。窗口与 `render` 把 DXT 贴图连同自带的 mip 原样交给 GPU，没有 mip 时逐级取平均。单通道查看和其他格式解码为 RGBA8，边长上限 4096。浮点数据按 0 至 1 显示，PNG 为每通道 8 位，立方体贴图仅读首面。项目不含游戏资源。
 - 文件格式参考微软的 [DDS 像素格式](https://learn.microsoft.com/en-us/windows/win32/direct3ddds/dds-pixelformat)、[行宽与压缩块](https://learn.microsoft.com/en-us/windows/win32/direct3ddds/dx-graphics-dds-pguide)和 [Direct3D 9 格式枚举](https://learn.microsoft.com/en-us/windows/win32/direct3d9/d3dformat)。
 
 ## 参考实现
