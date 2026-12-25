@@ -1,6 +1,6 @@
 ---
 name: openbrf-studio
-description: 用本机 OpenBRF Studio 检查、跨 MOD 迁移或调整《骑马与砍杀：战团》MOD 的 BRF 网格、材质与 DDS 贴图，查看兵种、试穿装备、导出预览或处理从 Studio 复制的当前选择。
+description: 用本机 OpenBRF Studio 检查、跨 MOD 迁移或调整《骑马与砍杀：战团》MOD 的 BRF 网格、材质、DDS 贴图与动作，查看兵种、试穿装备、导出预览或处理从 Studio 复制的当前选择。
 ---
 
 # OpenBRF Studio
@@ -42,5 +42,6 @@ description: 用本机 OpenBRF Studio 检查、跨 MOD 迁移或调整《骑马�
 1. 从 `troop 42` 区分 `troop.inventory` 全部库存、`outfit.choices` 备选、`outfit.worn` 当前穿戴。原库存保留顺序和重复次数。查询 `item` 或 `list`，核对具体模型、编号和来源。用户只要部分装备时，明确传非空 `items`。空数组与省略均代表所选兵种的完整库存。
 2. 把命令前缀的 `--module` 切换到**目标**。将请求序列化成一个 JSON 参数，传给 `transfer --request`。例如 `{"op":"full","source":"/source/mod","archive":"studio_kit.brf","create":true,"pick":{"troop":42,"items":[18,19]}}`。替换示例路径与编号。来源本体不同时指定 `source_game`。也可单传 `pick.meshes`、`materials` 或 `textures` 数字数组。已有目标包去掉 `create`。
 3. `full` 收集关联分件、已有 LOD、材质、贴图定义和磁盘 DDS，保留着色器引用。`copy` 只搬选中记录。`cut` 会移除来源选中的记录，只在用户明确要求剪切时使用。核对返回的 `source`、`target`、`files`、`warnings`、`items`、`mapping`，特别说明同名改名、复用、共享资源和 module.ini 注册。没有文件变更时无需确认。取得用户对该写入范围的授权后，在完全相同的命令追加 `--apply` 和 `token`。确认 `applied` 后重扫、反查和预览新名称。`{"op":"undo"}` 或 `{"op":"redo"}` 同样先预览再确认。跨 MOD 剪切的历史还需原 `source`。
-4. 同 MOD 可用 `new` 新建包、`save_as` 另存、`duplicate` 复制副本、`rename` 改名、`delete` 删除记录。`dds` 和 `obj` 用 `file` 指定外部文件，静态 OBJ 另传 `name` 和已有 `material`。`material` 新建材质，`update` 指定 `pick.materials` 更新一条，完整提供 `shader`、`flags`、`specular` 四个数、`maps` 五个通道（底色 A、底色 B、法线、环境、高光，空槽用 `none`）。
-5. Studio 仅迁移资源。**只有用户明确要求新增定义时**，另行检查目标项目的构建方式、同类物品与兵种示例。若有 Module System，在 `module_items.py` 按映射后的实际模型名保留常规、背负、飞行等角色，分配唯一 ID。需要兵种时再在 `module_troops.py` 引用目标物品 ID，保留用户要求的装备备选和重复项，核对阵营、属性、升级关系。遵循项目构建流程并重新预览。不要照搬来源数字编号，不擅自覆盖生成的文本表。
+4. `{"op":"action","source":"/source/mod","archive":"motions.brf","create":true,"pick":{"actions":[12]}}` 迁移动作和动画，编号来自来源的 `list actions`。目标同名动作原位替换，新动作加在 actions.txt 末尾。提醒用户同步 `module_animations.py`，否则下次编译会覆盖。
+5. 同 MOD 可用 `new` 新建包、`save_as` 另存、`duplicate` 复制副本、`rename` 改名、`delete` 删除记录。`dds` 和 `obj` 用 `file` 指定外部文件，静态 OBJ 另传 `name` 和已有 `material`。`material` 新建材质，`update` 指定 `pick.materials` 更新一条，完整提供 `shader`、`flags`、`specular` 四个数、`maps` 五个通道（底色 A、底色 B、法线、环境、高光，空槽用 `none`）。
+6. Studio 仅迁移资源和动作。**只有用户明确要求新增定义时**，另行检查目标项目的构建方式、同类物品与兵种示例。若有 Module System，在 `module_items.py` 按映射后的实际模型名保留常规、背负、飞行等角色，分配唯一 ID。需要兵种时再在 `module_troops.py` 引用目标物品 ID，保留用户要求的装备备选和重复项，核对阵营、属性、升级关系。遵循项目构建流程并重新预览。不要照搬来源数字编号，不擅自覆盖生成的文本表。

@@ -47,7 +47,7 @@ openbrf-studio/
 
 - 在本仓库从最新 main 开短分支，独立提交，合并前核对改动。不要在父目录建立项目规范。
 - 文件解析和来源判断放在 Rust 库，桌面与 CLI 共用查询。前端只接收资源 ID 和索引里的名称。
-- 保留同名定义和来源，区分预览选择与引擎实际生效结果。本体始终只读。修改须先计划再确认，仅限 MOD 的 Resource、Textures 和新增包注册所需的 module.ini。剪切也检查源 MOD 引用。
+- 保留同名定义和来源，区分预览选择与引擎实际生效结果。本体始终只读。修改须先计划再确认，仅限 MOD 的 Resource、Textures、新增包注册所需的 module.ini 和动作迁移写入的 actions.txt。动作表的已有顺序号不能变。剪切也检查源 MOD 引用。
 - 不提交游戏文件、个人路径、私有样本或上游检出目录。测试优先使用 `scripts/corpus.sh` 下载的真实 MOD，预期值来自独立实现，不用本项目的输出当答案。
 - 接口与目录变化同步更新使用文档和对应模块清单，`scripts/docs.py` 会检查漏写。更新 README 的版本或示例时，同步检查 [英文介绍、徽章与图片](docs/AGENTS.md)。
 - 执行下列检查并实测一个外部 MOD。
@@ -58,6 +58,8 @@ openbrf-studio/
 scripts/corpus.sh gekokujo undead-calradia
 scripts/check.sh
 ```
+
+2026-12-25 支持迁移动作及其动画，读取骑砍 1 格式的动作头。
 
 2026-12-25 桌面窗口改用 nsh，与命令行合为一个程序，三维视口由 wgpu 直接绘制。
 
