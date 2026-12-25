@@ -82,8 +82,25 @@ fn detach_console() {
     }
 }
 
+/// 把警告和错误写到标准错误，从终端启动时可以看到。
+struct Warnings;
+
+impl log::Log for Warnings {
+    fn enabled(&self, about: &log::Metadata<'_>) -> bool {
+        about.level() <= log::Level::Warn
+    }
+    fn log(&self, record: &log::Record<'_>) {
+        if self.enabled(record.metadata()) {
+            eprintln!("{} {}", record.target(), record.args());
+        }
+    }
+    fn flush(&self) {}
+}
+
 /// 打开窗口，直到用户关闭。
 pub fn launch(start: Start) -> anyhow::Result<()> {
+    log::set_logger(&Warnings)?;
+    log::set_max_level(log::LevelFilter::Warn);
     #[cfg(windows)]
     detach_console();
     let options = platform::AppOptions {

@@ -17,6 +17,7 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    time::{Duration, Instant},
 };
 
 const NAMES: [&str; 7] = [
@@ -290,7 +291,15 @@ fn edits_touch_one_record_and_revert_to_the_original_bytes() {
         c.edit(&edit, Some(&plan.token)).unwrap();
 
         let changed = Catalog::open(dir.path(), None).unwrap();
-        assert!(c.changed() && !changed.changed());
+        assert!(c.changed());
+        // 刚写完的文件会多扫描一次，过了系统时钟的一格后不再算作有变化
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Catalog::open(dir.path(), None).unwrap().changed() {
+            assert!(
+                Instant::now() < deadline,
+                "{file} 没有改动，却一直要求重新扫描"
+            );
+        }
         let after = changed.geometry(id).unwrap();
         for (a, b) in after.positions.chunks(3).zip(before.positions.chunks(3)) {
             for (axis, offset) in [1.0, 0.0, 0.0].into_iter().enumerate() {
