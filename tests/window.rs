@@ -488,7 +488,6 @@ fn motions_move_between_modules(corpus: &Path) {
     let mut app = start(&source, Some(json!({"page": "troop", "id": troop.index})));
     app.press("text:编辑 ▾").unwrap();
     app.choose_menu_item("选择要复制的动作…").unwrap();
-    app.press("id:dialog >> text:清空").unwrap();
     app.type_text("label:搜索动作", "crouch_unarmed").unwrap();
     app.press("label:动作列表 >> text:crouch_unarmed").unwrap();
     app.press("text:复制 1 个动作").unwrap();

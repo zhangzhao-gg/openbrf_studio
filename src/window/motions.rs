@@ -32,7 +32,7 @@ pub fn view(model: Model) -> View {
         return row();
     };
     let playing = untracked(|| model.playback.with(|p| p.action.clone()));
-    let rows: Vec<Row> = c
+    let mut rows: Vec<Row> = c
         .roster
         .actions
         .iter()
@@ -49,9 +49,10 @@ pub fn view(model: Model) -> View {
             }
         })
         .collect();
-    let current = rows.iter().find(|r| r.name == playing).map(|r| r.id);
+    // 正在播放的动作排在最前。不预先勾选，否则搜索后看不到它却会一起复制
+    rows.sort_by_key(|r| r.name != playing);
     let rows = stored(Arc::new(rows));
-    let chosen = signal(current.into_iter().collect::<BTreeSet<_>>());
+    let chosen = signal(BTreeSet::<usize>::new());
     let query = signal(String::new());
     let shown = computed(move || {
         let query = query.with(|q| q.trim().to_lowercase());
