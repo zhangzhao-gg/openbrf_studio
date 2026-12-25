@@ -103,16 +103,16 @@ pub fn list(c: &Catalog, kind: Kind, q: &str) -> Vec<Value> {
     result
 }
 
-pub fn mesh_id(c: &Catalog, arg: &str, source: Option<&str>) -> Result<usize> {
+pub fn mesh_id(c: &Catalog, arg: &str, source: Option<&str>, group: bool) -> Result<usize> {
     let mut ids = c.meshes.iter().enumerate().filter(|(i, m)| {
         (arg.strip_prefix('#').unwrap_or(arg).parse::<usize>() == Ok(*i)
             || m.record.name.eq_ignore_ascii_case(arg))
             && source
                 .is_none_or(|file| c.summary.archives[m.source].file.eq_ignore_ascii_case(file))
     });
-    let (i, _) = ids.next().context("没有匹配的网格")?;
+    let (i, first) = ids.next().context("没有匹配的网格")?;
     ensure!(
-        ids.next().is_none(),
+        ids.all(|(_, m)| group && m.source == first.source),
         "网格重名，请指定 --archive 或网格编号"
     );
     Ok(i)

@@ -1,6 +1,6 @@
 /*
  * [INPUT]: BRF 来源编号和原始网格名
- * [OUTPUT]: 同源模型的精度层级、数字分件与原始网格编号
+ * [OUTPUT]: 同源模型的精度层级、数字分件与重名记录的独立网格编号
  * [POS]: 资源列表、装备匹配与命令行合看共用的命名规则
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -76,13 +76,10 @@ fn collect<'a>(entries: impl Iterator<Item = (usize, &'a str)>) -> Vec<MeshFamil
     for (name, levels) in groups.into_values() {
         let levels: Vec<_> = levels
             .into_iter()
-            .filter_map(|(lod, mut parts)| {
+            .map(|(lod, mut parts)| {
+                // 同号分件用 BRF 内的原始顺序区分。
                 parts.sort_unstable();
-                // 同包出现重复编号时无法判断哪份有效，仍允许在列表手选。
-                if parts.windows(2).any(|p| p[0].0 == p[1].0) {
-                    return None;
-                }
-                Some(MeshLevel { lod, parts })
+                MeshLevel { lod, parts }
             })
             .collect();
         if levels.len() > 1 || levels.first().is_some_and(|s| s.parts.len() > 1) {
@@ -141,7 +138,11 @@ mod tests {
         assert_eq!(parse("door.lod0"), ("door", Some(0), None));
         assert_eq!(parse("楼.檐.0"), ("楼.檐", None, Some(0)));
         let groups = collect([(1, "a.11"), (1, "a.3"), (1, "b"), (1, "b"), (1, "b.2")].into_iter());
-        assert_eq!(groups.len(), 1);
+        assert_eq!(groups.len(), 2);
+        assert_eq!(
+            groups[1].levels[0].parts,
+            [(None, 2), (None, 3), (Some(2), 4)]
+        );
         assert_eq!(groups[0].levels[0].parts, [(Some(3), 1), (Some(11), 0)]);
     }
 }

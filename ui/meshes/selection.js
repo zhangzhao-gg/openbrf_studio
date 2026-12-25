@@ -72,11 +72,18 @@ export function createSelection(families = [], initial = []) {
     replace(new Set(level.parts.map(([, id]) => id)), current)
   }
   function atLevel(target) {
-    const { sameLevel, whole, piece } = describe()
+    const { sameLevel, whole, piece, level } = describe()
     if (!sameLevel || !target) return null
-    const selected = new Set([...ids].map((id) => index.get(id).piece))
-    const next = target.parts.filter(([key]) => whole || selected.has(key))
-    if (!next.length || (!whole && next.length !== ids.size)) return null
+    // 整组按目标层级显示。部分选择只允许两边都能唯一对应的分件。
+    let next = target.parts
+    if (!whole) {
+      const selected = new Set([...ids].map((id) => index.get(id).piece))
+      const matches = (parts) => parts.filter(([key]) => selected.has(key))
+      next = matches(target.parts)
+      if (matches(level.parts).length !== ids.size || next.length !== ids.size) return null
+      if (selected.size !== ids.size || new Set(next.map(([key]) => key)).size !== ids.size) return null
+    }
+    if (!next.length) return null
     const active = next.find(([key]) => key === piece) ?? next[0]
     return { ids: new Set(next.map(([, id]) => id)), current: active[1] }
   }

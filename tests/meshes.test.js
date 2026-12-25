@@ -38,6 +38,22 @@ const levels = [
 const families = [{ name: 'roof', levels }]
 const visible = [7, 9, 15, 25]
 
+test('同名分件整组保留，单件不猜测重号的 LOD 对应关系', () => {
+  const full = { lod: null, parts: [[null, 1], [null, 2], [1, 3]] }
+  const low = { lod: 1, parts: [[null, 4], [1, 5]] }
+  const s = createSelection([{ name: 'coat', levels: [full, low] }])
+  s.single(2)
+  assert.equal(s.atLevel(low), null)
+  s.group()
+  assert.deepEqual([...s.ids], [1, 2, 3])
+  s.switchLevel(low)
+  assert.deepEqual([...s.ids], [4, 5])
+  s.single(4)
+  assert.equal(s.atLevel(full), null)
+  s.single(5)
+  assert.deepEqual([...s.atLevel(full).ids], [3])
+})
+
 test('单击选中一行，点到已选行也只保留该行，再点不取消', () => {
   const s = createSelection(families)
   s.preview(25)

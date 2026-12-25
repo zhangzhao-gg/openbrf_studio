@@ -91,3 +91,55 @@ fn inspect_preserves_mesh_ids_and_material_sources_without_geometry() {
     assert_eq!(fail.status.code(), Some(1));
     assert!(fail.stdout.is_empty());
 }
+
+#[test]
+fn same_name_parts_keep_distinct_materials_in_one_archive_and_lod() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    support::fixture(root);
+    support::archive(
+        &root.join("Resource/example.brf"),
+        &[
+            ("coat.2", "red"),
+            ("coat", "red"),
+            ("coat", "deep_blue"),
+            ("coat.2", "deep_blue"),
+            ("coat.lod1", "red"),
+            ("coat.2.lod1", "red"),
+        ],
+    );
+    support::archive(&root.join("Resource/other.brf"), &[("coat", "red")]);
+    std::fs::write(
+        root.join("module.ini"),
+        "load_mod_resource = example\nload_mod_resource = other\n",
+    )
+    .unwrap();
+    let c = openbrf_studio::Catalog::open(root, Some(root)).unwrap();
+    assert_eq!(c.roster.mesh_parts("coat"), &[0, 1, 2, 3]);
+    assert_eq!(c.roster.mesh_parts("coat.2"), &[0, 3]);
+    let inspect = |args: &[&str]| support::invoke(root, args);
+    let named = inspect(&[
+        "inspect",
+        "--mesh",
+        "coat",
+        "--group",
+        "--archive",
+        "example.brf",
+    ]);
+    let by_id = inspect(&["inspect", "--mesh", "#3", "--group"]);
+    let rows: Vec<Value> = serde_json::from_slice(&named.stdout).unwrap();
+    assert_eq!(named.stdout, by_id.stdout);
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows[0]["mesh"]["material"], "red");
+    assert_eq!(rows[1]["mesh"]["material"], "deep_blue");
+    assert!(
+        !inspect(&["inspect", "--mesh", "coat", "--group"])
+            .status
+            .success()
+    );
+    assert!(
+        !inspect(&["inspect", "--mesh", "coat", "--archive", "example.brf"])
+            .status
+            .success()
+    );
+}

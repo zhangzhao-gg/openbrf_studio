@@ -203,7 +203,7 @@ impl Action {
                 archive,
                 frame,
             } => {
-                let id = query::mesh_id(c, mesh, archive.as_deref())?;
+                let id = query::mesh_id(c, mesh, archive.as_deref(), false)?;
                 json!({"trace":c.trace(id)?,"geometry":c.frame(id,*frame)?})
             }
         })

@@ -34,7 +34,7 @@ impl MeshArgs {
         };
         let mut seen = std::collections::HashSet::new();
         for name in &self.mesh {
-            let first = query::mesh_id(c, name, self.archive.as_deref())?;
+            let first = query::mesh_id(c, name, self.archive.as_deref(), self.group)?;
             let group = families
                 .iter()
                 .flat_map(|f| &f.levels)

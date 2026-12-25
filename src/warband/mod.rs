@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 编译后的物品、兵种、阵营、皮肤表与 BRF 网格列表
- * [OUTPUT]: Roster、同包多部件网格与桌面精度索引
+ * [OUTPUT]: Roster、按网格编号保留同包重名分件的装备索引
  * [POS]: Catalog 的战团领域索引
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -51,21 +51,15 @@ fn group_meshes(meshes: &[Entry<Mesh>]) -> HashMap<String, Vec<usize>> {
     for (i, m) in meshes.iter().enumerate() {
         let lower = m.record.name.to_ascii_lowercase();
         let key = group_key(&lower);
-        if key != lower {
-            groups.entry(lower.clone()).or_insert_with(|| vec![i]);
-        }
-        let group = groups.entry(key.to_owned()).or_default();
-        if group
-            .first()
-            .is_some_and(|&first| meshes[first].source != m.source)
-        {
-            continue;
-        }
-        if !group
-            .iter()
-            .any(|&id| meshes[id].record.name.eq_ignore_ascii_case(&lower))
-        {
-            group.push(i);
+        // 同一名称可以对应不同几何和材质。每个编号只出现一次，跨包仍取首个来源。
+        for name in std::iter::once(key).chain((key != lower).then_some(lower.as_str())) {
+            let group = groups.entry(name.to_owned()).or_default();
+            if group
+                .first()
+                .is_none_or(|&id| meshes[id].source == m.source)
+            {
+                group.push(i);
+            }
         }
     }
     groups

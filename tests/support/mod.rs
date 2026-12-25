@@ -26,12 +26,10 @@ impl Brf {
             self.words(&[p.to_bits()]);
         }
     }
-    fn mesh(&mut self) {
-        self.text("mesh");
-        self.words(&[1]);
-        self.text("triangle");
+    fn mesh(&mut self, name: &str, material: &str) {
+        self.text(name);
         self.words(&[0]);
-        self.text("red");
+        self.text(material);
         self.points(0.5);
         self.words(&[0, 1, 10]);
         self.points(0.75);
@@ -60,13 +58,21 @@ pub fn fixture(root: &Path) {
     fs::create_dir(root.join("Resource")).unwrap();
     fs::create_dir(root.join("Textures")).unwrap();
     fs::write(root.join("module.ini"), "load_mod_resource = example\n").unwrap();
+    archive(&root.join("Resource/example.brf"), &[("triangle", "red")]);
+}
+
+pub fn archive(path: &Path, parts: &[(&str, &str)]) {
     let mut brf = Brf::default();
     brf.text("rfver");
     brf.words(&[1]);
-    brf.mesh();
+    brf.text("mesh");
+    brf.words(&[parts.len() as u32]);
+    for &(name, material) in parts {
+        brf.mesh(name, material);
+    }
     brf.materials();
     brf.text("end");
-    fs::write(root.join("Resource/example.brf"), brf.0).unwrap();
+    fs::write(path, brf.0).unwrap();
 }
 
 pub fn invoke(root: &Path, args: &[&str]) -> Output {

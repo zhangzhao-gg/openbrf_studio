@@ -69,6 +69,8 @@ cargo test --locked --features custom-protocol
 cargo clippy --locked --all-targets --features custom-protocol -- -D warnings
 ```
 
+2026-12-25 合入 #1，保留独立更新流程。装备预览、整组选择和 Agent 出图保留同包同级的全部重名网格。
+
 2026-12-24 render 改用无窗口的 wgpu 出图，新增 serve 常驻服务与批量查询。
 
 2026-12-24 打开 MOD 时并行解析并复用上次结果，损坏的资源包单独报告。端到端测试改用公开的真实 MOD。
