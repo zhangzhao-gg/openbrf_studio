@@ -30,8 +30,8 @@ impl Transform {
     // 在文件原点等比缩放，依次绕 X、Y、Z 正向旋转，最后平移。
     fn vector(&self, bytes: &mut [u8], position: bool) -> Result<()> {
         let mut v = [0f32; 3];
-        for (x, raw) in v.iter_mut().zip(bytes.chunks_exact(4)) {
-            *x = f32::from_le_bytes(raw.try_into()?);
+        for (x, raw) in v.iter_mut().zip(bytes.as_chunks::<4>().0) {
+            *x = f32::from_le_bytes(*raw);
             if position {
                 *x *= self.scale;
             }
@@ -42,7 +42,7 @@ impl Transform {
             }
             (v[a], v[b]) = (v[a] * cos - v[b] * sin, v[a] * sin + v[b] * cos);
         }
-        for (i, raw) in bytes.chunks_exact_mut(4).enumerate() {
+        for (i, raw) in bytes.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let mut x = v[i];
             if position && self.offset[i] != 0. {
                 x += self.offset[i];
@@ -57,7 +57,7 @@ impl Transform {
         let start = dst.len() - r.0.len() + 4;
         r.table(12)?;
         let end = dst.len() - r.0.len();
-        for v in dst[start..end].chunks_exact_mut(12) {
+        for v in dst[start..end].as_chunks_mut::<12>().0 {
             self.vector(v, position)?;
         }
         Ok(())

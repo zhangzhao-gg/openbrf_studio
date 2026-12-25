@@ -14,6 +14,7 @@ use crate::{
     Catalog,
     brf::{Archive, Record},
     edit::digest,
+    parallel,
 };
 use anyhow::{Context, Result, bail, ensure};
 use journal::Job;
@@ -133,20 +134,19 @@ fn none(s: &str) -> bool {
 fn read(c: &Catalog, id: usize) -> Result<Archive> {
     let bank = c.summary.archives.get(id).context("资源包编号无效")?;
     let bytes = fs::read(&bank.path)?;
-    ensure!(digest(&bytes) == bank.digest, "资源已改变，请重新扫描");
+    ensure!(digest(&bytes) == bank.digest()?, "资源已改变，请重新扫描");
     Archive::read(&bytes)
 }
-pub fn stamp(c: &Catalog) -> String {
-    let files = c
-        .summary
-        .archives
-        .iter()
-        .map(|a| (&a.file, &a.digest))
-        .collect::<Vec<_>>();
-    digest(
-        &serde_json::to_vec(&(files, &c.roster.items, &c.roster.troops, &c.images))
-            .expect("资源摘要"),
-    )
+pub fn stamp(c: &Catalog) -> Result<String> {
+    let files = parallel::map(&c.summary.archives, |a| Ok((&a.file, a.digest()?)))
+        .into_iter()
+        .collect::<Result<Vec<_>>>()?;
+    Ok(digest(&serde_json::to_vec(&(
+        files,
+        &c.roster.items,
+        &c.roster.troops,
+        &c.images,
+    ))?))
 }
 
 impl Work<'_> {
@@ -250,7 +250,8 @@ impl Work<'_> {
                     .archives
                     .iter()
                     .find(|a| a.editable && a.file == self.archive)
-                    .map(|a| a.digest.as_str());
+                    .map(|a| a.digest())
+                    .transpose()?;
                 if !self.new
                     || self.plan.mapping.iter().any(|v| v["action"] != "reuse")
                     || matches!(self.req.op, New | SaveAs)
@@ -272,7 +273,7 @@ impl Work<'_> {
             self.job.add(
                 self.src.root != self.dst.root,
                 format!("Resource/{}", a.file),
-                Some(&a.digest),
+                Some(a.digest()?),
                 Some(bank.bytes()?),
             )?;
         }
@@ -288,7 +289,7 @@ pub fn transfer(dst: &Catalog, request: &Request, token: Option<&str>) -> Result
         .map(|p| Catalog::open(p, request.source_game.as_deref().or(dst.game.as_deref())))
         .transpose()?;
     let src = external.as_ref().unwrap_or(dst);
-    let source_stamp = stamp(src);
+    let source_stamp = stamp(src)?;
     if let Some(s) = &request.stamp {
         ensure!(*s == source_stamp, "复制后来源已变化，请重新复制")
     }
@@ -348,7 +349,7 @@ pub fn transfer(dst: &Catalog, request: &Request, token: Option<&str>) -> Result
         &plan,
         &w.job.revision,
         source_stamp,
-        stamp(dst),
+        stamp(dst)?,
     ))?);
     if let Some(t) = token {
         ensure!(t == plan.token, "计划或资源已改变，请重新预览");

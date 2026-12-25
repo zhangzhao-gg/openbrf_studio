@@ -5,7 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 
-use super::{Export, Reply, Shared, current};
+use super::{Reply, Shared, current};
 use anyhow::{Result, ensure};
 use openbrf_studio::{
     Catalog,
@@ -19,7 +19,7 @@ fn clip(path: PathBuf, cat: &Catalog, req: Option<Request>) -> Result<Request> {
         let (module, game) = cat.directories();
         r.source = Some(module.into());
         r.source_game = game.map(Into::into);
-        r.stamp = Some(transfer::stamp(cat));
+        r.stamp = Some(transfer::stamp(cat)?);
         fs::create_dir_all(path.parent().unwrap())?;
         let mut tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
         tmp.write_all(&serde_json::to_vec(&r)?)?;
@@ -96,16 +96,12 @@ pub(super) async fn resource_plan(
     request: Request,
     token: Option<String>,
     state: State<'_, Shared>,
-    job: State<'_, Option<Export>>,
 ) -> Reply<Plan> {
-    if job.inner().is_some() {
-        return Err("导出任务不能修改资源".into());
-    }
     let cat = current(&state)?;
     tauri::async_runtime::spawn_blocking(move || {
         let (root, game) = cat.directories();
         let result = Catalog::open(root, game).and_then(|fresh| {
-            if transfer::stamp(&cat) != transfer::stamp(&fresh) {
+            if transfer::stamp(&cat)? != transfer::stamp(&fresh)? {
                 anyhow::bail!("资源目录已变化，请先重新扫描")
             }
             transfer::transfer(&fresh, &request, token.as_deref())

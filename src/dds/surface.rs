@@ -5,6 +5,8 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 use super::{Codec, buffer, jpeg, word};
+#[cfg(feature = "render")]
+use super::{Texels, Texture};
 use anyhow::{Result, ensure};
 use std::{
     fs::File,
@@ -147,7 +149,7 @@ impl Surface {
                 if step == 1 {
                     out.write_all(row)?;
                 } else {
-                    for pixel in row.chunks_exact(4).step_by(step as usize) {
+                    for pixel in row.as_chunks::<4>().0.iter().step_by(step as usize) {
                         out.write_all(pixel)?;
                     }
                 }
@@ -156,6 +158,50 @@ impl Surface {
             Ok(())
         })?;
         Ok(data)
+    }
+
+    /// 供 GPU 直接使用的像素。块压缩保持原样并带上文件自带的 mip，其余格式解码为 RGBA8。
+    #[cfg(feature = "render")]
+    pub fn texture(self) -> Result<Texture> {
+        let (width, height) = (self.info.width, self.info.height);
+        if let Content::Dds(file, Codec::Block(format)) = &self.content
+            && width.is_multiple_of(4)
+            && height.is_multiple_of(4)
+            && self.info.levels > 1
+        {
+            let len = file.metadata()?.len() - 128;
+            let (mut levels, mut used) = (0, 0);
+            while levels < self.info.levels {
+                let (w, h) = ((width >> levels).max(1), (height >> levels).max(1));
+                let next = used + format.compressed_size(w as usize, h as usize) as u64;
+                if next > len || (levels > 0 && (width >> levels) | (height >> levels) == 0) {
+                    break;
+                }
+                used = next;
+                levels += 1;
+            }
+            let mut bytes = vec![0; used as usize];
+            let mut file = file;
+            file.seek(SeekFrom::Start(128))?;
+            file.read_exact(&mut bytes)?;
+            return Ok(Texture {
+                width,
+                height,
+                levels,
+                texels: Texels::Block(*format),
+                bytes,
+            });
+        }
+        let mut bytes = self.preview(false)?;
+        let (width, height) = (word(&bytes, 0), word(&bytes, 4));
+        bytes.drain(..8);
+        Ok(Texture {
+            width,
+            height,
+            levels: 1,
+            texels: Texels::Rgba,
+            bytes,
+        })
     }
 
     pub fn png(self, output: &mut File) -> Result<()> {

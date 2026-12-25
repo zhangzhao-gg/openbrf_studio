@@ -1,0 +1,3 @@
+# 测试每次都从 BRF 解析，不读取上次的结果。已设置的环境变量优先。
+[env]
+OPENBRF_STUDIO_CACHE = ""

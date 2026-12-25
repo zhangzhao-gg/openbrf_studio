@@ -48,41 +48,41 @@ fn run(args: Args) -> Result<()> {
         println!("{}", update::run(command)?);
         return Ok(());
     }
+    if let Action::Serve { allow } = &action {
+        return cli::serve::serve(
+            args.module,
+            args.game,
+            allow,
+            std::io::stdin().lock(),
+            std::io::stdout().lock(),
+        );
+    }
     let cat = Catalog::open(
         args.module.as_deref().context("需要 --module 目录")?,
         args.game.as_deref(),
     )?;
+    let Action::View {
+        meshes,
+        troop,
+        item,
+    } = action
+    else {
+        return action.run(&cat, args.json);
+    };
+    let actor = match (troop, item) {
+        (Some(t), _) => Some(serde_json::json!({"page":"troop","id":cat.roster.troop_id(&t)?})),
+        (_, Some(i)) => Some(serde_json::json!({"page":"item","id":cat.roster.item_id(&i)?})),
+        _ => None,
+    };
+    let ids = if actor.is_none() {
+        meshes.resolve(&cat)?
+    } else {
+        vec![]
+    };
     #[cfg(feature = "desktop")]
-    {
-        let task = match action {
-            Action::Render(render) => desktop::Task::Export(render.prepare(&cat, args.json)?),
-            Action::View {
-                meshes,
-                troop,
-                item,
-            } => {
-                let actor = match (troop, item) {
-                    (Some(t), _) => {
-                        Some(serde_json::json!({"page":"troop","id":cat.roster.troop_id(&t)?}))
-                    }
-                    (_, Some(i)) => {
-                        Some(serde_json::json!({"page":"item","id":cat.roster.item_id(&i)?}))
-                    }
-                    _ => None,
-                };
-                let ids = if actor.is_none() {
-                    meshes.resolve(&cat)?
-                } else {
-                    vec![]
-                };
-                desktop::Task::View(ids, actor)
-            }
-            other => return other.run(&cat, args.json),
-        };
-        desktop::launch(args.module, args.game, Some((cat, task)))
-    }
+    return desktop::launch(args.module, args.game, Some((cat, (ids, actor))));
     #[cfg(not(feature = "desktop"))]
-    action.run(&cat, args.json)
+    cli::window::open(&cat, &ids, actor)
 }
 fn main() {
     let args = Args::parse();

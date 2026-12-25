@@ -16,13 +16,7 @@ mod edit;
 mod export;
 mod resources;
 mod transfer;
-pub use export::Export;
 type Reply<T> = Result<T, String>;
-
-pub enum Task {
-    View(Vec<usize>, Option<Value>),
-    Export(Export),
-}
 
 struct Session {
     initial_meshes: Vec<usize>,
@@ -32,6 +26,8 @@ struct Session {
     catalog: Option<Arc<Catalog>>,
 }
 type Shared = Mutex<Session>;
+/// 启动时选中的网格，或定位到的兵种与物品。
+type View = (Vec<usize>, Option<Value>);
 fn current(state: &Shared) -> Reply<Arc<Catalog>> {
     state
         .lock()
@@ -163,37 +159,15 @@ async fn texture(
 pub fn launch(
     module: Option<PathBuf>,
     game: Option<PathBuf>,
-    task: Option<(Catalog, Task)>,
+    view: Option<(Catalog, View)>,
 ) -> anyhow::Result<()> {
-    let mut ctx = tauri::generate_context!();
-    let (catalog, initial_meshes, initial_actor, export) = match task {
-        Some((c, Task::View(ids, actor))) => (Some(Arc::new(c)), ids, actor, None),
-        Some((c, Task::Export(job))) => (Some(Arc::new(c)), Vec::new(), None, Some(job)),
-        None => (None, Vec::new(), None, None),
+    let (catalog, (initial_meshes, initial_actor)) = match view {
+        Some((c, view)) => (Some(Arc::new(c)), view),
+        None => Default::default(),
     };
-    let exporting = export.is_some();
-    let _update_guard = crate::update::desktop(exporting)?;
-    if exporting {
-        let w = &mut ctx.config_mut().app.windows[0];
-        w.visible = false;
-        w.focus = false;
-    }
+    let _update_guard = crate::update::desktop(false)?;
     tauri::Builder::default()
-        .manage(export)
         .manage(resources::ActiveScan::default())
-        .setup(move |app| {
-            if exporting {
-                #[cfg(target_os = "macos")]
-                app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-                let handle = app.handle().clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_secs(90));
-                    eprintln!("{}", json!({"error":"渲染超时"}));
-                    handle.exit(1);
-                });
-            }
-            Ok(())
-        })
         .manage(Mutex::new(Session {
             initial_meshes,
             initial_actor,
@@ -215,8 +189,6 @@ pub fn launch(
             edit::edit_options,
             edit::edit_plan,
             edit::material_preview,
-            export::export_job,
-            export::finish_export,
             export::save_preview,
             load_project,
             inspect_mesh,
@@ -225,6 +197,6 @@ pub fn launch(
             animation,
             texture
         ])
-        .run(ctx)?;
+        .run(tauri::generate_context!())?;
     Ok(())
 }

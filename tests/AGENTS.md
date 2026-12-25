@@ -1,6 +1,9 @@
 # tests/
 > L2 | 父级 [项目规范](../AGENTS.md)
 
+- `corpus.rs` 在公开的真实 MOD 上核对几何、动作、贴图、写回、跨 MOD 迁移、损坏文件和常驻服务。语料由 [scripts/](../scripts/AGENTS.md) 下载，缺少时跳过。
+- `facts/` 保存独立实现从真实 MOD 得出的摘要、数量和统计值，不含游戏资源。
+- `reference/facts.py` 生成 `facts/`。BRF 按公开模板读取，DDS 由 Pillow 解码，不依赖本项目代码。
 - [support/](support/AGENTS.md) 生成与游戏安装无关的临时 MOD 和 BRF。
 - `agent.test.js` 验证剪贴板内容边界、各类只读参数、平台引用和手动选集重扫恢复。
 - `meshes.test.js` 验证单击替换、Shift 连选与锚点、LOD 分件对应、原坐标、材质隔离与取消加载。

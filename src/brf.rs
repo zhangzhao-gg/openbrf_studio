@@ -52,7 +52,24 @@ pub struct Material {
     pub specular: [f32; 4],
 }
 
-// 首帧所有位置点都参与计算，包括未被三角面引用的点。对外使用磁盘 XYZ。
+crate::index::record!(Mesh {
+    name,
+    material,
+    points,
+    vertices,
+    bounds,
+    triangles,
+    bones,
+    morphs,
+    times,
+    material_bytes,
+    offset,
+    length,
+    stride,
+});
+
+// 首帧所有有效位置点都参与计算，包括未被三角面引用的点。对外使用磁盘 XYZ。
+// 含非有限坐标的网格仍可索引，读取几何时才报错。
 #[derive(Serialize, Debug)]
 pub struct Bounds {
     pub min: [f32; 3],
@@ -67,16 +84,20 @@ fn bounds(bytes: &[u8]) -> Result<Option<Bounds>> {
     }
     let mut min = [f32::INFINITY; 3];
     let mut max = [f32::NEG_INFINITY; 3];
-    for point in bytes.chunks_exact(12) {
-        for (axis, value) in point.chunks_exact(4).enumerate() {
-            let n = f32::from_le_bytes(value.try_into()?);
-            ensure!(n.is_finite(), "非有限位置");
+    for point in bytes.as_chunks::<12>().0 {
+        for (axis, value) in point.as_chunks::<4>().0.iter().enumerate() {
+            let n = f32::from_le_bytes(*value);
+            if !n.is_finite() {
+                continue;
+            }
             min[axis] = min[axis].min(n);
             max[axis] = max[axis].max(n);
         }
     }
     let size: [f32; 3] = std::array::from_fn(|i| max[i] - min[i]);
-    ensure!(size.iter().all(|x| x.is_finite()), "包围盒尺寸溢出");
+    if !size.iter().all(|x| x.is_finite()) {
+        return Ok(None);
+    }
     let center = std::array::from_fn(|i| min[i] + size[i] * 0.5);
     Ok(Some(Bounds {
         min,
@@ -315,13 +336,14 @@ fn read_bank(bytes: &[u8], mut layout: Option<&mut Archive>) -> Result<Bank> {
     }
 }
 
-fn floats(bytes: &[u8], dst: &mut Vec<f32>) -> Result<()> {
-    for part in bytes.chunks_exact(4) {
-        let v = f32::from_le_bytes(part.try_into()?);
-        ensure!(v.is_finite(), "非有限坐标");
-        dst.push(v);
-    }
-    Ok(())
+fn word(bytes: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes(std::array::from_fn(|i| bytes[at + i]))
+}
+
+fn vector<const N: usize>(bytes: &[u8]) -> Result<[f32; N]> {
+    let v = std::array::from_fn(|i| f32::from_bits(word(bytes, i * 4)));
+    ensure!(v.iter().all(|x| x.is_finite()), "非有限坐标");
+    Ok(v)
 }
 
 fn read_record(path: &Path, offset: usize, length: usize) -> Result<Vec<u8>> {
@@ -331,7 +353,16 @@ fn read_record(path: &Path, offset: usize, length: usize) -> Result<Vec<u8>> {
     file.read_exact(&mut bytes)?;
     Ok(bytes)
 }
+// 整包已在内存时直接取记录，避免逐个网格重新打开文件。
+fn slice(archive: &[u8], offset: usize, length: usize) -> Result<&[u8]> {
+    archive
+        .get(offset..offset + length)
+        .context("资源包已截断，请重新载入")
+}
 impl Mesh {
+    pub(crate) fn geometry_in(&self, archive: &[u8], frame: u32) -> Result<Geometry> {
+        self.decode(slice(archive, self.offset, self.length)?, frame)
+    }
     pub(crate) fn geometry(&self, path: &Path, frame: u32) -> Result<Geometry> {
         let bytes = read_record(path, self.offset, self.length)?;
         self.decode(&bytes, frame)
@@ -354,39 +385,56 @@ impl Mesh {
             normals = n;
         }
         ensure!(r.int()? == self.vertices, "网格已改变，请重新载入");
-        let mut geo = Geometry::default();
-        for vertex in 0..self.vertices as usize {
-            let idx = r.int()? as usize;
+        let count = self.vertices as usize;
+        let table = r.take(count.checked_mul(self.stride).context("顶点表过长")?)?;
+        let mut geo = Geometry {
+            positions: Vec::with_capacity(count * 3),
+            normals: Vec::with_capacity(count * 3),
+            uv: Vec::with_capacity(count * 2),
+            colors: Vec::with_capacity(count * 3),
+            ..Default::default()
+        };
+        if !weights.is_empty() {
+            geo.joints.reserve(count * 4);
+            geo.weights.reserve(count * 4);
+        }
+        // 顶点依次为位置索引、BGRA 颜色、法线、可选的切线与副法线方向、一到两组 UV
+        let uv = if self.stride == 41 { 33 } else { 20 };
+        for (i, vertex) in table.chunks_exact(self.stride).enumerate() {
+            let idx = word(vertex, 0) as usize;
             ensure!(idx < n, "位置索引越界");
-            floats(&positions[idx * 12..idx * 12 + 12], &mut geo.positions)?;
+            geo.positions.extend(vector::<3>(&positions[idx * 12..])?);
             if let Some(w) = weights.get(idx) {
                 geo.joints.extend(w.ids);
                 geo.weights.extend(w.weights);
             }
-            let color = r.take(4)?;
-            geo.colors.extend([color[2], color[1], color[0]]);
-            let normal = r.take(12)?;
-            let normal = normals.get(vertex * 12..vertex * 12 + 12).unwrap_or(normal);
-            floats(normal, &mut geo.normals)?;
+            geo.colors.extend([vertex[6], vertex[5], vertex[4]]);
+            let normal = normals.get(i * 12..i * 12 + 12).unwrap_or(&vertex[8..20]);
+            geo.normals.extend(vector::<3>(normal)?);
             if self.stride == 41 {
-                floats(r.take(12)?, &mut geo.tangents)?;
+                geo.tangents.extend(vector::<3>(&vertex[20..])?);
                 // BRF 轴交换会反转叉积的方向。
-                geo.tangents
-                    .push(if r.take(1)?[0] == 0 { 1.0 } else { -1.0 });
+                geo.tangents.push(if vertex[32] == 0 { 1.0 } else { -1.0 });
             }
-            floats(r.take(8)?, &mut geo.uv)?;
-            let v = geo.uv.last_mut().unwrap();
-            *v = 1.0 - *v;
-            if self.stride == 36 {
-                r.take(8)?;
-            }
+            let [u, v] = vector(&vertex[uv..])?;
+            geo.uv.extend([u, 1.0 - v]);
         }
         ensure!(r.int()? == self.triangles, "面数已改变，请重新载入");
-        for _ in 0..self.triangles * 3 {
-            let idx = r.int()?;
-            ensure!(idx < self.vertices, "三角面索引越界");
-            geo.indices.push(idx);
-        }
+        let faces = r.take(
+            (self.triangles as usize)
+                .checked_mul(12)
+                .context("面表过长")?,
+        )?;
+        geo.indices = faces
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| u32::from_le_bytes(*c))
+            .collect();
+        ensure!(
+            geo.indices.iter().all(|&i| i < self.vertices),
+            "三角面索引越界"
+        );
         Ok(geo)
     }
 }

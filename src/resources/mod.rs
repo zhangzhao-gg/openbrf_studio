@@ -16,6 +16,7 @@ use anyhow::{Context, Result};
 pub use checks::{check, check_with_scan};
 pub(crate) use deep::CheckCache;
 pub use deep::Scan;
+pub(crate) use references::Links;
 pub use references::{Reference, users};
 pub(crate) use sequence::link_sequences;
 use serde::Serialize;
@@ -36,7 +37,7 @@ pub struct Image {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub frames: Vec<Option<usize>>,
     #[serde(skip)]
-    pub(super) path: Option<PathBuf>,
+    pub(crate) path: Option<PathBuf>,
 }
 impl Image {
     fn from_file(root: &Path, path: &Path) -> Self {

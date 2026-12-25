@@ -8,19 +8,26 @@
 mod brf;
 mod dds;
 pub mod edit;
+mod index;
+mod parallel;
 mod project;
 pub mod resources;
+mod stamp;
 pub mod transfer;
+#[cfg(feature = "render")]
+pub mod viewport;
 pub mod warband;
 use anyhow::{Context, Result, ensure};
 pub use brf::{
     Animation, Bone, Bounds, Clip, Geometry, Material, Mesh, MeshFamily, MeshLevel, Skeleton,
 };
 use serde::Serialize;
+use stamp::Stamp;
 use std::{
     collections::HashMap,
     fs,
     path::{Path, PathBuf},
+    sync::OnceLock,
 };
 
 #[derive(Serialize)]
@@ -29,10 +36,31 @@ pub struct Source {
     pub origin: &'static str,
     pub line: Option<usize>,
     pub editable: bool,
+    /// 无法读取或解析的原因。这个包没有可用资源，其余包不受影响。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
     #[serde(skip)]
     path: PathBuf,
     #[serde(skip)]
-    digest: String,
+    stamp: Option<Stamp>,
+    #[serde(skip)]
+    digest: OnceLock<String>,
+}
+
+impl Source {
+    /// 扫描时内容的摘要，首次写回或迁移时才计算。文件在扫描后变化则报错。
+    pub(crate) fn digest(&self) -> Result<&str> {
+        if let Some(known) = self.digest.get() {
+            return Ok(known);
+        }
+        let value = edit::digest(&fs::read(&self.path)?);
+        ensure!(self.unchanged(), "资源已改变，请重新扫描");
+        Ok(self.digest.get_or_init(|| value))
+    }
+
+    fn unchanged(&self) -> bool {
+        self.stamp.is_some() && Stamp::of(&self.path) == self.stamp
+    }
 }
 
 #[derive(Serialize)]
@@ -71,6 +99,8 @@ pub struct Catalog {
     sequences: HashMap<String, usize>,
     root: PathBuf,
     game: Option<PathBuf>,
+    inputs: Vec<(PathBuf, Option<Stamp>)>,
+    links: OnceLock<resources::Links>,
 }
 
 pub const MAP_NAMES: [&str; 5] = ["diffuse", "diffuse2", "normal", "environment", "specular"];
@@ -98,6 +128,17 @@ pub struct Trace<'a> {
     pub source: &'a Source,
     pub mesh: &'a Mesh,
     pub materials: Vec<Candidate<'a>>,
+}
+
+// 每个线程复用一块缓冲，避免为每个资源包重新申请和清零内存。
+pub(crate) fn read<T>(path: &Path, parse: impl FnOnce(&[u8]) -> Result<T>) -> Result<T> {
+    use std::{cell::RefCell, io::Read};
+    thread_local!(static BUFFER: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) });
+    BUFFER.with_borrow_mut(|buffer| {
+        buffer.clear();
+        fs::File::open(path)?.read_to_end(buffer)?;
+        parse(buffer)
+    })
 }
 
 fn origin(root: &Path, path: &Path) -> &'static str {
@@ -130,18 +171,43 @@ impl Catalog {
         let mut archives = vec![];
         let mut material_count = 0;
         let mut images = vec![];
-        for (path, line) in p.archives {
+        let index = index::Index::open(&p.root);
+        let load = |(path, _): &(PathBuf, _)| {
+            // 先取时间戳再读内容，读取期间的改动会在写回前被发现。
+            let stamp = Stamp::of(path);
+            if let Some(bank) = stamp.as_ref().and_then(|s| index.get(path, s)) {
+                return (stamp, Ok(bank), true);
+            }
+            let bank = read(path, brf::parse);
+            (stamp, bank, false)
+        };
+        let (tables, banks) = std::thread::scope(|scope| {
+            let tables = scope.spawn(|| warband::Tables::read(&p.root));
+            let banks = parallel::map(&p.archives, load);
+            (tables.join().expect("读取兵种与物品表"), banks)
+        });
+        if banks.iter().any(|(_, bank, known)| !known && bank.is_ok()) {
+            index.save(p.archives.iter().zip(&banks).filter_map(|((path, _), b)| {
+                Some((path.as_path(), b.0.as_ref()?, b.1.as_ref().ok()?))
+            }));
+        }
+        for ((path, line), loaded) in p.archives.into_iter().zip(banks) {
             let source = archives.len();
-            let bytes = fs::read(&path).with_context(|| path.display().to_string())?;
-            let bank =
-                brf::parse(&bytes).with_context(|| format!("BRF 解析失败 {}", path.display()))?;
+            let (stamp, bank, _) = loaded;
+            let (bank, error) = match bank {
+                Ok(bank) => (bank, None),
+                Err(e) => (Default::default(), Some(format!("{e:#}"))),
+            };
             archives.push(Source {
                 file: filename(&path),
-                digest: edit::digest(&bytes),
+                stamp,
+                digest: OnceLock::new(),
                 origin: origin(&p.root, &path),
                 line,
-                editable: path.parent() == Some(p.root.join("Resource").as_path()),
+                editable: error.is_none()
+                    && path.parent() == Some(p.root.join("Resource").as_path()),
                 path,
+                error,
             });
             shaders.extend(
                 bank.shaders
@@ -183,14 +249,24 @@ impl Catalog {
                     .push(Entry { source, record });
             }
         }
-        let roster = warband::Roster::load(&p.root, &meshes, &animations);
+        let roster = warband::Roster::new(&p.root, tables, &meshes, &animations);
         let texture_count = images.len();
         resources::include_extra_files(&p.root, &p.textures, &mut images);
         let sequences = resources::link_sequences(&p.textures, &archives, &mut images)?;
         let summary = Summary {
             item_count: roster.items.len(),
             troop_count: roster.troops.len(),
-            warnings: roster.warnings.clone(),
+            warnings: archives
+                .iter()
+                .filter_map(|a| {
+                    Some(format!(
+                        "{}  无法解析，已跳过  {}",
+                        a.file,
+                        a.error.as_ref()?
+                    ))
+                })
+                .chain(roster.warnings.iter().cloned())
+                .collect(),
             module: filename(&p.root),
             game_found: p.game.is_some(),
             archives,
@@ -214,7 +290,17 @@ impl Catalog {
             textures: p.textures,
             root: p.root,
             game: p.game,
+            inputs: p.inputs,
+            links: OnceLock::new(),
         })
+    }
+
+    /// 扫描后资源包、文本表或资源目录是否有变化。
+    pub fn changed(&self) -> bool {
+        self.inputs
+            .iter()
+            .any(|(path, stamp)| Stamp::of(path) != *stamp)
+            || self.summary.archives.iter().any(|a| !a.unchanged())
     }
 
     /// 当前索引使用的实际路径，包括自动找到的本体目录。

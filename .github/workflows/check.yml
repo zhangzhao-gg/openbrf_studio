@@ -1,0 +1,87 @@
+# [INPUT]: 拉取请求与 main 上的提交
+# [OUTPUT]: 三个平台的格式、静态检查、单元测试、真实语料测试与桌面窗口编译结果
+# [POS]: 合并前的质量检查，不产出安装包
+# [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+name: Check
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  library:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .local/corpus
+          key: corpus-${{ hashFiles('scripts/corpus.txt') }}
+      # 软件渲染，用来在没有显卡的机器上出图
+      - name: Vulkan
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers
+      - name: Corpus
+        run: scripts/corpus.sh gekokujo undead-calradia
+      - name: Format
+        run: cargo fmt --check
+      - name: Clippy
+        run: cargo clippy --locked --all-targets --no-default-features --features render -- -D warnings
+      - name: Test
+        env:
+          OPENBRF_CORPUS_REQUIRED: gekokujo,undead-calradia
+        run: |
+          if [[ "$RUNNER_OS" != Windows ]]; then export OPENBRF_GPU_REQUIRED=1; fi
+          cargo test --locked --no-default-features --features render
+
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev
+      - name: Tauri window
+        run: |
+          npm ci
+          npm test
+          npm run build
+          cargo clippy --locked --all-targets --features custom-protocol -- -D warnings
+          cargo test --locked --features custom-protocol

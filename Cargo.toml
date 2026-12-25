@@ -18,6 +18,9 @@ tauri = { version = "2", optional = true, features = ["wry"] }
 rfd = { version = "0.15", optional = true }
 texpresso = "2"
 png = "0.18"
+glam = { version = "0.34", optional = true }
+pollster = { version = "1", optional = true }
+wgpu = { version = "30", optional = true, default-features = false, features = ["std", "parking_lot", "wgsl", "dx12", "metal", "vulkan"] }
 zune-jpeg = { version = "0.5", default-features = false, features = ["std"] }
 semver = "1"
 hex = "0.4"
@@ -27,13 +30,29 @@ ed25519-dalek = "2.2"
 tauri-build = {version = "2", optional = true, features = [] }
 
 [features]
-default = ["desktop"]
+default = ["desktop", "render"]
 desktop = ["dep:tauri", "dep:tauri-build", "dep:rfd", "dep:base64"]
+render = ["dep:glam", "dep:pollster", "dep:wgpu"]
 custom-protocol = ["desktop", "tauri/custom-protocol"]
+
+# 语料测试要解码上百 MB 真实资源
+[profile.dev]
+opt-level = 1
 
 [profile.release]
 strip = true
-opt-level = "s"
-
-[profile.release.package.texpresso]
 opt-level = 3
+lto = "thin"
+codegen-units = 1
+
+# 渲染库按体积编译，解析和解码按速度编译
+[profile.release.package]
+naga = { opt-level = "s" }
+wgpu = { opt-level = "s" }
+wgpu-core = { opt-level = "s" }
+wgpu-hal = { opt-level = "s" }
+
+[[bench]]
+name = "library"
+harness = false
+required-features = ["render"]

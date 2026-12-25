@@ -7,8 +7,11 @@
 mod edit;
 mod mesh;
 mod query;
-#[cfg(feature = "desktop")]
+#[cfg(feature = "render")]
 mod render;
+pub mod serve;
+#[cfg(not(feature = "desktop"))]
+pub mod window;
 
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Subcommand};
@@ -78,7 +81,6 @@ pub enum Action {
     #[command(subcommand)]
     Update(crate::update::Update),
     /// 在交互窗口打开网格、兵种或物品
-    #[cfg(feature = "desktop")]
     View {
         #[command(flatten)]
         meshes: mesh::MeshArgs,
@@ -89,8 +91,8 @@ pub enum Action {
     },
     /// 查询一组指定网格的来源、材质候选和贴图，不展开几何数组
     Inspect(mesh::MeshArgs),
-    /// 通过桌面 WebView 将兵种、物品或网格渲染为 PNG
-    #[cfg(feature = "desktop")]
+    /// 将兵种、物品或网格渲染为 PNG，不需要打开窗口
+    #[cfg(feature = "render")]
     Render(Box<render::Render>),
     /// 预览修改或按确认令牌写回带备份的 MOD 资源包
     Edit(edit::Edit),
@@ -100,6 +102,12 @@ pub enum Action {
         request: String,
         #[arg(long)]
         apply: Option<String>,
+    },
+    /// 在标准输入输出上提供 MCP 服务，供 Agent 连续调用
+    Serve {
+        /// 除 --module 和 --game 外允许访问的目录，可重复
+        #[arg(long)]
+        allow: Vec<std::path::PathBuf>,
     },
     /// 统计定义与缺失包
     Scan,
@@ -156,11 +164,13 @@ pub enum Action {
 }
 
 impl Action {
-    fn query(&self, c: &Catalog) -> Result<Value> {
+    pub fn query(&self, c: &Catalog) -> Result<Value> {
         Ok(match self {
-            Self::Update(_) => unreachable!("更新在打开 MOD 前处理"),
-            #[cfg(feature = "desktop")]
-            Self::Render(_) | Self::View { .. } => anyhow::bail!("需要桌面渲染器"),
+            Self::Update(_) => anyhow::bail!("请在终端单独运行更新命令"),
+            Self::View { .. } => anyhow::bail!("view 会打开窗口，请直接在终端运行"),
+            #[cfg(feature = "render")]
+            Self::Render(render) => render.run(c)?,
+            Self::Serve { .. } => anyhow::bail!("已在服务中"),
             Self::Inspect(meshes) => meshes.inspect(c)?,
             Self::Transfer { request, apply } => json!(openbrf_studio::transfer::transfer(
                 c,
@@ -261,6 +271,14 @@ impl Action {
                 }
                 for warning in plan["outfit"]["warnings"].as_array().into_iter().flatten() {
                     println!("? {warning}");
+                }
+            }
+            #[cfg(feature = "render")]
+            Self::Render(render) => {
+                let result = render.run(c)?;
+                println!("已导出 {}", render.out.display());
+                for warning in result["warnings"].as_array().into_iter().flatten() {
+                    eprintln!("? {}", warning.as_str().unwrap_or_default());
                 }
             }
             _ => println!("{}", serde_json::to_string_pretty(&self.query(c)?)?),

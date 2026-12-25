@@ -112,7 +112,7 @@ impl Catalog {
         let store = Store::open(&self.root, source)?;
         let mut bytes = store.read()?;
         let before_hash = digest(&bytes);
-        ensure!(source.digest == before_hash, "文件已被修改，请重新扫描");
+        ensure!(source.digest()? == before_hash, "文件已被修改，请重新扫描");
         let revert = matches!(request.change, Change::Revert);
         let diff = if revert {
             let (original, mut diff) = store.previous(&before_hash)?;

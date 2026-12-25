@@ -1,6 +1,6 @@
 # OpenBRF Studio 协作规范
 
-为 MOD 作者和 Agent 重构 OpenBRF 的核心功能。Rust + Tauri 2 + Three.js。默认只读。游戏安装和 MOD 均是外部输入。
+为 MOD 作者和 Agent 重构 OpenBRF 的核心功能。Rust 核心库与命令行，wgpu 出图，桌面窗口由 Tauri 2 与 Three.js 承载。默认只读。游戏安装和 MOD 均是外部输入。
 
 ## 仓库地图
 
@@ -11,8 +11,13 @@ openbrf-studio/
 ├── docs/               英文介绍、操作指南、命令行参考和预览约定
 │   ├── badges/         本地版本、平台、技术栈和 Agent 标签
 │   └── images/         不含个人路径的桌面界面截图
-├── .github/            Windows 与 Ubuntu 原生构建和校验入口
+├── .github/            三个平台的合并前检查，Windows 与 Ubuntu 发布构建
+├── .cargo/             测试时停用解析结果的复用
+├── .gitattributes      统一换行，标明二进制文件
 ├── .gitignore          排除构建目录、本地设置和游戏资源
+├── benches/            真实 MOD 上的性能对照
+├── scripts/            真实语料清单与下载脚本
+├── rust-toolchain.toml Rust 工具链版本
 ├── Cargo.toml          Rust 包、桌面功能和发布配置
 ├── Cargo.lock          Rust 依赖版本
 ├── build.rs            桌面构建入口
@@ -29,10 +34,13 @@ openbrf-studio/
 │   ├── edit/           MOD 修改计划、校验、备份与回退
 │   ├── desktop/        受控的本地 PNG 导出
 │   ├── resources/      材质、贴图、引用和并行检查
+│   ├── viewport/       场景装配、骨骼、镜头与 wgpu 渲染
 │   └── warband/        编译表、装备组合与兵种面部参数
 ├── skills/             可复制、可安装的本地调用说明
 │   └── openbrf-studio/ 单文件 Skill 和可选的 Codex 元数据
-├── tests/              命令行、修改回退与场景回归测试
+├── tests/              真实语料端到端测试，命令行、修改回退与场景回归测试
+│   ├── facts/          独立实现得出的参照值
+│   ├── reference/      生成参照值的脚本
 │   └── support/        本地合成测试数据
 └── ui/                 资源浏览器与三维视口
     ├── agent/          将当前选择和实际程序路径组合成可复制的 Agent 指令
@@ -48,17 +56,22 @@ openbrf-studio/
 - 在本仓库从最新 main 开短分支，独立提交，合并前核对改动。不要在父目录建立项目规范。
 - 文件解析和来源判断放在 Rust 库，桌面与 CLI 共用查询。前端只接收资源 ID 和索引里的名称。
 - 保留同名定义和来源，区分预览选择与引擎实际生效结果。本体始终只读。修改须先计划再确认，仅限 MOD 的 Resource、Textures 和新增包注册所需的 module.ini。剪切也检查源 MOD 引用。
-- 不提交游戏文件、个人路径、私有样本或上游检出目录。测试使用合成记录。
+- 不提交游戏文件、个人路径、私有样本或上游检出目录。测试优先使用 `scripts/corpus.sh` 下载的真实 MOD，预期值来自独立实现，不用本项目的输出当答案。
 - 接口与目录变化同步更新使用文档和对应模块清单。更新 README 的版本或示例时，同步检查 [英文介绍、徽章与图片](docs/AGENTS.md)。
-- 验证桌面前执行 `npm ci` 和 `npm run build`。执行下列检查并实测一个外部 MOD。
+- 验证 Tauri 窗口前执行 `npm ci` 和 `npm run build`。执行下列检查并实测一个外部 MOD。
 
 ```sh
+scripts/corpus.sh gekokujo undead-calradia
 npm test
 cargo fmt --check
-cargo test --locked --no-default-features
+cargo test --locked --no-default-features --features render
 cargo test --locked --features custom-protocol
 cargo clippy --locked --all-targets --features custom-protocol -- -D warnings
 ```
+
+2026-12-24 render 改用无窗口的 wgpu 出图，新增 serve 常驻服务与批量查询。
+
+2026-12-24 打开 MOD 时并行解析并复用上次结果，损坏的资源包单独报告。端到端测试改用公开的真实 MOD。
 
 2026-12-24 预览版 0.2.0 同步跨 MOD 编辑、无试穿和深度检查。推送 release 分支时构建 Windows 和 Ubuntu，核对提交与摘要后和本机 macOS 包一同发布。
 

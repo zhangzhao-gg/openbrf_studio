@@ -24,7 +24,7 @@ impl FaceCode {
             return None;
         }
         let mut words = [0; 4];
-        for (word, raw) in words.iter_mut().zip(value.as_bytes().chunks_exact(16)) {
+        for (word, raw) in words.iter_mut().zip(value.as_bytes().as_chunks::<16>().0) {
             *word = u64::from_str_radix(std::str::from_utf8(raw).ok()?, 16).ok()?;
         }
         Some(Self(words))
