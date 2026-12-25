@@ -8,7 +8,7 @@ mod checks;
 mod deep;
 mod export;
 pub use crate::dds::Info;
-pub use export::new_png;
+pub use export::{new_png, png_name};
 mod references;
 mod sequence;
 use crate::{Catalog, Source, dds, filename, origin, project::Textures};
@@ -94,30 +94,5 @@ impl Catalog {
         let image = self.images.get(id).context("贴图编号无效")?;
         let path = image.path.as_ref().context("未匹配 DDS 文件")?;
         dds::rgba(path, small)
-    }
-
-    pub fn resource_index(&self) -> serde_json::Value {
-        let mut index = std::collections::HashMap::new();
-        for (id, img) in self.images.iter().enumerate() {
-            if img.frames.is_empty()
-                && let Some(path) = &img.path
-            {
-                index.entry(path).or_insert(id);
-            }
-        }
-        let mut materials = vec![];
-        for m in self.materials() {
-            let mut row = serde_json::json!(m);
-            let ids = m.record.maps.each_ref().map(|name| {
-                self.sequence(name).or_else(|| {
-                    self.texture_path(m.source, name)
-                        .and_then(|path| index.get(path))
-                        .copied()
-                })
-            });
-            row["images"] = serde_json::json!(ids);
-            materials.push(row);
-        }
-        serde_json::json!({"materials":materials,"textures":self.images})
     }
 }

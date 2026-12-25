@@ -197,16 +197,6 @@ fn respects_numeric_piece_and_lod_boundaries() {
 }
 
 impl crate::Catalog {
-    pub fn library(&self) -> serde_json::Value {
-        use serde_json::json;
-        // 初始化仅发送列表字段，避免将所有几何体和完整包围盒塞入 WebView。
-        let meshes = self
-            .meshes
-            .iter()
-            .map(|m| json!({"name":m.record.name,"source":m.source,"material":m.record.material}))
-            .collect::<Vec<_>>();
-        json!({"summary":self.summary,"meshes":meshes,"mesh_families":self.mesh_families(),"roster":self.roster,"skeletons":self.skeletons,"animations":self.animations})
-    }
     pub fn preview(&self, selection: &Selection) -> Result<serde_json::Value> {
         use serde_json::json;
         let outfit = self.outfit(selection)?;
