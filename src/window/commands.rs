@@ -40,6 +40,9 @@ pub enum Command {
     NewMaterial,
     ImportDds,
     ImportObj,
+    ImportSmd,
+    ExportSmd,
+    ExportMotion,
     Undo,
     Redo,
     Open,
@@ -70,6 +73,9 @@ impl Command {
             NewMaterial => "新建材质…",
             ImportDds => "导入 DDS…",
             ImportObj => "导入静态 OBJ…",
+            ImportSmd => "导入 SMD…",
+            ExportSmd => "导出 SMD…",
+            ExportMotion => "导出当前动画为 SMD…",
             Undo => "撤销资源操作…",
             Redo => "重做资源操作…",
             Open => "打开 MOD…",
@@ -144,10 +150,10 @@ impl Model {
     fn choices(self) -> [Vec<Command>; 3] {
         let (page, count) = untracked(|| (self.page.get(), self.selection.with(|s| s.ids.len())));
         let editable = self.target().map(|t| t.archive.is_some());
-        let own = match (page, editable) {
+        let mut own = match (page, editable) {
             (_, None) => vec![],
-            (Page::Troop, _) => vec![Kit, Motions],
-            (Page::Item, _) => vec![CopyAll, Motions],
+            (Page::Troop, _) => vec![Kit, Motions, ExportMotion],
+            (Page::Item, _) => vec![CopyAll, Motions, ExportMotion],
             (_, Some(false)) => vec![Copy, CopyAll, Duplicate],
             (_, Some(true)) => {
                 let mut list = vec![Copy, CopyAll, Cut, Duplicate];
@@ -161,9 +167,20 @@ impl Model {
                 list
             }
         };
+        if page == Page::Mesh && !own.is_empty() {
+            own.push(ExportSmd);
+        }
         [
             own,
-            vec![Paste, New, SaveAs, NewMaterial, ImportDds, ImportObj],
+            vec![
+                Paste,
+                New,
+                SaveAs,
+                NewMaterial,
+                ImportDds,
+                ImportObj,
+                ImportSmd,
+            ],
             vec![Undo, Redo, OpenAnother, Agent],
         ]
     }
@@ -232,6 +249,9 @@ impl Model {
             }
             ImportDds => self.import(Op::Dds, "dds"),
             ImportObj => self.import(Op::Obj, "obj"),
+            ImportSmd => self.import(Op::Smd, "smd"),
+            ExportSmd => export::meshes(self),
+            ExportMotion => export::motion(self),
             Undo => open(self, Request::new(Op::Undo), None),
             Redo => open(self, Request::new(Op::Redo), None),
             Open => choose_folder("选择含 module.ini 的 MOD 目录", move |path| {
@@ -463,6 +483,9 @@ pub fn menu_bar(model: Model) {
                 item(NewMaterial),
                 item(ImportDds),
                 item(ImportObj),
+                item(ImportSmd),
+                item(ExportSmd),
+                item(ExportMotion),
                 MenuItem::separator(),
                 item(Undo),
                 item(Redo),

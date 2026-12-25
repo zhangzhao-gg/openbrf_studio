@@ -515,6 +515,41 @@ fn motions_move_between_modules(corpus: &Path) {
     assert!(target.files() == original, "撤销后与原文件逐字节相同");
 }
 
+/// 选中的两个分件材质不同，导出再导入后仍是两个分件，各自沿用原材质。
+fn models_round_trip_as_smd(corpus: &Path) {
+    let copy = Copy::new(corpus);
+    let c = copy.open();
+    let parts = ["birch_old_1", "birch_old_1.1"].map(|name| mesh(&c, name));
+    let outside = tempfile::tempdir().unwrap();
+    let file = outside.path().join("edited_birch.smd");
+    let mut app = start(&copy.root, Some(json!({"page": "mesh", "ids": parts})));
+    app.wait_for("text:已选分件").unwrap();
+    app.on_save_dialog(Some(file.clone())).unwrap();
+    app.press("text:编辑 ▾").unwrap();
+    app.choose_menu_item("导出 SMD…").unwrap();
+    app.wait_for("text:/已导出/").unwrap();
+
+    app.on_open_dialog(vec![file]).unwrap();
+    app.press("text:编辑 ▾").unwrap();
+    app.choose_menu_item("导入 SMD…").unwrap();
+    app.wait_for("id:dialog >> label:骨架").unwrap();
+    into_new_package(&mut app, "from_blender.brf");
+    app.press("text:预览变更").unwrap();
+    confirm(&mut app);
+
+    let after = copy.open();
+    let names = ["edited_birch.1", "edited_birch.2"];
+    for (part, name) in parts.into_iter().zip(names) {
+        assert!(has_mesh(&after, "from_blender.brf", name));
+        let (old, new) = (
+            &c.meshes[part].record,
+            &after.meshes[mesh(&after, name)].record,
+        );
+        assert_eq!(new.material, old.material);
+        assert_eq!(new.triangles, old.triangles);
+    }
+}
+
 fn a_copy_is_refused_after_its_source_changes(corpus: &Path) {
     let (source, target) = (Copy::new(corpus), Copy::new(corpus));
     let c = source.open();
@@ -852,6 +887,7 @@ fn main() {
         ("stale", a_copy_is_refused_after_its_source_changes),
         ("records", records_are_renamed_duplicated_and_deleted),
         ("import", files_are_imported_and_materials_created),
+        ("smd", models_round_trip_as_smd),
         ("kit", a_troop_hands_over_chosen_equipment),
         ("brief", the_brief_runs_on_the_command_line),
         ("checks", checks_lead_to_the_record),
