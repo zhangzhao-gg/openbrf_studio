@@ -478,6 +478,44 @@ fn a_model_moves_to_another_module_and_back(corpus: &Path) {
     assert!(has_mesh(&target.open(), "from_neighbour.brf", &name));
 }
 
+fn motions_move_between_modules(corpus: &Path) {
+    let source = corpus.with_file_name("undead-calradia");
+    if !source.join("module.ini").is_file() {
+        return println!("跳过，运行 scripts/corpus.sh undead-calradia 后再测");
+    }
+    let from = Catalog::open(&source, None).unwrap();
+    let troop = from.roster.troops.iter().find(|t| t.level > 0).unwrap();
+    let mut app = start(&source, Some(json!({"page": "troop", "id": troop.index})));
+    app.press("text:编辑 ▾").unwrap();
+    app.choose_menu_item("选择要复制的动作…").unwrap();
+    app.press("id:dialog >> text:清空").unwrap();
+    app.type_text("label:搜索动作", "crouch_unarmed").unwrap();
+    app.press("label:动作列表 >> text:crouch_unarmed").unwrap();
+    app.press("text:复制 1 个动作").unwrap();
+    app.wait_for("text:/已复制动作和动画/").unwrap();
+    drop(app);
+
+    let target = Copy::new(corpus);
+    let original = target.files();
+    let mut app = start(&target.root, None);
+    app.press_key("mod+v").unwrap();
+    app.wait_for("text:粘贴动作").unwrap();
+    app.press("text:预览变更").unwrap();
+    app.wait_for("id:review >> text:/顺序号/").unwrap();
+    confirm(&mut app);
+    let after = target.open();
+    let find = |c: &Catalog| {
+        let action = c.roster.actions.iter().find(|a| a.name == "crouch_unarmed");
+        c.clip(action.unwrap().variants[0].clip.expect("动画已迁移"))
+            .unwrap()
+    };
+    assert_eq!(find(&after).rotations, find(&from).rotations);
+    app.press("text:编辑 ▾").unwrap();
+    app.choose_menu_item("撤销资源操作…").unwrap();
+    confirm(&mut app);
+    assert!(target.files() == original, "撤销后与原文件逐字节相同");
+}
+
 fn a_copy_is_refused_after_its_source_changes(corpus: &Path) {
     let (source, target) = (Copy::new(corpus), Copy::new(corpus));
     let c = source.open();
@@ -811,6 +849,7 @@ fn main() {
         ("transform", a_transform_is_previewed_written_and_reverted),
         ("material", a_material_is_replaced_from_suggestions),
         ("move", a_model_moves_to_another_module_and_back),
+        ("motions", motions_move_between_modules),
         ("stale", a_copy_is_refused_after_its_source_changes),
         ("records", records_are_renamed_duplicated_and_deleted),
         ("import", files_are_imported_and_materials_created),

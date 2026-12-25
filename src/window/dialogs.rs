@@ -9,6 +9,7 @@ use super::{
     checks,
     kit::{self, Kit},
     model::Model,
+    motions,
     transfer::{self, Form},
     widgets::{action, muted, rule},
 };
@@ -20,6 +21,7 @@ pub enum Dialog {
     Notice(String, String),
     Form(Box<Form>),
     Kit(Kit),
+    Motions,
     Checks,
     Agent(Brief),
 }
@@ -34,6 +36,7 @@ impl Dialog {
             Self::Notice(title, _) => title.clone(),
             Self::Form(form) => form.title(),
             Self::Kit(kit) => format!("选择要复制的装备 · {}", kit.name),
+            Self::Motions => "选择要复制的动作".into(),
             Self::Checks => "资源检查".into(),
             Self::Agent(_) => "交给 Agent".into(),
         }
@@ -55,6 +58,7 @@ pub fn host(model: Model) -> impl IntoElement {
                 Dialog::Notice(_, body) => notice(&body),
                 Dialog::Form(form) => transfer::form(model, &form, busy),
                 Dialog::Kit(kit) => kit::view(model, kit),
+                Dialog::Motions => motions::view(model),
                 Dialog::Checks => checks::view(model),
                 Dialog::Agent(brief) => agent::view(model, brief),
             };

@@ -11,6 +11,7 @@ use super::{
     filter::Page,
     kit,
     model::{Library, Model},
+    motions,
     transfer::open,
 };
 use crate::transfer::{Clipboard, Op, Pick, Request};
@@ -33,6 +34,7 @@ pub enum Command {
     Delete,
     EditMaterial,
     Kit,
+    Motions,
     New,
     SaveAs,
     NewMaterial,
@@ -62,6 +64,7 @@ impl Command {
             Delete => "删除记录…",
             EditMaterial => "编辑材质参数…",
             Kit => "选择要复制的装备…",
+            Motions => "选择要复制的动作…",
             New => "新建 BRF…",
             SaveAs => "另存 BRF…",
             NewMaterial => "新建材质…",
@@ -143,8 +146,8 @@ impl Model {
         let editable = self.target().map(|t| t.archive.is_some());
         let own = match (page, editable) {
             (_, None) => vec![],
-            (Page::Troop, _) => vec![Kit],
-            (Page::Item, _) => vec![CopyAll],
+            (Page::Troop, _) => vec![Kit, Motions],
+            (Page::Item, _) => vec![CopyAll, Motions],
             (_, Some(false)) => vec![Copy, CopyAll, Duplicate],
             (_, Some(true)) => {
                 let mut list = vec![Copy, CopyAll, Cut, Duplicate];
@@ -216,6 +219,7 @@ impl Model {
                 open(self, request, target.archive);
             }
             Kit => kit::open(self),
+            Motions => motions::open(self),
             New => open(self, Request::new(Op::New), None),
             SaveAs | NewMaterial => {
                 let op = if command == SaveAs {
@@ -262,6 +266,7 @@ impl Model {
                 Ok(()) => self.status.set(
                     match op {
                         Op::Cut => "已标记剪切，确认粘贴前保留源记录",
+                        Op::Action => "已复制动作和动画",
                         Op::Full => "已完整复制，粘贴时带上材质和贴图",
                         _ => "已复制",
                     }
@@ -450,6 +455,8 @@ pub fn menu_bar(model: Model) {
                 item(Rename),
                 item(Delete),
                 item(EditMaterial),
+                item(Kit),
+                item(Motions),
                 MenuItem::separator(),
                 item(New),
                 item(SaveAs),

@@ -41,6 +41,7 @@ impl Form {
             Op::Copy => "粘贴到资源包",
             Op::Full => "完整粘贴到资源包",
             Op::Cut => "剪切到资源包",
+            Op::Action => "粘贴动作",
             Op::Duplicate => "创建副本",
             Op::Rename => "重命名",
             Op::Delete => "删除记录",
@@ -271,6 +272,11 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
             fields = fields.child(muted(format!(
                 "{what}　仅修改资源，物品和兵种定义保持原样。"
             )));
+        }
+        if op == Op::Action {
+            fields = fields.child(muted(
+                "动作写入 actions.txt，目标缺少的动画写入下面的资源包。".to_owned(),
+            ));
         }
         if op == Op::Cut {
             fields = fields.child(muted(
@@ -657,6 +663,8 @@ fn review(plan: &Plan) -> View {
                 Some("material") => "材质",
                 Some("texture") => "贴图",
                 Some("shader") => "着色器",
+                Some("animation") => "动画",
+                Some("action") => "动作",
                 _ => "资源",
             };
             let verb = match m["action"].as_str() {
