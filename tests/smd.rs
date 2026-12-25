@@ -382,3 +382,16 @@ fn a_different_bind_pose_is_reported() {
     assert!(warnings("skel_wookiee", human).contains("初始姿势与骨架"));
     assert!(!warnings(human, human).contains("初始姿势与骨架"));
 }
+
+/// 没有原版人物骨架时，几副骨架骨骼数相同、体型不同，不能替用户挑一副。
+#[test]
+fn an_ambiguous_skeleton_has_to_be_named() {
+    let Some(dir) = module() else { return };
+    let c = Catalog::open_explicit(dir.path(), None).unwrap();
+    let error = c.smd(&[mesh(&c, "arena_tunicG_padded.lod1")], 0, None);
+    let error = error.unwrap_err().to_string();
+    assert!(
+        error.contains("skel_ewok") && error.contains("skel_human_original"),
+        "{error}"
+    );
+}

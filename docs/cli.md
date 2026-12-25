@@ -106,7 +106,7 @@ openbrf-studio --module "$MOD" check --deep --json
 - `troop` 和 `item` 接受名称、内部 ID 或编号，重名时请用编号。`outfit.parts`、`references` 和 `materials` 按同一下标关联。`--face 0` 或 `--face 1` 选择第一组或第二组脸型。`--hand` 取 `auto`、`melee`、`ranged` 或 `none`。`--set` 可重复，支持 head、body、hands、feet、melee、ranged、ammo、shield、horse。
 - `inspect` 只读返回选定网格的编号、来源、包围盒、材质候选及贴图文件，保留输入顺序并按编号去重。支持 `--group` 和 `--archive`。`list materials` 同时提供着色器、标志位和高光参数。
 - `geometry` 提供展开后的 XYZ、法线、颜色、切线、UV、权重与三角形索引。UV 已翻转 V。`--frame` 取形变帧序号，0 表示基础网格。`trace.mesh.times` 列出附加帧时间。
-- `smd` 将网格或动画导出为新的 SMD 文件，返回所用骨架。`--mesh` 与 `--group` 的用法同 `inspect`，动画用 `--animation 名称`。省略 `--skeleton` 时，坐骑用马的骨架，其余优先用人物骨架。
+- `smd` 将网格或动画导出为新的 SMD 文件，返回所用骨架。`--mesh` 与 `--group` 的用法同 `inspect`，动画用 `--animation 名称`。省略 `--skeleton` 时，坐骑用马的骨架，其余优先用人物骨架。两者都没有加载、又有几副可用时，会列出名称并要求指定。
 - `uses` 支持 `mesh`、`material`、`texture`、`item`。返回可能引用该资源的网格、物品和兵种。同名定义会扩大范围，脚本动态引用不计入。
 - `texture` 返回文件格式、首层尺寸与层级数。`--out` 可将主图导出 PNG。同名文件通过 `list textures` 的 `index` 选择，如 `texture '#42'`。`--frame` 选择贴图序列中的帧，默认 0。返回的 `index` 指向定义，`selected_index` 指向选定图像。`list textures` 的 `frames` 按原顺序列出图像编号，缺失位置为 `null`。该命令可在无桌面环境下运行。
 - `check` 返回缺包、装备、贴图和引用统计。`--deep` 额外解码全部基础网格与骨骼动画，核对每张贴图的格式、尺寸和首层长度。单个资源包损坏时跳过它，在 `issues` 中以 `archive` 报告，其余资源照常索引。检查成功时即使有提示也返回 0，请检查 `issues`、`warnings`、`missing_packages` 等字段。空网格和未解析材质可能来自占位记录。

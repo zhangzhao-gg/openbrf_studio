@@ -309,25 +309,27 @@ fn frames(skeleton: &Skeleton, clip: &Clip) -> Vec<(i32, Vec<Joint>)> {
 }
 
 impl Catalog {
-    fn rig(&self, name: Option<&str>, count: usize) -> Result<&Skeleton> {
+    /// 省略名称时用原版的人物或马骨架。其他骨架只在没有别的选择时使用，
+    /// 同样骨骼数的骨架可能属于体型不同的种族。
+    fn rig(&self, name: Option<&str>, fits: impl Fn(usize) -> bool) -> Result<&Skeleton> {
         let all = || self.skeletons.iter().map(|s| &s.record);
+        let named = |name: &str| all().find(|s| s.name.eq_ignore_ascii_case(name));
         if let Some(name) = name {
-            return all()
-                .find(|s| s.name.eq_ignore_ascii_case(name))
-                .with_context(|| format!("找不到骨架 {name}"));
+            return named(name).with_context(|| format!("找不到骨架 {name}"));
         }
-        let fits = |s: &&Skeleton| s.bones.len() >= count;
-        ["skel_human", "skel_horse"]
-            .iter()
-            .find_map(|name| {
-                all()
-                    .filter(fits)
-                    .find(|s| s.name.eq_ignore_ascii_case(name))
-            })
-            .or_else(|| all().find(fits))
-            .with_context(|| {
-                format!("没有 {count} 根以上骨骼的骨架，请指定含 CommonRes 的本体目录")
-            })
+        let usual = ["skel_human", "skel_horse"].into_iter().filter_map(named);
+        if let Some(found) = usual.into_iter().find(|s| fits(s.bones.len())) {
+            return Ok(found);
+        }
+        let others: Vec<_> = all().filter(|s| fits(s.bones.len())).collect();
+        match others[..] {
+            [only] => Ok(only),
+            [] => bail!("没有骨骼数量相符的骨架，请指定含 CommonRes 的本体目录"),
+            _ => {
+                let names: Vec<_> = others.iter().map(|s| s.name.as_str()).collect();
+                bail!("请指定骨架，可选 {}", names.join("、"))
+            }
+        }
     }
 
     /// 把网格写成 SMD 文本，返回文本和使用的骨架名。省略骨架时，人物优先，骨骼不够再用马。
@@ -380,7 +382,7 @@ impl Catalog {
         let (mut smd, used) = match count {
             Some(count) => {
                 let skeleton = skeleton.or_else(|| horse().then_some("skel_horse"));
-                let skeleton = self.rig(skeleton, count)?;
+                let skeleton = self.rig(skeleton, |bones| bones >= count)?;
                 ensure!(
                     count <= skeleton.bones.len(),
                     "网格用到第 {} 根骨骼，骨架 {} 只有 {} 根",
@@ -409,17 +411,7 @@ impl Catalog {
     pub fn motion_smd(&self, id: usize, skeleton: Option<&str>) -> Result<(String, String)> {
         let clip = self.clip(id)?;
         let count = clip.rotations.len();
-        let skeleton = match skeleton {
-            Some(_) => self.rig(skeleton, count)?,
-            None => {
-                let all = self.skeletons.iter().map(|s| &s.record);
-                let mut fits = all.filter(|s| s.bones.len() == count).collect::<Vec<_>>();
-                fits.sort_by_key(|s| !s.name.eq_ignore_ascii_case("skel_human"));
-                fits.first().copied().with_context(|| {
-                    format!("没有 {count} 根骨骼的骨架，请指定含 CommonRes 的本体目录")
-                })?
-            }
-        };
+        let skeleton = self.rig(skeleton, |bones| bones == count)?;
         ensure!(
             skeleton.bones.len() == count,
             "动画有 {count} 根骨骼，骨架 {} 有 {} 根",
