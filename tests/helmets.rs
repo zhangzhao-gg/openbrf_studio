@@ -13,6 +13,7 @@ use std::{
 };
 
 const RIG: &str = "swconquest.skeletons.brf";
+const HUMAN: &str = "skel_human_original";
 /// 固定在头骨上的单件头盔，模型在 MOD 自己的资源包里。
 const HELMET: &str = "itm_sub_helm2";
 
@@ -45,6 +46,10 @@ fn module() -> Option<tempfile::TempDir> {
         dir.path().join("Resource").join(RIG),
     )
     .unwrap();
+    // swconquest 的原版人物骨架改过名，让角色使用它
+    let skins = dir.path().join("skins.txt");
+    let text = fs::read_to_string(&skins).unwrap();
+    fs::write(&skins, text.replace("skel_human", HUMAN)).unwrap();
     let ini = dir.path().join("module.ini");
     let line = format!("\nload_mod_resource = {}\n", RIG.trim_end_matches(".brf"));
     let mut bytes = fs::read(&ini).unwrap();
@@ -113,7 +118,8 @@ fn a_helmet_modelled_at_head_height_is_found_and_fixed() {
     let before = Catalog::open(dir.path(), None).unwrap();
     let original = before.geometry(part(&before)).unwrap().positions;
     // 参照：沿父骨骼逐级相乘，得到头骨在模型空间的位置和朝向
-    let bones = &before.skeletons[0].record.bones;
+    let mut skeletons = before.skeletons.iter().map(|s| &s.record);
+    let bones = &skeletons.find(|s| s.name == HUMAN).unwrap().bones;
     let mut at = bones.iter().position(|b| b.name == "head").unwrap() as i32;
     let (mut turn, mut origin) = (Mat3::IDENTITY, Vec3::ZERO);
     while let Some(bone) = usize::try_from(at).ok().map(|i| &bones[i]) {
@@ -142,6 +148,7 @@ fn a_helmet_modelled_at_head_height_is_found_and_fixed() {
     assert!(issue["error"].as_str().unwrap().contains("头骨坐标"));
     let fix = &issue["fix"];
     assert_eq!(fix["meshes"].as_array().unwrap().len(), 1);
+    assert_eq!(fix["skeleton"], HUMAN);
     transform(dir.path(), &fix["rotate"], &fix["offset"]);
 
     let fixed = Catalog::open(dir.path(), None).unwrap();
@@ -155,8 +162,8 @@ fn a_helmet_modelled_at_head_height_is_found_and_fixed() {
 #[test]
 fn flags_that_contradict_the_model_are_explained() {
     let Some(dir) = module() else { return };
-    // 绑定骨架的头饰去掉标志，固定在头骨上的头盔加上标志
-    attach(dir.path(), "itm_sarranid_felt_head_cloth", 0);
+    // 绑定骨架的头盔去掉标志，固定在头骨上的头盔加上标志
+    attach(dir.path(), "itm_elite_cavalary_coif", 0);
     attach(dir.path(), HELMET, 0xf00);
     let c = Catalog::open(dir.path(), None).unwrap();
     let found = helmets(&c);
@@ -168,7 +175,7 @@ fn flags_that_contradict_the_model_are_explained() {
             .unwrap_or_else(|| panic!("没有报告 {id}"))
     };
     assert_eq!(found.len(), 2);
-    let bound = about("itm_sarranid_felt_head_cloth");
+    let bound = about("itm_elite_cavalary_coif");
     assert!(bound["error"].as_str().unwrap().contains("加上这个标志"));
     assert!(bound["fix"].is_null(), "改标志即可，不需要移动模型");
     let fixed = about(HELMET);
@@ -178,4 +185,17 @@ fn flags_that_contradict_the_model_are_explained() {
             .unwrap()
             .contains("去掉物品的这个标志")
     );
+}
+
+/// 同一个 MOD 里还有伊沃克人和兰克兽的骨架，用它们算出的数值会让头盔偏离头部。
+#[test]
+fn no_values_are_given_without_the_wearers_skeleton() {
+    let Some(dir) = module() else { return };
+    let skins = dir.path().join("skins.txt");
+    let text = fs::read_to_string(&skins).unwrap();
+    fs::write(&skins, text.replace(HUMAN, "skel_not_loaded")).unwrap();
+    transform(dir.path(), &json!([0., 0., 0.]), &json!([0., 0., 1.6]));
+    let found = helmets(&Catalog::open(dir.path(), None).unwrap());
+    assert_eq!(found.len(), 1);
+    assert!(found[0]["fix"].is_null());
 }

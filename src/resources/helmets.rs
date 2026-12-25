@@ -61,13 +61,11 @@ pub(super) fn misplaced(c: &Catalog) -> Vec<Value> {
 
 /// 从模型空间换到头骨坐标的变换，参数与 edit transform 相同。
 fn fix(c: &Catalog, item: usize) -> Option<Value> {
-    let named = c.roster.skins.first().map(|s| s.skeleton.as_str());
-    let all = || c.skeletons.iter().map(|s| &s.record);
-    let worn = all().find(|s| named.is_some_and(|n| n.eq_ignore_ascii_case(&s.name)));
-    let (skeleton, (turn, origin)) = worn
-        .into_iter()
-        .chain(all())
-        .find_map(|s| Some((s, head(s)?)))?;
+    let name = c.roster.skins.first()?.skeleton.as_str();
+    let mut all = c.skeletons.iter().map(|s| &s.record);
+    // 其他种族的头骨高度不同，找不到角色自己的骨架就不给数值
+    let skeleton = all.find(|s| s.name.eq_ignore_ascii_case(name))?;
+    let (turn, origin) = head(skeleton)?;
     let back = turn.inverse();
     let (z, y, x) = back.to_euler(EulerRot::ZYX);
     let round = |v: f64| (v * 10000.).round() / 10000.;
