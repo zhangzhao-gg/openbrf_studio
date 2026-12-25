@@ -34,7 +34,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .local/corpus
-          key: corpus-${{ hashFiles('scripts/corpus.txt') }}
+          key: corpus-library-${{ hashFiles('scripts/corpus.txt') }}
       # 软件渲染，用来在没有显卡的机器上出图
       - name: Vulkan
         if: runner.os == 'Linux'
@@ -42,13 +42,13 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers
       - name: Corpus
-        run: scripts/corpus.sh gekokujo undead-calradia
+        run: scripts/corpus.sh gekokujo undead-calradia swconquest
       - name: Docs
         if: runner.os == 'Linux'
         run: scripts/check.sh docs
       - name: Check
         env:
-          OPENBRF_CORPUS_REQUIRED: gekokujo,undead-calradia
+          OPENBRF_CORPUS_REQUIRED: gekokujo,undead-calradia,swconquest
         run: |
           if [[ "$RUNNER_OS" != Windows ]]; then export OPENBRF_GPU_REQUIRED=1; fi
           scripts/check.sh library

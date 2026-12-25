@@ -50,6 +50,7 @@ In the example above, the uniform on the right has five parts. The main mesh and
 - **Query in bulk.** Use the [MCP server](cli.md#常驻服务) to reuse the loaded mod and query troops, equipment and materials in batches. The CLI also works on its own.
 - **Share the instructions.** The [English Skill](https://openbrfstudio.okethan.com/en/SKILL.md) and its [ZIP package](https://openbrfstudio.okethan.com/downloads/openbrf-studio-skill-en.zip) contain no project paths. The agent needs a local copy of Studio and access to the mod.
 - **Transfer assets in the development build.** Copy a troop’s equipment, or actions with their animations, between Studio windows. You can also preview a [transfer](cli.md#跨-mod-资源迁移) through the CLI. The item viewer also offers a standalone model view. Item and troop definitions stay untouched.
+- **Round-trip with 3D tools.** Export skinned meshes and animations as SMD, edit them in Blender or 3ds Max, and import them back. Bones are matched by name.
 - **Review edits.** Preview the changes and affected assets before confirming a material reassignment, texture slot change or mesh transform. Confirmed writes back up the archive. Base game assets stay read-only.
 
 <details>

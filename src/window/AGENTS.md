@@ -16,7 +16,7 @@
 - `motions.rs` 选择要复制的动作。
 - `checks.rs` 资源检查清单、深度检查的进度与取消。
 - `agent.rs` 交给 Agent 的说明与只读命令。
-- `export.rs` 导出视口画面或原尺寸贴图。
+- `export.rs` 导出视口画面、原尺寸贴图，以及网格和动画的 SMD。
 - `dialogs.rs` 各对话框共用的外壳。
 - `widgets.rs` 各面板共用的控件。
 - `theme.json` 深色主题的颜色与圆角。
