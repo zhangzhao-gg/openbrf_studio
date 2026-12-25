@@ -8,11 +8,9 @@ use super::{APP, CURRENT, Package, curl};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    process::Command,
-};
+#[cfg(any(target_os = "macos", windows, test))]
+use std::path::PathBuf;
+use std::{fs, path::Path, process::Command};
 
 pub(super) fn verify_package(file: &Path, package: &Package) -> Result<()> {
     ensure!(fs::metadata(file)?.len() == package.bytes, "安装包大小不符");
