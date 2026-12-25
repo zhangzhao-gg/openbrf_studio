@@ -79,10 +79,10 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends libgtk-4-dev clang
       - name: Corpus
-        run: scripts/corpus.sh gekokujo
+        run: scripts/corpus.sh gekokujo undead-calradia
       - name: Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Window
         env:
-          OPENBRF_CORPUS_REQUIRED: gekokujo
-        run: cargo test --locked --test window --bins
+          OPENBRF_CORPUS_REQUIRED: gekokujo,undead-calradia
+        run: cargo test --locked --test window --lib --bins

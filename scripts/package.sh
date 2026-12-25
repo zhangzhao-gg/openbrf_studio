@@ -16,10 +16,9 @@ version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
 release="${CARGO_TARGET_DIR:-target}/release"
 cargo build --release --locked
 
-rm_tree() { if [[ -d "$1" ]]; then find "$1" -depth -delete; fi; }
 mkdir -p dist
+# 临时目录留给系统清理
 stage=$(mktemp -d)
-trap 'rm_tree "$stage"' EXIT
 
 expect_version() {
   local found
@@ -84,12 +83,12 @@ ENTRY
 Package: openbrf-studio
 Version: $version
 Architecture: $arch
-Maintainer: zhangzhao-gg <https://github.com/zhangzhao-gg/openbrf_studio/issues>
-Depends: $depends
-Recommends: mesa-vulkan-drivers
-Section: devel
+Maintainer: OpenBRF Studio <73875461+zhangzhao-gg@users.noreply.github.com>
+Depends: $depends, curl, libvulkan1
+Recommends: pkexec, mesa-vulkan-drivers
+Section: graphics
 Priority: optional
-Homepage: https://openbrfstudio.okethan.com
+Homepage: https://github.com/zhangzhao-gg/openbrf_studio
 Description: Warband resource studio for people and agents
 CONTROL
   package="dist/openbrf-studio_${version}_$arch.deb"

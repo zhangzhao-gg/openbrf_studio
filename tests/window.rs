@@ -79,6 +79,10 @@ impl Copy {
     }
 }
 
+fn required() -> String {
+    std::env::var("OPENBRF_CORPUS_REQUIRED").unwrap_or_default()
+}
+
 fn start(module: &Path, view: Option<Value>) -> Headless {
     let mut config = EngineConfig::new(root(Start {
         module: Some(module.to_owned()),
@@ -200,7 +204,7 @@ fn selection_follows_the_modifier_keys(corpus: &Path) {
     let level = families
         .iter()
         .flat_map(|f| &f.levels)
-        .find(|l| l.lod.is_none() && (4..8).contains(&l.parts.len()))
+        .find(|l| l.lod.is_none() && (3..8).contains(&l.parts.len()))
         .expect("语料中有多个分件的模型");
     let name = |i: usize| c.meshes[level.parts[i].1].record.name.clone();
     let count = level.parts.len();
@@ -230,9 +234,9 @@ fn selection_follows_the_modifier_keys(corpus: &Path) {
     assert_eq!(chosen(&app), 2);
     app.hold_keys("shift", false).unwrap();
     app.hold_keys("mod", true).unwrap();
-    app.press(&row(&name(3))).unwrap();
+    app.press(&row(&name(2))).unwrap();
     assert_eq!(chosen(&app), 3, "按住 ⌘ 或 Ctrl 增加一件");
-    app.press(&row(&name(3))).unwrap();
+    app.press(&row(&name(2))).unwrap();
     assert_eq!(chosen(&app), 2, "再次点击取消这一件");
     app.hold_keys("mod", false).unwrap();
     app.press(&row(&name(1))).unwrap();
@@ -244,34 +248,43 @@ fn selection_follows_the_modifier_keys(corpus: &Path) {
     assert_eq!(chosen(&app), 1, "Esc 回到单件");
 }
 
-fn levels_switch_the_whole_group(corpus: &Path) {
-    let c = Catalog::open(corpus, None).unwrap();
-    let families = c.mesh_families();
-    let family = families
-        .iter()
-        .find(|f| f.levels.len() > 2 && f.levels[0].lod.is_none())
-        .expect("语料中有多级精度的模型");
-    let ids: Vec<_> = family.levels[0].parts.iter().map(|p| p.1).collect();
-    let mut app = start(corpus, Some(json!({"page": "mesh", "ids": ids})));
-    let target = &family.levels[1];
-    app.wait_for("label:模型精度").unwrap();
-    app.press("label:模型精度").unwrap();
-    let option = format!(
-        "text:/^LOD {} · {} 件/",
-        target.lod.unwrap(),
-        target.parts.len()
-    );
-    app.wait_for(&option).unwrap();
-    app.press(&option).unwrap();
-    let first = &c.meshes[target.parts[0].1].record;
-    app.wait_for(&format!("id:inspector >> text:{}", first.name))
+fn levels_switch_only_matching_parts(corpus: &Path) {
+    let module = corpus.with_file_name("undead-calradia");
+    if !module.join("module.ini").is_file() {
+        assert!(
+            !required().contains("undead-calradia"),
+            "缺少语料，先运行 scripts/corpus.sh undead-calradia"
+        );
+        return println!("跳过，运行 scripts/corpus.sh undead-calradia 后再测");
+    }
+    // skeleton_head 的原模有主体和 .1 两件，各级 LOD 只有主体
+    let c = Catalog::open(&module, None).unwrap();
+    let [whole, extra, low] =
+        ["skeleton_head", "skeleton_head.1", "skeleton_head.lod1"].map(|name| mesh(&c, name));
+    let faces = |id: usize| c.meshes[id].record.triangles.to_string();
+    let open = |ids: &[usize]| {
+        let mut app = start(&module, Some(json!({"page": "mesh", "ids": ids})));
+        app.wait_for("label:模型精度").unwrap();
+        app.press("label:模型精度").unwrap();
+        app.wait_for("text:/^LOD 1/").unwrap();
+        app
+    };
+
+    let mut app = open(&[whole, extra]);
+    app.press("text:LOD 1 · 1 件").unwrap();
+    app.wait_for(&format!("id:inspector >> text:{}", faces(low)))
         .unwrap();
-    let total: u32 = target
-        .parts
-        .iter()
-        .map(|p| c.meshes[p.1].record.triangles)
-        .sum();
-    app.wait_for(&format!("id:inspector >> text:{total}"))
+    assert!(
+        app.shows("skeleton_head.lod1"),
+        "整组跟随目标层级的实际分件"
+    );
+
+    // 只选 .1 时没有可对应的低模，不能切换
+    let mut app = open(&[extra]);
+    app.wait_for("text:LOD 1 · 缺少对应分件").unwrap();
+    let _ = app.press("text:LOD 1 · 缺少对应分件");
+    app.press_key("escape").unwrap();
+    app.wait_for(&format!("id:inspector >> text:{}", faces(extra)))
         .unwrap();
 }
 
@@ -281,6 +294,7 @@ fn filters_match_the_tables(corpus: &Path) {
     let heroes = c.roster.troops.iter().filter(|t| t.flags & 0x10 != 0);
     let heroes = heroes.count();
     assert!(heroes > 0);
+    app.press("text:兵种 >> nth=0").unwrap();
     app.press("id:browser >> text:英雄").unwrap();
     app.wait_for(&format!("id:browser >> text:{heroes}"))
         .unwrap();
@@ -462,6 +476,32 @@ fn a_model_moves_to_another_module_and_back(corpus: &Path) {
     app.choose_menu_item("重做资源操作…").unwrap();
     confirm(&mut app);
     assert!(has_mesh(&target.open(), "from_neighbour.brf", &name));
+}
+
+fn a_copy_is_refused_after_its_source_changes(corpus: &Path) {
+    let (source, target) = (Copy::new(corpus), Copy::new(corpus));
+    let c = source.open();
+    let id = editable_mesh(&c);
+    let name = c.meshes[id].record.name.clone();
+    let mut from = start(&source.root, Some(json!({"page": "mesh", "ids": [id]})));
+    from.wait_for(&row(&name)).unwrap();
+    choose(&mut from, &name, "完整复制");
+    from.wait_for("text:/已完整复制/").unwrap();
+    choose(&mut from, &name, "重命名…");
+    from.clear("id:dialog >> label:名称").unwrap();
+    from.type_text("id:dialog >> label:名称", "studio_moved_on")
+        .unwrap();
+    from.press("text:预览变更").unwrap();
+    confirm(&mut from);
+
+    let original = target.files();
+    let mut app = start(&target.root, None);
+    app.press_key("mod+v").unwrap();
+    app.wait_for("text:完整粘贴到资源包").unwrap();
+    app.press("text:预览变更").unwrap();
+    app.wait_for("text:/复制后来源已变化/").unwrap();
+    assert!(!app.shows("确认并保存"));
+    assert!(target.files() == original, "拒绝后不能改动文件");
 }
 
 fn records_are_renamed_duplicated_and_deleted(corpus: &Path) {
@@ -746,9 +786,8 @@ type Test = fn(&Path);
 fn main() {
     let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join(".local/corpus/gekokujo");
     if !corpus.join("module.ini").is_file() {
-        let required = std::env::var("OPENBRF_CORPUS_REQUIRED").unwrap_or_default();
         assert!(
-            !required.contains("gekokujo"),
+            !required().contains("gekokujo"),
             "缺少语料，先运行 scripts/corpus.sh gekokujo"
         );
         println!("跳过，运行 scripts/corpus.sh gekokujo 后再测");
@@ -767,11 +806,12 @@ fn main() {
     let tests: &[(&str, Test)] = &[
         ("start", starts_where_the_command_line_points),
         ("selection", selection_follows_the_modifier_keys),
-        ("levels", levels_switch_the_whole_group),
+        ("levels", levels_switch_only_matching_parts),
         ("filters", filters_match_the_tables),
         ("transform", a_transform_is_previewed_written_and_reverted),
         ("material", a_material_is_replaced_from_suggestions),
         ("move", a_model_moves_to_another_module_and_back),
+        ("stale", a_copy_is_refused_after_its_source_changes),
         ("records", records_are_renamed_duplicated_and_deleted),
         ("import", files_are_imported_and_materials_created),
         ("kit", a_troop_hands_over_chosen_equipment),

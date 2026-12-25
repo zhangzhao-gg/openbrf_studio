@@ -391,7 +391,9 @@ impl Model {
 
     /// 换上新的资源库，恢复或定位选择。
     fn arrange(self, c: Library, view: Option<&Value>, restored: Option<(Page, Selection)>) {
+        // 旧编号在新的资源库里可能不存在或指向别的记录
         self.memory.update(HashMap::clear);
+        self.selection.set(Selection::default());
         self.pinned.set(None);
         self.editing.set(false);
         self.draft.set(Draft::default());
@@ -458,6 +460,7 @@ impl Model {
         });
     }
 
+    /// 记住当前页的筛选和选择。
     fn leave(self) {
         let (page, memory) = untracked(|| {
             let memory = Memory {
@@ -466,7 +469,9 @@ impl Model {
             };
             (self.page.get(), memory)
         });
-        self.memory.update(|m| drop(m.insert(page, memory)));
+        if memory.selection.current.is_some() {
+            self.memory.update(|m| drop(m.insert(page, memory)));
+        }
     }
 
     /// 切换页面。给出编号时定位到该记录，否则回到这一页上次的位置。
