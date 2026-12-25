@@ -10,11 +10,11 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
 use std::{collections::BTreeSet, ops::Range};
 
-#[derive(Serialize, Debug)]
+#[derive(Serialize, PartialEq, Debug)]
 pub struct Impact {
-    meshes: BTreeSet<usize>,
-    items: BTreeSet<usize>,
-    troops: BTreeSet<usize>,
+    pub meshes: BTreeSet<usize>,
+    pub items: BTreeSet<usize>,
+    pub troops: BTreeSet<usize>,
 }
 
 fn unique<'a, T>(mut hits: impl Iterator<Item = &'a Entry<T>>, name: &str) -> Result<&'a T> {

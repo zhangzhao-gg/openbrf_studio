@@ -5,6 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 mod patch;
+pub use patch::Impact;
 pub(crate) mod store;
 
 use crate::{Catalog, Source, brf};
@@ -22,14 +23,14 @@ pub(crate) fn digest(bytes: &[u8]) -> String {
     out
 }
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 pub struct Request {
     pub archive: String,
     #[serde(flatten)]
     pub change: Change,
 }
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Change {
     Assign {
@@ -50,7 +51,7 @@ pub enum Change {
     Revert,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 pub struct Difference {
     pub target: String,
     pub field: String,
@@ -58,7 +59,7 @@ pub struct Difference {
     pub after: String,
 }
 
-#[derive(Serialize, Debug)]
+#[derive(Serialize, PartialEq, Debug)]
 pub struct Plan {
     pub archive: String,
     pub difference: Difference,
@@ -67,7 +68,7 @@ pub struct Plan {
     pub backup: String,
     pub token: String,
     pub applied: bool,
-    pub impact: patch::Impact,
+    pub impact: Impact,
 }
 
 impl Catalog {

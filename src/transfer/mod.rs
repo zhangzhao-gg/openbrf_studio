@@ -5,6 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 
+mod clipboard;
 mod copy;
 mod journal;
 mod local;
@@ -17,6 +18,7 @@ use crate::{
     parallel,
 };
 use anyhow::{Context, Result, bail, ensure};
+pub use clipboard::Clipboard;
 use journal::Job;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -44,7 +46,7 @@ pub enum Op {
     Undo,
     Redo,
 }
-#[derive(Serialize, Deserialize, Default, Clone)]
+#[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug)]
 #[serde(default, deny_unknown_fields)]
 pub struct Pick {
     pub meshes: Vec<usize>,
@@ -53,7 +55,7 @@ pub struct Pick {
     pub items: Vec<usize>,
     pub troop: Option<usize>,
 }
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Request {
     pub op: Op,
@@ -75,6 +77,39 @@ pub struct Request {
     pub specular: Option<[f32; 4]>,
     pub warband: Option<bool>,
 }
+impl Request {
+    pub fn new(op: Op) -> Self {
+        Self {
+            op,
+            archive: String::new(),
+            create: false,
+            source: None,
+            source_game: None,
+            stamp: None,
+            pick: Pick::default(),
+            name: None,
+            file: None,
+            material: None,
+            shader: None,
+            maps: None,
+            flags: None,
+            specular: None,
+            warband: None,
+        }
+    }
+}
+
+/// 从磁盘重新打开目标 MOD 再计划或写入。界面显示的内容过期时拒绝。
+pub fn transfer_current(shown: &Catalog, request: &Request, token: Option<&str>) -> Result<Plan> {
+    let (root, game) = shown.directories();
+    let fresh = Catalog::open(root, game)?;
+    ensure!(
+        stamp(shown)? == stamp(&fresh)?,
+        "资源目录已变化，请先重新扫描"
+    );
+    transfer(&fresh, request, token)
+}
+
 #[derive(Default, Serialize)]
 pub struct Plan {
     pub token: String,
