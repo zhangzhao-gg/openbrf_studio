@@ -1,5 +1,5 @@
 # [INPUT]: 拉取请求与 main 上的提交
-# [OUTPUT]: 三个平台的格式、静态检查、单元测试、真实语料测试与桌面应用编译结果
+# [OUTPUT]: 三个平台的格式、静态检查、单元测试、真实语料测试、Linux 安装验证与桌面应用编译结果
 # [POS]: 合并前的质量检查，不产出安装包
 # [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 name: Check
@@ -52,6 +52,12 @@ jobs:
         run: |
           if [[ "$RUNNER_OS" != Windows ]]; then export OPENBRF_GPU_REQUIRED=1; fi
           scripts/check.sh library
+      # 真实运行 apt，只在一次性的机器上执行
+      - name: System install
+        if: runner.os == 'Linux'
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo
+        run: cargo test --locked --no-default-features --features render --bin openbrf-studio apt_installs -- --ignored
 
   desktop:
     strategy:

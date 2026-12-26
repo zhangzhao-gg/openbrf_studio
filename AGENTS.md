@@ -111,4 +111,6 @@ scripts/check.sh
 
 ## 版本更新
 
+2026-12-26 与 oh-my-scene 同步 Windows 系统目录查询和 Linux 安装前复验，保留用户确认流程。
+
 2026-12-25 新增 [src/update/](src/update/AGENTS.md)。桌面启动异步检查，Agent 先检查后征得同意。官网签名清单、Cargo 版本、安装包和变更说明一起核对。两款程序独立构建，修改更新模块时核对另一仓库同名目录。

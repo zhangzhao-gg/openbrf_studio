@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Cargo 身份、官网签名清单、用户明确批准后由 Agent 回传的确认值
- * [OUTPUT]: 独立 update check/install、桌面检查、桌面与常驻服务共享的运行锁
+ * [OUTPUT]: 独立 update check/install、Linux 提权安装入口、桌面检查、桌面与常驻服务共享的运行锁
  * [POS]: CLI 与桌面共用的升级边界，安装细节交给 install
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -30,6 +30,10 @@ pub enum Update {
         #[arg(long)]
         confirm: String,
     },
+    /// 由 install 以管理员身份启动，从标准输入接收签名清单和安装包
+    #[cfg(target_os = "linux")]
+    #[command(hide = true)]
+    Apply,
 }
 
 #[derive(Deserialize)]
@@ -78,9 +82,23 @@ fn platform() -> String {
     format!("{}-{}", env::consts::OS, env::consts::ARCH)
 }
 
-fn curl(path: &str, limit: u64, timeout: &str) -> Command {
+/// Windows 系统目录里的程序。系统不一定装在 C 盘，环境变量又能被改写，所以向系统查询。
+#[cfg(windows)]
+fn system(program: &str) -> Result<std::path::PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
+    let mut buffer = [0u16; 260];
+    // SAFETY: 指针指向可写的缓冲区，长度与它一致。
+    let length = unsafe { GetSystemDirectoryW(buffer.as_mut_ptr(), buffer.len() as u32) };
+    // 失败时返回 0，放不下时返回所需长度
+    let path = buffer.get(..length as usize).filter(|p| !p.is_empty());
+    let path = path.context("无法取得 Windows 系统目录")?;
+    Ok(Path::new(&std::ffi::OsString::from_wide(path)).join(program))
+}
+
+fn curl(path: &str, limit: u64, timeout: &str) -> Result<Command> {
     #[cfg(windows)]
-    let binary = Path::new(r"C:\Windows\System32\curl.exe");
+    let binary = system("curl.exe")?;
     #[cfg(not(windows))]
     let binary = Path::new("/usr/bin/curl");
     let mut cmd = Command::new(binary);
@@ -100,11 +118,11 @@ fn curl(path: &str, limit: u64, timeout: &str) -> Command {
         "--globoff",
         &format!("{ORIGIN}{path}"),
     ]);
-    cmd
+    Ok(cmd)
 }
 
 fn fetch() -> Result<Vec<u8>> {
-    let output = curl(&format!("/updates/{APP}.json"), 65536, "8")
+    let output = curl(&format!("/updates/{APP}.json"), 65536, "8")?
         .output()
         .context("无法运行系统 curl")?;
     ensure!(
@@ -147,7 +165,8 @@ fn plan(bytes: &[u8], key: &VerifyingKey, exe: &Path, command: &Update) -> Resul
         );
         let _guard = lock(true)?;
         consume(&cache()?.join("last-install"), issued)?;
-        return install::apply(exe, package.context("当前平台无安装包")?, &release.version);
+        let package = package.context("当前平台无安装包")?;
+        return install::apply(exe, package, &release.version, bytes);
     }
     Ok(
         json!({"app":APP, "current":CURRENT, "latest":release.version,
@@ -160,9 +179,15 @@ fn plan(bytes: &[u8], key: &VerifyingKey, exe: &Path, command: &Update) -> Resul
 pub fn run(command: &Update) -> Result<Value> {
     let mut public = [0; 32];
     hex::decode_to_slice(PUBLIC, &mut public)?;
+    let key = VerifyingKey::from_bytes(&public)?;
+    #[cfg(target_os = "linux")]
+    if let Update::Apply = command {
+        install::receive(std::io::stdin().lock(), &key, install::apt)?;
+        return Ok(Value::Null);
+    }
     plan(
         &fetch()?,
-        &VerifyingKey::from_bytes(&public)?,
+        &key,
         &env::current_exe()?.canonicalize()?,
         command,
     )
