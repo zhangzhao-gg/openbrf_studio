@@ -1,4 +1,4 @@
-<h1 align="center"><img src="icon.svg" width="38" alt="" align="absmiddle"> OpenBRF Studio</h1>
+<h1 align="center"><img src="icon.svg" width="38" alt="" align="absmiddle"> oh-my-openbrf</h1>
 
 <p align="center">
   <strong>为 MOD 作者和 Agent 重构 OpenBRF</strong><br>
@@ -21,7 +21,7 @@
   <a href="docs/README.en.md">English</a>
 </p>
 
-[![OpenBRF Studio 兵种页。左侧是土佐护国队，右侧是御亲兵步兵，右栏显示穿戴清单，下方为动作时间轴。](docs/images/troops.webp)](docs/images/troops.webp)
+[![oh-my-openbrf 兵种页。左侧是土佐护国队，右侧是御亲兵步兵，右栏显示穿戴清单，下方为动作时间轴。](docs/images/troops.webp)](docs/images/troops.webp)
 
 <p align="center"><sub>《维新之岚》MOD · 土佐护国队与御亲兵步兵共用同一镜头和动作时间轴。</sub></p>
 
@@ -35,13 +35,13 @@
 
 兵种与装备需要 MOD 中的 `troops.txt` 和 `item_kinds1.txt`。脚本换装、随机外观和特殊着色器仍需在游戏内确认。
 
-## 让 Agent 直接调用 Studio
+## 让 Agent 直接调用 oh-my-openbrf
 
 选中兵种后点顶栏的 **「复制给 Agent」**，粘贴给能运行本机命令的助手，例如 Codex，再附上一句话。
 
 > 这名兵种的军装有几个分件？哪些分件共用法线贴图？再查一下还有哪些兵种可能用到这张图。只检查，先别改文件。
 
-图中的**御亲兵军装有 5 个分件**。Studio 查到主网格和 `.5` 分件共用 `pol_torso1_n.dds`。反查这张贴图，能找到 26 件相关装备和 34 个可能用到它的兵种。
+图中的**御亲兵军装有 5 个分件**。oh-my-openbrf 查到主网格和 `.5` 分件共用 `pol_torso1_n.dds`。反查这张贴图，能找到 26 件相关装备和 34 个可能用到它的兵种。
 
 <p align="center">
   <img src="docs/images/agent.png" width="560" alt="交给 Agent 面板。当前选择是御亲兵步兵，可复制当前选择与 Skill、只读命令或通用 Skill。">
@@ -50,7 +50,7 @@
 - **交给本机 Agent**　桌面端会复制 Skill、程序和项目路径、当前选择及一条只读命令。无需导出 BRF 或上传游戏文件。粘贴前可点按钮旁的箭头检查内容。
 - **连续查询**　Agent 通过 [MCP 常驻服务](docs/cli.md#常驻服务) 复用已加载的 MOD，批量查询兵种、装备和材质，也可以直接用 CLI。
 - **分享给协作者**　使用不含个人路径的 [通用 Skill](skills/openbrf-studio/SKILL.md) 或 [下载 Skill 包](https://openbrfstudio.okethan.com/downloads/openbrf-studio-skill.zip)。接收方需要本机程序和对 MOD 的访问权限。
-- **迁移资源**　支持在两个 Studio 窗口间完整复制装备，或复制动作及其动画，也可让 Agent 用 [transfer](docs/cli.md#跨-mod-资源迁移) 预览分件、已有 LOD、材质、贴图和动作表的变更。装备页默认单看模型，可在「详情」中选择试穿。
+- **迁移资源**　支持在两个 oh-my-openbrf 窗口间完整复制装备，或复制动作及其动画，也可让 Agent 用 [transfer](docs/cli.md#跨-mod-资源迁移) 预览分件、已有 LOD、材质、贴图和动作表的变更。装备页默认单看模型，可在「详情」中选择试穿。
 - **与三维软件往返**　蒙皮模型和动画可导出为 SMD，在 Blender 或 3ds Max 中修改后再导入，骨骼按名称对应。
 - **确认修改**　Agent 可以替换已有材质引用、调整贴图通道或变换网格。先预览差异和受影响对象，确认后才写入并备份。游戏本体只读。
 
@@ -98,7 +98,7 @@ openbrf-studio --module . --json uses texture pol_torso1_n.dds
 
 ## 本地开发
 
-Studio 用 Rust 重写 OpenBRF 的核心读取与编辑功能，用 wgpu 绘制预览。桌面窗口由 [nsh](https://nsh.dev) 构建，使用系统原生控件，不含 WebView。窗口和命令行是同一个程序，共用解析、编辑和渲染代码。
+oh-my-openbrf 用 Rust 重写 OpenBRF 的核心读取与编辑功能，用 wgpu 绘制预览。桌面窗口由 [nsh](https://nsh.dev) 构建，使用系统原生控件，不含 WebView。窗口和命令行是同一个程序，共用解析、编辑和渲染代码。
 
 准备稳定版 Rust。Linux 另需 `libgtk-4-dev` 和 `clang`。在仓库根目录启动窗口：
 
@@ -118,4 +118,4 @@ OPENBRF_STUDIO_CACHE=target/index WARBAND_DIR="/path/to/MountBlade Warband" carg
 
 欢迎通过 [Issues](https://github.com/zhangzhao-gg/openbrf_studio/issues) 反馈问题。请附系统与版本、复现步骤和预期结果，提交前隐去本机路径。参与开发可先阅读 [协作规范](AGENTS.md)。
 
-感谢 OpenBRF 和 [OpenBRF Redux](https://github.com/Swyter/openbrf-redux) 的贡献者为战团 MOD 开发和格式研究打下基础。Studio 是独立的社区项目，与 TaleWorlds 无隶属关系。
+感谢 OpenBRF 和 [OpenBRF Redux](https://github.com/Swyter/openbrf-redux) 的贡献者为战团 MOD 开发和格式研究打下基础。oh-my-openbrf 是独立的社区项目，与 TaleWorlds 无隶属关系。

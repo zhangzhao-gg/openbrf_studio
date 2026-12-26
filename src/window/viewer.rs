@@ -153,7 +153,7 @@ pub fn header(model: Model) -> View {
                 .text_color(move || theme().primary)
                 .child(icon(CUBE, 24.))
                 .child(
-                    text("OpenBRF Studio")
+                    text("oh-my-openbrf")
                         .font_weight(FontWeight::BOLD)
                         .text_color(move || theme().card_foreground),
                 ),

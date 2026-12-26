@@ -1,4 +1,4 @@
-<h1 align="center"><img src="../icon.svg" width="38" alt="" align="absmiddle"> OpenBRF Studio</h1>
+<h1 align="center"><img src="../icon.svg" width="38" alt="" align="absmiddle"> oh-my-openbrf</h1>
 
 <p align="center">
   <strong>OpenBRF, rebuilt for modders and agents</strong><br>
@@ -43,13 +43,13 @@ Select a troop and click **复制给 Agent** (Copy for agent). Paste the result 
 In the example above, the uniform on the right has five parts. The main mesh and part `.5` share `pol_torso1_n.dds`. A reverse lookup in this mod found 26 items and 34 troops that may reference that texture.
 
 <p align="center">
-  <img src="images/agent.png" width="560" alt="Studio's agent panel for the selected troop, with options for the current selection, a read-only command, or the general Skill.">
+  <img src="images/agent.png" width="560" alt="oh-my-openbrf's agent panel for the selected troop, with options for the current selection, a read-only command, or the general Skill.">
 </p>
 
-- **Work locally.** The clipboard includes program and project paths, selection details, the Skill and a read-only command. Review it with the arrow next to the button before sharing. Studio does not upload the mod.
+- **Work locally.** The clipboard includes program and project paths, selection details, the Skill and a read-only command. Review it with the arrow next to the button before sharing. oh-my-openbrf does not upload the mod.
 - **Query in bulk.** Use the [MCP server](cli.md#常驻服务) to reuse the loaded mod and query troops, equipment and materials in batches. The CLI also works on its own.
-- **Share the instructions.** The [English Skill](https://openbrfstudio.okethan.com/en/SKILL.md) and its [ZIP package](https://openbrfstudio.okethan.com/downloads/openbrf-studio-skill-en.zip) contain no project paths. The agent needs a local copy of Studio and access to the mod.
-- **Transfer assets.** Copy a troop’s equipment, or actions with their animations, between Studio windows. You can also preview a [transfer](cli.md#跨-mod-资源迁移) through the CLI. The item viewer shows each model on its own by default. Open **详情** (Details) to try it on. Item and troop definitions stay untouched.
+- **Share the instructions.** The [English Skill](https://openbrfstudio.okethan.com/en/SKILL.md) and its [ZIP package](https://openbrfstudio.okethan.com/downloads/openbrf-studio-skill-en.zip) contain no project paths. The agent needs a local copy of oh-my-openbrf and access to the mod.
+- **Transfer assets.** Copy a troop’s equipment, or actions with their animations, between oh-my-openbrf windows. You can also preview a [transfer](cli.md#跨-mod-资源迁移) through the CLI. The item viewer shows each model on its own by default. Open **详情** (Details) to try it on. Item and troop definitions stay untouched.
 - **Round-trip with 3D tools.** Export skinned meshes and animations as SMD, edit them in Blender or 3ds Max, and import them back. Bones are matched by name.
 - **Review edits.** Preview the changes and affected assets before confirming a material reassignment, texture slot change or mesh transform. Confirmed writes back up the archive. Base game assets stay read-only.
 
@@ -89,7 +89,7 @@ Bring your own Warband installation and mod files. The downloads do not include 
 
 ## Build from source
 
-Studio reimplements the core of OpenBRF in Rust and draws previews with wgpu. The desktop window is built with [nsh](https://nsh.dev) on native controls, without a web view. The window and the CLI are one program and share the same parsing, editing and rendering code.
+oh-my-openbrf reimplements the core of OpenBRF in Rust and draws previews with wgpu. The desktop window is built with [nsh](https://nsh.dev) on native controls, without a web view. The window and the CLI are one program and share the same parsing, editing and rendering code.
 
 Install stable Rust. Linux also needs `libgtk-4-dev` and `clang`. Open the window from the repository root:
 
@@ -108,7 +108,7 @@ scripts/check.sh
 
 The detailed [desktop guide](desktop.md), [CLI reference](cli.md) and [OpenBRF rendering notes](rendering.md) are currently in Chinese. Please include your OS, app version, reproduction steps and expected result when reporting an issue. Remove private paths first.
 
-Thanks to the contributors to OpenBRF and [OpenBRF Redux](https://github.com/Swyter/openbrf-redux). Studio is an independent community project with no affiliation to TaleWorlds.
+Thanks to the contributors to OpenBRF and [OpenBRF Redux](https://github.com/Swyter/openbrf-redux). oh-my-openbrf is an independent community project with no affiliation to TaleWorlds.
 
 ## Updates
 

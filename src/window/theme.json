@@ -1,5 +1,5 @@
 {
-  "name": "OpenBRF Studio",
+  "name": "oh-my-openbrf",
   "cssVars": {
     "theme": { "radius": "0.375rem" },
     "dark": {

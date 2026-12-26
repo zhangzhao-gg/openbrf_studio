@@ -283,7 +283,7 @@ impl Model {
         }
     }
 
-    /// 把选集交给剪贴板，任何 Studio 窗口都能粘贴。
+    /// 把选集交给剪贴板，任何 oh-my-openbrf 窗口都能粘贴。
     pub fn copy(self, op: Op, pick: Option<Pick>) {
         let Some(c) = self.current() else { return };
         let Some(pick) = pick.or_else(|| self.target().map(|t| t.pick)) else {
@@ -453,7 +453,7 @@ pub fn menu_bar(model: Model) {
     };
     set_application_menu(vec![
         MenuItem::submenu(
-            "OpenBRF Studio",
+            "oh-my-openbrf",
             [
                 MenuItem::role(MenuRole::About),
                 MenuItem::separator(),
