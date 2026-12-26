@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 选中的动作、来源与目标的动作表和动画记录
- * [OUTPUT]: 更新后的 actions.txt，以及目标缺少的动画
+ * [OUTPUT]: 按需更新 actions.txt，独立补齐目标缺少的动画
  * [POS]: 动作迁移，已有动作的顺序号保持不变
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -51,6 +51,7 @@ impl Work<'_> {
         let mut moved = BTreeMap::new();
         let mut banks = BTreeMap::new();
         let mut added = vec![];
+        let mut table_changed = false;
         let picked: BTreeSet<_> = self.req.pick.actions.iter().copied().collect();
         for id in picked {
             let action = self.src.roster.actions.get(id).context("动作编号无效")?;
@@ -86,18 +87,19 @@ impl Work<'_> {
                 continue;
             }
             let replaced = to.put(block)?;
+            table_changed = true;
             let verb = if replaced { "update" } else { "insert" };
             self.map("action", &action.name, &action.name, verb);
         }
-        self.job
-            .add(false, "actions.txt".into(), Some(&before), Some(to.bytes()))?;
-        if self.job.changes.is_empty() {
-            return Ok(());
+        // 动作定义可复用时，目标 BRF 仍可能缺少它引用的动画。
+        if table_changed {
+            self.job
+                .add(false, "actions.txt".into(), Some(&before), Some(to.bytes()))?;
+            self.plan.warnings.insert(
+                "已有动作保留顺序号，新动作加在表尾。由模块系统编译的 MOD 请同步修改 module_animations.py，否则下次编译会覆盖"
+                    .into(),
+            );
         }
-        self.plan.warnings.insert(
-            "已有动作保留顺序号，新动作加在表尾。由模块系统编译的 MOD 请同步修改 module_animations.py，否则下次编译会覆盖"
-                .into(),
-        );
         if !added.is_empty() {
             self.open_output()?;
             for record in added {

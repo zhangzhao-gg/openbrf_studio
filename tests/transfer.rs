@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 两个合成 MOD、CLI 与资源计划
- * [OUTPUT]: 剪贴、去重、重映射、写入与撤销的端到端断言
+ * [OUTPUT]: 剪贴、动画补齐、去重、重映射、写入与撤销的端到端断言
  * [POS]: 真实文件系统中的资源编辑回归测试
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -242,4 +242,52 @@ fn rollback_if_module_ini_cannot_be_replaced() {
     assert!(result.is_err());
     assert!(!root.join("Resource/blocked.brf").exists());
     assert!(plan(root, &json!({"op":"undo"}), None).is_err());
+}
+
+#[test]
+fn existing_action_still_imports_a_missing_clip() {
+    let (source, target) = (module(), module());
+    let (src, dst) = (source.path(), target.path());
+    let table = "1\n draw 0 0 1\n 1.5 clip 0 12 0\n";
+    for root in [src, dst] {
+        fs::write(root.join("actions.txt"), table).unwrap();
+    }
+    fs::write(src.join("Resource/example.brf"), single_bone_clip()).unwrap();
+    let request = json!({"op":"action","source":src,"archive":"motions.brf",
+                         "create":true,"pick":{"actions":[0]}});
+    let file = dst.join("Resource/motions.brf");
+    let preview = plan(dst, &request, None).unwrap();
+    assert!(!file.exists());
+    assert!(
+        preview
+            .files
+            .iter()
+            .any(|f| f.path == "Resource/motions.brf")
+    );
+    assert!(!preview.files.iter().any(|f| f.path == "actions.txt"));
+    plan(dst, &request, Some(&preview.token)).unwrap();
+    let clip = || catalog(dst).roster.actions[0].variants[0].clip;
+    assert!(clip().is_some());
+    assert_eq!(fs::read_to_string(dst.join("actions.txt")).unwrap(), table);
+    save(dst, json!({"op":"undo"}));
+    assert!(!file.exists() && clip().is_none());
+    save(dst, json!({"op":"redo"}));
+    assert!(file.exists() && clip().is_some());
+}
+
+/// 一个旋转关键帧，无平移。目标只缺这条动画。
+fn single_bone_clip() -> Vec<u8> {
+    let mut brf = vec![];
+    let text = |out: &mut Vec<u8>, name: &str| {
+        out.extend((name.len() as u32).to_le_bytes());
+        out.extend(name.as_bytes());
+    };
+    text(&mut brf, "skeleton_anim");
+    brf.extend(1u32.to_le_bytes());
+    text(&mut brf, "clip");
+    for word in [1, 1, 0, 0, 0, 0, 1f32.to_bits(), 0] {
+        brf.extend(word.to_le_bytes());
+    }
+    text(&mut brf, "end");
+    brf
 }
