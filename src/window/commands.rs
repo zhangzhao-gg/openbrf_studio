@@ -1,13 +1,13 @@
 /*
  * [INPUT]: 当前页面、选择和编辑状态
- * [OUTPUT]: 右键菜单、系统菜单栏、快捷键和它们执行的操作
+ * [OUTPUT]: 右键菜单、系统菜单栏、预览快捷键和共用命令
  * [POS]: 所有入口共用的一份命令表
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 use super::{
     agent, checks,
     dialogs::Dialog,
-    export,
+    editor, export,
     filter::Page,
     kit,
     model::{Library, Model},
@@ -32,6 +32,7 @@ pub enum Command {
     Duplicate,
     Rename,
     Delete,
+    EditMesh,
     EditMaterial,
     Kit,
     Motions,
@@ -65,6 +66,7 @@ impl Command {
             Duplicate => "创建副本…",
             Rename => "重命名…",
             Delete => "删除记录…",
+            EditMesh => "编辑资源…",
             EditMaterial => "编辑材质参数…",
             Kit => "选择要复制的装备…",
             Motions => "选择要复制的动作…",
@@ -168,6 +170,9 @@ impl Model {
             }
         };
         if page == Page::Mesh && !own.is_empty() {
+            if self.current().is_some_and(|c| editor::available(self, &c)) {
+                own.push(EditMesh);
+            }
             own.push(ExportSmd);
         }
         [
@@ -235,6 +240,11 @@ impl Model {
                 };
                 open(self, request, target.archive);
             }
+            EditMesh => batch(|| {
+                self.focus_mode.set(false);
+                self.details.set(true);
+                self.editing.set(true);
+            }),
             Kit => kit::open(self),
             Motions => motions::open(self),
             New => open(self, Request::new(Op::New), None),
@@ -400,8 +410,20 @@ pub fn bind(model: Model) {
             model.group();
         }
     });
+    on_key("i", move |_| {
+        if quiet() {
+            model.toggle_details();
+        }
+    });
+    on_key("v", move |_| {
+        if quiet() {
+            model.toggle_focus();
+        }
+    });
     on_key("escape", move |_| {
-        if quiet() && page() == Page::Mesh {
+        if quiet() && untracked(|| model.focus_mode.get()) {
+            model.toggle_focus();
+        } else if quiet() && page() == Page::Mesh {
             model.isolate();
         }
     });
@@ -474,6 +496,7 @@ pub fn menu_bar(model: Model) {
                 item(Duplicate),
                 item(Rename),
                 item(Delete),
+                item(EditMesh),
                 item(EditMaterial),
                 item(Kit),
                 item(Motions),

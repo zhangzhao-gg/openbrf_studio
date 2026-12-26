@@ -1,11 +1,10 @@
 /*
  * [INPUT]: 选中的网格、材质定义和精度层级
  * [OUTPUT]: 组合统计、精度与分件切换、材质来源和使用位置
- * [POS]: 右栏的网格属性
+ * [POS]: 右栏的网格浏览与分件检查
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 use super::{
-    editor,
     filter::Page,
     inspector::{channels, fact, link, origin, records, section, usage},
     model::{Library, Model},
@@ -48,13 +47,6 @@ pub fn view(model: Model, c: &Library, chosen: &Selection) -> View {
     };
     let source = &c.summary.archives[m.source];
     let mut body = row().gap(px(6.));
-    if editor::available(model, c) {
-        body = body.child(row().flex_row().child(action(
-            "编辑资源".to_owned(),
-            || true,
-            move || model.editing.set(true),
-        )));
-    }
     let files: BTreeSet<_> = ids.iter().map(|&i| c.meshes[i].source).collect();
     body = if files.len() > 1 {
         body.child(fact("资源包", format!("{} 个 BRF", files.len())))

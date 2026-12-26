@@ -1,9 +1,11 @@
 /*
  * [INPUT]: 用户选择的 MOD、页面、筛选条件、试穿改动与尚未写入的修改
- * [OUTPUT]: 列表行、当前选择与装配好的舞台
- * [POS]: 界面状态，后台读取资源并丢弃过期结果
+ * [OUTPUT]: 列表行、侧栏状态、当前选择与装配好的舞台
+ * [POS]: 管理界面状态与后台装配，浏览操作见 model/browse.rs
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
+mod browse;
+
 use super::{
     dialogs::Dialog,
     filter::{self, Filter, Page, Scope},
@@ -117,6 +119,8 @@ pub struct Model {
     /// 正在装配视口内容。
     pub loading: Signal<bool>,
     pub status: Signal<String>,
+    pub details: Signal<bool>,
+    pub focus_mode: Signal<bool>,
     pub page: Signal<Page>,
     /// 资源页上次看的类型。
     pub asset: Signal<Page>,
@@ -282,7 +286,9 @@ impl Model {
             library: signal(None),
             opening: signal(false),
             loading: signal(false),
-            status: signal("选择含 module.ini 的 MOD 目录".to_owned()),
+            status: signal(String::new()),
+            details: signal(false),
+            focus_mode: signal(false),
             page: signal(Page::Troop),
             asset: signal(Page::Mesh),
             filter: signal(Filter::default()),
@@ -301,7 +307,7 @@ impl Model {
             flat: signal(Flat::default()),
             dialog: signal(None),
             editing: signal(false),
-            reveal: signal(None),
+            reveal: signal_with(None, SignalEquals::Never),
             ticket: signal(0),
             memory: signal(HashMap::new()),
             stage: stored(stage),
@@ -319,6 +325,27 @@ impl Model {
         self.stage.get()
     }
 
+    pub fn toggle_focus(self) {
+        if !untracked(|| self.editing.get()) {
+            self.focus_mode.update(|v| *v = !*v);
+            self.reveal_current();
+        }
+    }
+
+    pub fn toggle_details(self) {
+        if untracked(|| self.editing.get()) {
+            return;
+        }
+        batch(|| {
+            let was_focused = self.focus_mode.get();
+            self.focus_mode.set(false);
+            self.details.update(|open| *open = was_focused || !*open);
+            if was_focused {
+                self.reveal_current();
+            }
+        });
+    }
+
     pub fn current(self) -> Option<Library> {
         untracked(|| self.library.get())
     }
@@ -334,7 +361,7 @@ impl Model {
         }
     }
 
-    /// 重新扫描并恢复当前选择，完成后运行 `then`。`note` 替代状态栏的汇总。
+    /// 重新扫描并恢复当前选择，完成后显示操作回执。
     pub fn reload(self, note: impl Into<String>, then: impl FnOnce(&Library) + 'static) {
         if let (Some(module), game) = untracked(|| self.folders.get()) {
             self.load(module, game, None, note, then);
@@ -371,11 +398,12 @@ impl Model {
                         .as_ref()
                         .and_then(|k| Some((k.page, k.find(&library)?)));
                     batch(|| {
-                        self.status.set(if note.is_empty() {
-                            overview(&library)
-                        } else {
-                            note
-                        });
+                        self.status
+                            .set(if note.is_empty() && !library.summary.game_found {
+                                "未关联本体，可在「更多」中选择本体目录".into()
+                            } else {
+                                note
+                            });
                         self.folders.set((Some(module), game));
                         self.arrange(library.clone(), view.as_ref(), selection);
                     });
@@ -458,201 +486,6 @@ impl Model {
             self.choose(chosen, false);
             self.reveal_current();
         });
-    }
-
-    /// 记住当前页的筛选和选择。
-    fn leave(self) {
-        let (page, memory) = untracked(|| {
-            let memory = Memory {
-                filter: self.filter.get(),
-                selection: self.selection.get(),
-            };
-            (self.page.get(), memory)
-        });
-        if memory.selection.current.is_some() {
-            self.memory.update(|m| drop(m.insert(page, memory)));
-        }
-    }
-
-    /// 切换页面。给出编号时定位到该记录，否则回到这一页上次的位置。
-    pub fn go(self, page: Page, id: Option<usize>) {
-        let Some(c) = self.current() else { return };
-        let id = id.filter(|&id| filter::exists(&c, page, id));
-        batch(|| {
-            self.leave();
-            self.editing.set(false);
-            self.page.set(page);
-            if page.is_asset() {
-                self.asset.set(page);
-            }
-            let prior = untracked(|| self.memory.with(|m| m.get(&page).cloned()));
-            let filter = match id {
-                Some(id) => Filter::showing(&c, page, id),
-                None => prior
-                    .as_ref()
-                    .map_or_else(|| Filter::starting(&c, page), |m| m.filter.clone()),
-            };
-            self.filter.set(filter);
-            self.refresh();
-            let rows = untracked(|| self.rows.get());
-            let back = prior.map(|m| m.selection).filter(|s| {
-                id.is_none() && (s.explicit || s.current.is_some_and(|c| rows.contains(&c)))
-            });
-            match (id, back) {
-                (Some(id), _) => self.choose(Selection::preview(id), false),
-                (None, Some(chosen)) => self.choose(chosen, false),
-                (None, None) => self.first(),
-            }
-            self.reveal_current();
-        });
-    }
-
-    /// 修改筛选条件。手动选中的网格保留，其余跟随首条结果。
-    pub fn narrow(self, change: impl FnOnce(&mut Filter)) {
-        batch(|| {
-            self.filter.update(change);
-            self.refresh();
-            let page = untracked(|| self.page.get());
-            if page != Page::Mesh || !untracked(|| self.selection.with(|s| s.explicit)) {
-                self.first();
-                self.reveal.set(Some(0));
-            }
-        });
-    }
-
-    fn refresh(self) {
-        let rows = untracked(|| {
-            self.library.with(|l| {
-                l.as_ref()
-                    .map_or(vec![], |c| self.filter.with(|f| f.rows(c, self.page.get())))
-            })
-        });
-        self.rows.set(rows);
-    }
-
-    fn first(self) {
-        match untracked(|| self.rows.with(|r| r.first().copied())) {
-            Some(id) => self.choose(Selection::preview(id), false),
-            None => self.choose(Selection::default(), false),
-        }
-    }
-
-    fn reveal_current(self) {
-        let at = untracked(|| {
-            let id = self.selection.with(|s| s.current)?;
-            self.rows.with(|r| r.iter().position(|&i| i == id))
-        });
-        if at.is_some() {
-            self.reveal.set(at);
-        }
-    }
-
-    /// 点击列表中的一行。
-    pub fn click(self, id: usize, shift: bool, add: bool) {
-        let mesh = untracked(|| self.page.get()) == Page::Mesh;
-        let (before, rows) = untracked(|| (self.selection.get(), self.rows.get()));
-        let next = if mesh {
-            before.clicked(id, &rows, shift, add)
-        } else {
-            Selection::single(id)
-        };
-        if next.ids == before.ids && next.current == before.current {
-            return self.selection.set(next);
-        }
-        self.choose(next, false);
-    }
-
-    /// 上下移动当前行。
-    pub fn step(self, by: isize, extend: bool) {
-        let next = untracked(|| {
-            let current = self.selection.with(|s| s.current)?;
-            self.rows.with(|rows| {
-                let at = rows.iter().position(|&i| i == current)?;
-                rows.get(at.checked_add_signed(by)?).copied()
-            })
-        });
-        let Some(id) = next else { return };
-        if extend {
-            self.click(id, true, false);
-        } else {
-            self.choose(Selection::preview(id), false);
-        }
-        self.reveal_current();
-    }
-
-    /// 选中同包同精度的全部分件。
-    pub fn group(self) {
-        let ids = self.current().and_then(|c| {
-            let chosen = untracked(|| self.selection.get());
-            let place = c.families().place(&chosen)?;
-            let ids = place.level.parts.iter().map(|p| p.1).collect::<Vec<_>>();
-            (ids.len() > 1 && !place.whole).then_some((ids, chosen.current?))
-        });
-        if let Some((ids, current)) = ids {
-            self.choose(Selection::of(ids, current), false);
-            self.uncover();
-        }
-    }
-
-    /// 只保留属性栏正在显示的一件。
-    pub fn isolate(self) {
-        if let Some(id) = untracked(|| self.selection.with(|s| s.current)) {
-            self.choose(Selection::single(id), false);
-        }
-    }
-
-    /// 清空手动选择。
-    pub fn clear(self) {
-        self.choose(Selection::default(), false);
-    }
-
-    /// 换看同一模型的另一精度，镜头不变。
-    pub fn level(self, index: usize) {
-        let next = self.current().and_then(|c| {
-            let chosen = untracked(|| self.selection.get());
-            let place = c.families().place(&chosen)?;
-            c.families()
-                .at_level(&chosen, place.family.levels.get(index)?)
-        });
-        if let Some(next) = next {
-            self.choose(next, true);
-            self.uncover();
-        }
-    }
-
-    /// 选中的网格被筛掉时放宽筛选条件。
-    fn uncover(self) {
-        let Some(c) = self.current() else { return };
-        let (chosen, rows) = untracked(|| (self.selection.get(), self.rows.get()));
-        let Some(current) = chosen.current else {
-            return;
-        };
-        if chosen.ids.iter().any(|id| !rows.contains(id)) {
-            let entry = &c.meshes[current];
-            let family = c.families().place(&chosen);
-            self.filter.update(|f| {
-                f.lod |= chosen
-                    .ids
-                    .iter()
-                    .any(|&i| filter::is_lod(&c.meshes[i].record.name));
-                if !f.query.is_empty() {
-                    f.query = family.map_or(entry.record.name.clone(), |p| p.family.name.clone());
-                }
-                if !f.keeps_source(&c, entry.source) {
-                    (f.scope, f.group) = (Scope::All, None);
-                }
-            });
-            self.refresh();
-        }
-        self.reveal_current();
-    }
-
-    /// 切换属性栏显示的分件。
-    pub fn focus(self, id: usize) {
-        if untracked(|| self.selection.with(|s| s.ids.contains(&id))) {
-            self.selection.update(|s| s.focus(id));
-            self.reveal_current();
-        }
     }
 
     fn choose(self, next: Selection, keep: bool) {
@@ -907,7 +740,7 @@ impl Model {
     }
 }
 
-fn overview(c: &Catalog) -> String {
+pub(super) fn overview(c: &Catalog) -> String {
     let s = &c.summary;
     format!(
         "{} BRF　·　{} 网格　·　{} 物品　·　{} 兵种　·　{}",

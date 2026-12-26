@@ -33,14 +33,15 @@ openbrf-studio/
 │   ├── resources/      材质、贴图、引用和并行检查
 │   ├── update/         版本检查、签名验证与安装
 │   ├── viewport/       场景装配、骨骼、镜头与 wgpu 渲染
-│   ├── window/         桌面窗口的界面、菜单、编辑和迁移表单
+│   ├── window/         桌面预览、按需展开的详情、菜单、编辑和迁移表单
+│   │   └── model/      页面切换、筛选与选择
 │   └── warband/        编译表、装备组合与兵种面部参数
 ├── skills/             可复制、可安装的本地调用说明
 │   └── openbrf-studio/ 单文件 Skill 和可选的 Codex 元数据
 └── tests/              真实语料端到端测试，命令行、窗口操作与修改回退测试
     ├── facts/          独立实现得出的参照值
     ├── reference/      生成参照值的脚本
-    └── support/        本地合成测试数据
+    └── support/        本地合成测试数据和桌面浏览用例
 ```
 
 ## 开发约定
@@ -58,6 +59,8 @@ openbrf-studio/
 scripts/corpus.sh gekokujo undead-calradia
 scripts/check.sh
 ```
+
+2026-12-26 默认展示大幅预览与「复制给 Agent」。筛选、详情和动作按需展开，V 临时收起侧栏，自动取景跟随视口宽度。
 
 2026-12-25 资源检查指出会错位的头盔，并给出修正变换。
 

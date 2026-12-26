@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 标题、选项与回调
- * [OUTPUT]: 按钮、下拉框、分段选择和小标题
+ * [OUTPUT]: 按钮、受控输入框、下拉框、分段选择和小标题
  * [POS]: 各面板共用的控件外观
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -108,9 +108,14 @@ pub fn primary(
 
 /// 单行文本框。
 pub fn entry(label: &'static str, value: Signal<String>, placeholder: &'static str) -> Input {
-    input()
+    text_entry(label, placeholder)
         .value(value)
         .on_change(move |next: &str| value.set(next.to_owned()))
+}
+
+/// 由调用者提供文本值和写入方式。
+pub fn text_entry(label: &'static str, placeholder: &'static str) -> Input {
+    input()
         .placeholder(placeholder)
         .label(label)
         .text_sm()

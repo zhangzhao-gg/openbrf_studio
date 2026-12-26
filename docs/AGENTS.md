@@ -2,7 +2,7 @@
 > L2 | 父级 [项目规范](../AGENTS.md)
 
 - [README.en.md](README.en.md) 英文快速上手，与中文首页共用演示兵种与界面截图。
-- [desktop.md](desktop.md) 系统要求、打开 MOD、兵种和装备、分件与 LOD、贴图、深度检查与复查、无试穿、跨窗口迁移与回退、快捷键。
+- [desktop.md](desktop.md) 系统要求、打开 MOD、专注预览、详情和筛选、兵种和装备、分件与 LOD、贴图、深度检查与复查、无试穿、跨窗口迁移与回退、快捷键。
 - [cli.md](cli.md) 从桌面复制选择，使用 Skill、CLI、常驻 MCP 服务和 JSON 接口执行查询、出图、transfer 与受控修改。
 - [games.md](games.md) 接入其他游戏的顺序、形式和前置工作。
 - [rendering.md](rendering.md) 对照 OpenBRF 的取景、坐标、查找顺序、DDS 解码和预览边界。

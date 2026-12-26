@@ -1,13 +1,14 @@
 /*
  * [INPUT]: 当前页面的记录与筛选条件
- * [OUTPUT]: 可搜索的虚拟列表，选择与右键菜单交给 Model
+ * [OUTPUT]: 可搜索的资源列表与折叠筛选，选择与右键菜单交给 Model
  * [POS]: 窗口左栏
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 use super::{
-    filter::{Filter, Page, exists, scopes, slot_name},
+    filter::{Filter, Page, Scope, exists, scopes, slot_name},
     model::{Library, Model},
-    widgets::{action, choice, entry, hint, muted, segments},
+    viewer::{CUBE, icon, tool},
+    widgets::{action, choice, hint, muted, segments, text_entry},
 };
 use nsh_base::{SelectItem, theme};
 use nsh_core::{element::desktop::popup_menu, prelude::*};
@@ -22,15 +23,11 @@ fn describe(c: &Library, page: Page, id: usize) -> (String, String, String) {
             (
                 r.name.clone(),
                 format!("{} · {}", file(m.source), r.material),
-                r.triangles.to_string(),
+                String::new(),
             )
         }
         Page::Material => c.material(id).map_or_else(Default::default, |m| {
-            (
-                m.record.name.clone(),
-                file(m.source),
-                m.record.shader.clone(),
-            )
+            (m.record.name.clone(), file(m.source), String::new())
         }),
         Page::Texture => {
             let t = &c.images[id];
@@ -71,7 +68,13 @@ fn row(model: Model, at: impl Fn() -> usize + Copy + 'static) -> View {
     let on = move || id().is_some_and(|id| model.selection.with(|s| s.ids.contains(&id)));
     let focused = move || model.selection.with(|s| s.current == id());
     view()
-        .h(px(46.))
+        .h(move || {
+            px(if model.page.get().is_asset() {
+                38.
+            } else {
+                46.
+            })
+        })
         .flex_row()
         .items_center()
         .gap(px(8.))
@@ -109,6 +112,25 @@ fn row(model: Model, at: impl Fn() -> usize + Copy + 'static) -> View {
                 drop(popup_menu(model.menu()));
             }
         })
+        .child(dynamic(move || {
+            let glyph = match model.page.get() {
+                Page::Mesh => CUBE,
+                Page::Material => "M10 2 18 6 10 10 2 6Z M2 10 10 14 18 10 M2 14 10 18 18 14",
+                Page::Texture => "M2 3H18V17H2Z M2 14L7 9 11 13 14 10 18 14 M14 6v1",
+                _ => return None,
+            };
+            Some(
+                view()
+                    .text_color(move || {
+                        if on() {
+                            theme().primary
+                        } else {
+                            theme().muted_foreground
+                        }
+                    })
+                    .child(icon(glyph, 15.)),
+            )
+        }))
         .child(when(
             move || faction(model, id()).is_some(),
             move || {
@@ -134,9 +156,19 @@ fn row(model: Model, at: impl Fn() -> usize + Copy + 'static) -> View {
                             }
                         }),
                 )
-                .child(muted(move || content.with(|c| c.1.clone())).number_of_lines(1)),
+                .child(when(
+                    move || !model.page.get().is_asset(),
+                    move || muted(move || content.with(|c| c.1.clone())).number_of_lines(1),
+                )),
         )
         .child(muted(move || content.with(|c| c.2.clone())).tabular_nums())
+        .tooltip(
+            view()
+                .rounded(px(6.))
+                .p(px(8.))
+                .bg(move || theme().popover)
+                .child(text(move || content.with(|c| format!("{}  ·  {}", c.0, c.1))).text_xs()),
+        )
 }
 
 /// 兵种所属阵营的颜色。
@@ -157,42 +189,19 @@ pub fn browser(model: Model) -> View {
     effect(move || {
         if let Some(at) = model.reveal.get() {
             rows.scroll_to_index(at as u32, percentage(0.3), px(0.), false);
-            model.reveal.set(None);
         }
     });
     view()
         .test_id("browser")
-        .w(px(280.))
+        .w(px(248.))
         .border_r_1()
         .border_color(move || theme().border)
         .bg(move || theme().card)
-        .child(
-            view()
-                .h(px(44.))
-                .flex_row()
-                .items_center()
-                .gap(px(8.))
-                .pl(px(14.))
-                .pr(px(8.))
-                .child(
-                    text(move || model.page.get().title())
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD),
-                )
-                .child(
-                    muted(move || model.rows.with(Vec::len).to_string())
-                        .tabular_nums()
-                        .flex_1(),
-                )
-                .child(action(
-                    "编辑 ▾".to_owned(),
-                    || false,
-                    move || {
-                        drop(popup_menu(model.menu()));
-                    },
-                )),
-        )
         .child(filters(model))
+        .child(when(
+            move || model.rows.with(Vec::is_empty),
+            move || muted("没有匹配结果".to_owned()).mt(px(16.)).text_center(),
+        ))
         .child(
             list(
                 move || model.rows.with(Vec::len),
@@ -200,7 +209,7 @@ pub fn browser(model: Model) -> View {
             )
             .element_ref(&rows)
             .initial_scroll_index(first)
-            .estimated_item_size(px(46.))
+            .estimated_item_size(px(38.))
             .label("资源列表")
             .flex_1(),
         )
@@ -233,13 +242,17 @@ fn filters(model: Model) -> View {
             )
             .collect::<Vec<_>>()
     };
-    let query = signal(String::new());
-    // 页面切换和定位会改写关键词，文本框随之更新
-    effect(move || query.set(model.filter.with(|f| f.query.clone())));
+    let expanded = signal(false);
+    let filtered = move || {
+        model
+            .filter
+            .with(|f| f.scope != Scope::All || f.group.is_some() || f.lod)
+    };
     view()
-        .gap(px(8.))
+        .gap(px(9.))
         .px(px(12.))
-        .pb(px(10.))
+        .pt(px(14.))
+        .pb(px(6.))
         .child(when(
             move || page().is_asset(),
             move || {
@@ -254,70 +267,115 @@ fn filters(model: Model) -> View {
                 )
             },
         ))
-        .child(dynamic(move || {
-            segments(
-                scopes(page()),
-                move || model.filter.with(|f| f.scope),
-                move |scope| model.narrow(|f| (f.scope, f.group) = (scope, None)),
-            )
-        }))
         .child(
-            entry("搜索", query, "搜索名称、ID、BRF 或 #编号").on_change(move |value: &str| {
-                let value = value.to_owned();
-                model.narrow(|f| f.query = value);
-            }),
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(4.))
+                .child(
+                    text_entry("搜索", "搜索名称、ID 或资源包")
+                        .value(move || model.filter.with(|f| f.query.clone()))
+                        .flex_1()
+                        .h(px(33.))
+                        .on_change(move |value: &str| model.narrow(|f| f.query = value.to_owned())),
+                )
+                .child(tool(
+                    "筛选",
+                    "M2 6H6 M10 6H18 M6 4H10V8H6Z M2 14H11 M15 14H18 M11 12H15V16H11Z",
+                    move || expanded.get() || filtered(),
+                    move || expanded.update(|v| *v = !*v),
+                )),
         )
-        .child(choice(
-            "资源包、类型或阵营",
-            groups,
-            move || {
-                let group = model.filter.with(|f| f.group);
-                group.map_or(ANY.to_owned(), |g| g.to_string())
-            },
-            true,
-            move |next| {
-                let group = next.parse().ok();
-                model.narrow(|f| f.group = group);
-            },
-        ))
         .child(when(
-            move || page() == Page::Mesh,
+            move || expanded.get(),
             move || {
                 view()
-                    .flex_row()
-                    .items_center()
-                    .child(action(
-                        "包含 LOD".to_owned(),
-                        move || model.filter.with(|f| f.lod),
-                        move || model.narrow(|f| f.lod = !f.lod),
-                    ))
-                    .child(view().flex_1())
+                    .gap(px(8.))
                     .child(dynamic(move || {
-                        let chosen = model.selection.get();
-                        let parts = model.library.with(|l| {
-                            let place = l.as_ref()?.families().place(&chosen)?;
-                            Some((place.level.parts.len(), place.whole))
-                        });
-                        let (count, whole) = parts.filter(|p| p.0 > 1)?;
-                        let label = if whole { "已选整组" } else { "选整组" };
-                        Some(
-                            action(
-                                format!("{label} · {count}"),
-                                move || whole,
-                                move || {
-                                    model.group();
-                                },
-                            )
-                            .tooltip(hint("选择同一个 BRF、同一精度的所有分件（G）")),
+                        segments(
+                            scopes(page()),
+                            move || model.filter.with(|f| f.scope),
+                            move |scope| model.narrow(|f| (f.scope, f.group) = (scope, None)),
                         )
                     }))
-                    .child(when(
-                        move || model.selection.with(|s| s.explicit),
+                    .child(choice(
+                        "资源包、类型或阵营",
+                        groups,
                         move || {
-                            action("清空".to_owned(), || false, move || model.clear())
-                                .tooltip(hint("清空所有已选网格"))
+                            let group = model.filter.with(|f| f.group);
+                            group.map_or(ANY.to_owned(), |g| g.to_string())
+                        },
+                        true,
+                        move |next| {
+                            let group = next.parse().ok();
+                            model.narrow(|f| f.group = group);
                         },
                     ))
+                    .child(when(
+                        move || page() == Page::Mesh,
+                        move || {
+                            action(
+                                "包含 LOD".to_owned(),
+                                move || model.filter.with(|f| f.lod),
+                                move || model.narrow(|f| f.lod = !f.lod),
+                            )
+                        },
+                    ))
+            },
+        ))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(5.))
+                .h(px(28.))
+                .child(muted(move || {
+                    let scope = model.filter.with(|f| f.scope);
+                    let label = scopes(page())
+                        .iter()
+                        .find(|s| s.0 == scope)
+                        .map_or("", |p| p.1);
+                    if scope == Scope::All {
+                        page().title().to_owned()
+                    } else {
+                        label.to_owned()
+                    }
+                }))
+                .child(muted(move || model.rows.with(Vec::len).to_string()).tabular_nums())
+                .child(view().flex_1())
+                .child(when(
+                    move || page() == Page::Mesh,
+                    move || selection_tools(model),
+                )),
+        )
+}
+
+fn selection_tools(model: Model) -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .child(dynamic(move || {
+            let chosen = model.selection.get();
+            let count = model.library.with(|l| {
+                let p = l.as_ref()?.families().place(&chosen)?;
+                (!p.whole && p.level.parts.len() > 1).then_some(p.level.parts.len())
+            })?;
+            Some(
+                action(format!("整组 · {count}"), || false, move || model.group())
+                    .tooltip(hint("选择同一精度的所有分件 (G)")),
+            )
+        }))
+        .child(when(
+            move || model.selection.with(|s| s.explicit),
+            move || {
+                tool(
+                    "清空选择",
+                    "M5 5 15 15 M15 5 5 15",
+                    || false,
+                    move || model.clear(),
+                )
+                .h(px(24.))
+                .px(px(4.))
             },
         ))
 }

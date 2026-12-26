@@ -26,9 +26,9 @@
 
 ## Compare troop loadouts
 
-1. Click **打开 MOD** (Open mod) and select a folder containing `module.ini`. If base assets are missing, click **本体目录** and select the Warband directory containing `CommonRes`.
-2. Open **兵种** (Troops) and search by name or internal ID. Open any slot in the loadout to try items from the inventory or the whole item library.
-3. Click **固定对比** (Pin for comparison). Pick another troop or change gear. Rotate the camera and scrub the timeline to check clipping and weapon placement in the same pose.
+1. Click **打开 MOD** (Open mod) and select a folder containing `module.ini`. If base assets are missing, choose **⋯ → 本体目录** and select the Warband directory containing `CommonRes`.
+2. Open **兵种** (Troops) and search by name or internal ID. Click **详情** (Details) and choose a slot in the loadout to try items from the inventory or the whole item library.
+3. Click **对比** (Compare). Pick another troop or change gear. Rotate the camera and open **动作** (Motion) to scrub the timeline to check clipping and weapon placement in the same pose.
 
 The troop on the right carries a Snider rifle. Open **远程** (Ranged) to try the Sharps rifle in the same troop’s inventory. This changes only the preview.
 

@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 资源检查报告、深度检查的进度与取消
- * [OUTPUT]: 按类型分组、可以定位到记录的问题清单
+ * [OUTPUT]: 按类型分组的问题清单，定位记录时展开详情
  * [POS]: 窗口的完整性检查入口
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -370,6 +370,8 @@ fn line(
                 ..
             })) => {
                 model.dialog.set(None);
+                model.focus_mode.set(false);
+                model.details.set(true);
                 model.go(page, Some(id));
             }
             _ => {}

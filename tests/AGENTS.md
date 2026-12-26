@@ -7,8 +7,8 @@
 - `smd.rs` 核对 SMD 导出的数值和骨骼姿势，以及导入后的形状、权重、动画和拒绝条件。
 - `reference/smd.py` 用 numpy 直接从 BRF 计算 SMD 应有的数值，写入 `facts/smd.json`。
 - `reference/facts.py` 生成 `facts/`。BRF 按公开模板读取，DDS 由 Pillow 解码，不依赖本项目代码。
-- [support/](support/AGENTS.md) 生成与游戏安装无关的临时 MOD 和 BRF。
-- `window.rs` 在无界面引擎中操作窗口：选择、筛选、编辑、跨窗口迁移、撤销、导入、检查、Agent 交接和导出，在真实 MOD 的副本上写入并逐字节核对。
+- [support/](support/AGENTS.md) 生成临时 MOD 和 BRF，提供预览、筛选和动作栏用例。
+- `window.rs` 在无界面引擎中操作窗口，验证专注预览、详情、动作、选择、筛选、编辑、跨窗口迁移、撤销、导入、检查、Agent 交接和导出，在真实 MOD 的副本上写入并逐字节核对。
 - `textures.rs` 覆盖同名来源、序列帧定位、并行检查顺序、取消、缓存失效、逐块解码和无覆盖的原尺寸 PNG 导出。
 - `transfer.rs` 验证 BRF 新建、跨包剪贴、缺失动画补齐、冲突改名、历史与路径限制。
 - `edits.rs` 校验写入确认、备份完整性、外部冲突和多步回退。

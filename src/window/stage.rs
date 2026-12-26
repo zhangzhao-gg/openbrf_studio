@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 界面线程放入的场景、动作和镜头操作
- * [OUTPUT]: 每帧绘制到窗口的三维视口
+ * [OUTPUT]: 随面板宽度自动取景、保留手动镜头的三维视口
  * [POS]: 界面与渲染线程共享的舞台状态
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -22,7 +22,9 @@ pub struct Actor {
 pub struct State {
     /// 一个，或并排对比的两个。
     pub actors: Vec<Actor>,
-    pub camera: Camera,
+    camera: Camera,
+    /// 手动控制和原像素显示期间，改变窗口大小不重设镜头。
+    auto_angle: Option<f32>,
     /// 下一帧按这个角度重新取景。
     pub reframe: Option<f32>,
     /// 平铺的贴图按原始像素显示，值为贴图长边的纹素数。
@@ -53,6 +55,7 @@ impl Default for Stage {
         Self(Arc::new(Mutex::new(State {
             actors: vec![],
             camera: Camera::new(1.),
+            auto_angle: None,
             reframe: None,
             exact: None,
             mode: Mode::Map,
@@ -90,13 +93,21 @@ impl Stage {
         look(&self.lock())
     }
 
+    pub fn adjust(&self, change: impl FnOnce(&mut Camera)) {
+        self.update(|s| {
+            s.auto_angle = None;
+            change(&mut s.camera);
+        });
+    }
+
     /// 按当前镜头和姿态导出一帧，不改变窗口里的画面。
     pub fn snapshot<R>(&self, width: u32, height: u32, render: impl FnOnce(&View<'_>) -> R) -> R {
         let mut state = self.lock();
-        let camera = state.camera;
+        let saved = (state.camera, state.auto_angle, state.reframe, state.exact);
         let grid = std::mem::take(&mut state.grid);
         let result = state.draw(width, height, render);
-        (state.camera, state.grid) = (camera, grid);
+        (state.camera, state.auto_angle, state.reframe, state.exact) = saved;
+        state.grid = grid;
         result
     }
 
@@ -145,12 +156,22 @@ impl State {
     pub fn draw<R>(&mut self, width: u32, height: u32, render: impl FnOnce(&View<'_>) -> R) -> R {
         self.pose();
         let count = self.actors.len().max(1);
-        self.camera.aspect = width as f32 / height.max(1) as f32 / count as f32;
+        let aspect = width.max(1) as f32 / height.max(1) as f32 / count as f32;
+        if self.camera.aspect != aspect {
+            self.reframe = self.reframe.or(self.auto_angle);
+            self.camera.aspect = aspect;
+        }
         let scenes: Vec<&Scene> = self.actors.iter().map(|a| &a.scene).collect();
         if let Some(angle) = self.reframe.take() {
             self.camera.frame(&scenes, angle, self.origin);
+            self.auto_angle = Some(angle);
+            // 为悬浮工具留出下边距，平铺的 DDS 保持原有比例。
+            if scenes.first().is_some_and(|s| s.ground) && !self.origin {
+                self.camera.zoom(1.07);
+            }
         }
         if let Some(texels) = self.exact.take() {
+            self.auto_angle = None;
             self.camera.exact(texels, height as f32);
         }
         render(&View {

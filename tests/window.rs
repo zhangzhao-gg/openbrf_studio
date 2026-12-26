@@ -1,9 +1,13 @@
 /*
- * [INPUT]: scripts/corpus.sh 下载的 gekokujo，以及它的可写副本
- * [OUTPUT]: 在无界面引擎中操作主窗口的断言，写入结果由重新打开的资源库和命令行核对
+ * [INPUT]: scripts/corpus.sh 下载的 gekokujo、它的可写副本与 support/viewer.rs 中的浏览用例
+ * [OUTPUT]: 在无界面引擎中验证默认预览、面板切换与菜单，写入结果由重新打开的资源库和命令行核对
  * [POS]: 窗口的端到端测试，不检查 GPU 画面
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
+#[path = "support/viewer.rs"]
+mod viewer;
+use viewer::*;
+
 use nsh_core::{
     geometry::size,
     platform::{Idiom, Os},
@@ -104,7 +108,12 @@ fn start(module: &Path, view: Option<Value>) -> Headless {
     app
 }
 
-/// 在左栏搜索并等到首条结果出现在属性栏。
+fn more(app: &mut Headless, command: &str) {
+    app.press("label:更多").unwrap();
+    app.choose_menu_item(command).unwrap();
+}
+
+/// 在左栏搜索并等到结果出现。
 fn search(app: &mut Headless, name: &str) {
     app.clear("label:搜索").unwrap();
     app.type_text("label:搜索", name).unwrap();
@@ -175,171 +184,6 @@ fn editable_mesh(c: &Catalog) -> usize {
     found.expect("语料中有可编辑的网格")
 }
 
-fn starts_where_the_command_line_points(corpus: &Path) {
-    let c = Catalog::open(corpus, None).unwrap();
-    // 末尾是不存在的编号，应当忽略
-    let ids = json!([
-        mesh(&c, "birch_old_1"),
-        mesh(&c, "birch_old_1.1"),
-        c.meshes.len() + 100
-    ]);
-    let mut app = start(corpus, Some(json!({"page": "mesh", "ids": ids})));
-    app.wait_for("text:已选分件").unwrap();
-    app.wait_for("id:inspector >> text:bark_birch").unwrap();
-
-    // 从网格逐级追踪到材质和贴图
-    search(&mut app, "maple_red_2");
-    app.press(&row("maple_red_2")).unwrap();
-    app.press("id:inspector >> text:bark_maple >> nth=0")
-        .unwrap();
-    app.wait_for("text:标志位").unwrap();
-    app.press("label:打开贴图与引用 >> nth=0").unwrap();
-    app.wait_for("text:实际文件").unwrap();
-    assert!(app.shows("bark_maple.dds"));
-}
-
-fn selection_follows_the_modifier_keys(corpus: &Path) {
-    let c = Catalog::open(corpus, None).unwrap();
-    let families = c.mesh_families();
-    let level = families
-        .iter()
-        .flat_map(|f| &f.levels)
-        .find(|l| l.lod.is_none() && (3..8).contains(&l.parts.len()))
-        .expect("语料中有多个分件的模型");
-    let name = |i: usize| c.meshes[level.parts[i].1].record.name.clone();
-    let count = level.parts.len();
-    let mut app = start(
-        corpus,
-        Some(json!({"page": "mesh", "ids": [level.parts[0].1]})),
-    );
-    let family = families
-        .iter()
-        .find(|f| f.levels.iter().any(|l| std::ptr::eq(l, level)))
-        .unwrap();
-    app.clear("label:搜索").unwrap();
-    app.type_text("label:搜索", &family.name).unwrap();
-    app.wait_for(&row(&name(2))).unwrap();
-
-    let chosen = |app: &Headless| {
-        let texts = app.screen().texts();
-        let at = texts.iter().position(|t| *t == "已选分件");
-        at.map_or(1, |i| texts[i + 1].parse::<usize>().unwrap())
-    };
-    app.press(&row(&name(0))).unwrap();
-    app.hold_keys("shift", true).unwrap();
-    app.press(&row(&name(2))).unwrap();
-    assert_eq!(chosen(&app), 3, "按住 Shift 选中两行之间的全部分件");
-    // 反向缩短时起点不动
-    app.press(&row(&name(1))).unwrap();
-    assert_eq!(chosen(&app), 2);
-    app.hold_keys("shift", false).unwrap();
-    app.hold_keys("mod", true).unwrap();
-    app.press(&row(&name(2))).unwrap();
-    assert_eq!(chosen(&app), 3, "按住 ⌘ 或 Ctrl 增加一件");
-    app.press(&row(&name(2))).unwrap();
-    assert_eq!(chosen(&app), 2, "再次点击取消这一件");
-    app.hold_keys("mod", false).unwrap();
-    app.press(&row(&name(1))).unwrap();
-    assert_eq!(chosen(&app), 1, "松开后单击只保留一件");
-
-    app.press_key("g").unwrap();
-    assert_eq!(chosen(&app), count, "G 选中整组");
-    app.press_key("escape").unwrap();
-    assert_eq!(chosen(&app), 1, "Esc 回到单件");
-}
-
-fn levels_switch_only_matching_parts(corpus: &Path) {
-    let module = corpus.with_file_name("undead-calradia");
-    if !module.join("module.ini").is_file() {
-        assert!(
-            !required().contains("undead-calradia"),
-            "缺少语料，先运行 scripts/corpus.sh undead-calradia"
-        );
-        return println!("跳过，运行 scripts/corpus.sh undead-calradia 后再测");
-    }
-    // skeleton_head 的原模有主体和 .1 两件，各级 LOD 只有主体
-    let c = Catalog::open(&module, None).unwrap();
-    let [whole, extra, low] =
-        ["skeleton_head", "skeleton_head.1", "skeleton_head.lod1"].map(|name| mesh(&c, name));
-    let faces = |id: usize| c.meshes[id].record.triangles.to_string();
-    let open = |ids: &[usize]| {
-        let mut app = start(&module, Some(json!({"page": "mesh", "ids": ids})));
-        app.wait_for("label:模型精度").unwrap();
-        app.press("label:模型精度").unwrap();
-        app.wait_for("text:/^LOD 1/").unwrap();
-        app
-    };
-
-    let mut app = open(&[whole, extra]);
-    app.press("text:LOD 1 · 1 件").unwrap();
-    app.wait_for(&format!("id:inspector >> text:{}", faces(low)))
-        .unwrap();
-    assert!(
-        app.shows("skeleton_head.lod1"),
-        "整组跟随目标层级的实际分件"
-    );
-
-    // 只选 .1 时没有可对应的低模，不能切换
-    let mut app = open(&[extra]);
-    app.wait_for("text:LOD 1 · 缺少对应分件").unwrap();
-    let _ = app.press("text:LOD 1 · 缺少对应分件");
-    app.press_key("escape").unwrap();
-    app.wait_for(&format!("id:inspector >> text:{}", faces(extra)))
-        .unwrap();
-}
-
-fn filters_match_the_tables(corpus: &Path) {
-    let c = Catalog::open(corpus, None).unwrap();
-    let mut app = start(corpus, None);
-    let heroes = c.roster.troops.iter().filter(|t| t.flags & 0x10 != 0);
-    let heroes = heroes.count();
-    assert!(heroes > 0);
-    app.press("text:兵种 >> nth=0").unwrap();
-    app.press("id:browser >> text:英雄").unwrap();
-    app.wait_for(&format!("id:browser >> text:{heroes}"))
-        .unwrap();
-
-    // 阵营筛选
-    app.press("id:browser >> text:全部").unwrap();
-    let faction = c
-        .roster
-        .factions
-        .iter()
-        .find(|f| {
-            c.roster
-                .troops
-                .iter()
-                .filter(|t| t.faction == f.index)
-                .count()
-                > 3
-        })
-        .unwrap();
-    let members = c
-        .roster
-        .troops
-        .iter()
-        .filter(|t| t.faction == faction.index);
-    let members = members.count();
-    app.press("label:资源包、类型或阵营").unwrap();
-    let option = format!("role:option >> text:{}", faction.name);
-    app.wait_for(&option).unwrap();
-    app.press(&option).unwrap();
-    app.wait_for(&format!("id:browser >> text:{members}"))
-        .unwrap();
-
-    // 必带装备标出，装备页按大类筛选
-    app.press("text:装备").unwrap();
-    app.press("id:browser >> text:防具").unwrap();
-    let armor = c
-        .roster
-        .items
-        .iter()
-        .filter(|i| (12..=15).contains(&i.kind));
-    let armor = armor.count();
-    app.wait_for(&format!("id:browser >> text:{armor}"))
-        .unwrap();
-}
-
 fn a_transform_is_previewed_written_and_reverted(corpus: &Path) {
     let copy = Copy::new(corpus);
     let c = copy.open();
@@ -351,8 +195,7 @@ fn a_transform_is_previewed_written_and_reverted(corpus: &Path) {
     let before = c.geometry(id).unwrap().positions;
     let original = copy.files();
     let mut app = start(&copy.root, Some(json!({"page": "mesh", "ids": [id]})));
-    app.wait_for("text:编辑资源").unwrap();
-    app.press("text:编辑资源").unwrap();
+    more(&mut app, "编辑与迁移 > 编辑资源…");
     app.press("label:修改类型").unwrap();
     app.press("text:缩放与位置").unwrap();
     app.clear("label:缩放").unwrap();
@@ -388,14 +231,15 @@ fn a_transform_is_previewed_written_and_reverted(corpus: &Path) {
         .collect();
     assert_eq!(changed, [copy.root.join("Resource").join(&file)]);
 
-    app.wait_for("text:编辑资源").unwrap();
-    app.press("text:编辑资源").unwrap();
+    more(&mut app, "编辑与迁移 > 编辑资源…");
     app.press("label:修改类型").unwrap();
     app.press("text:回退上次修改").unwrap();
     app.press("text:预览变更").unwrap();
     app.wait_for("text:确认回退").unwrap();
     app.press("text:确认回退").unwrap();
-    app.wait_for("text:编辑资源").unwrap();
+    app.wait_for_gone("id:editor", Duration::from_secs(5))
+        .unwrap();
+    app.wait_for("id:inspector >> text:资源包").unwrap();
     assert!(copy.files() == original, "回退后与原文件逐字节相同");
 }
 
@@ -414,8 +258,7 @@ fn a_material_is_replaced_from_suggestions(corpus: &Path) {
         })
         .unwrap();
     let mut app = start(&copy.root, Some(json!({"page": "mesh", "ids": [id]})));
-    app.wait_for("text:编辑资源").unwrap();
-    app.press("text:编辑资源").unwrap();
+    more(&mut app, "编辑与迁移 > 编辑资源…");
     app.type_text("label:新名称", &next[..next.len() - 2])
         .unwrap();
     app.wait_for(&format!("id:editor >> text:{next}")).unwrap();
@@ -460,6 +303,7 @@ fn a_model_moves_to_another_module_and_back(corpus: &Path) {
     app.wait_for("text:from_neighbour.brf").unwrap();
     app.press("text:预览变更").unwrap();
     confirm(&mut app);
+    app.press("label:详情").unwrap();
     // 重新扫描后定位到新增的模型
     app.wait_for(&format!("id:inspector >> text:{name}"))
         .unwrap();
@@ -468,12 +312,12 @@ fn a_model_moves_to_another_module_and_back(corpus: &Path) {
     let trace = after.trace(mesh(&after, &name)).unwrap();
     assert!(trace.materials[0].maps.iter().any(|m| m.file.is_some()));
 
-    app.press("text:编辑 ▾").unwrap();
-    app.choose_menu_item("撤销资源操作…").unwrap();
+    app.press("label:更多").unwrap();
+    app.choose_menu_item("编辑与迁移 > 撤销资源操作…").unwrap();
     confirm(&mut app);
     assert!(target.files() == original, "撤销后与原文件逐字节相同");
-    app.press("text:编辑 ▾").unwrap();
-    app.choose_menu_item("重做资源操作…").unwrap();
+    app.press("label:更多").unwrap();
+    app.choose_menu_item("编辑与迁移 > 重做资源操作…").unwrap();
     confirm(&mut app);
     assert!(has_mesh(&target.open(), "from_neighbour.brf", &name));
 }
@@ -486,8 +330,9 @@ fn motions_move_between_modules(corpus: &Path) {
     let from = Catalog::open(&source, None).unwrap();
     let troop = from.roster.troops.iter().find(|t| t.level > 0).unwrap();
     let mut app = start(&source, Some(json!({"page": "troop", "id": troop.index})));
-    app.press("text:编辑 ▾").unwrap();
-    app.choose_menu_item("选择要复制的动作…").unwrap();
+    app.press("label:更多").unwrap();
+    app.choose_menu_item("编辑与迁移 > 选择要复制的动作…")
+        .unwrap();
     app.type_text("label:搜索动作", "crouch_unarmed").unwrap();
     app.press("label:动作列表 >> text:crouch_unarmed").unwrap();
     app.press("text:复制 1 个动作").unwrap();
@@ -509,8 +354,8 @@ fn motions_move_between_modules(corpus: &Path) {
             .unwrap()
     };
     assert_eq!(find(&after).rotations, find(&from).rotations);
-    app.press("text:编辑 ▾").unwrap();
-    app.choose_menu_item("撤销资源操作…").unwrap();
+    app.press("label:更多").unwrap();
+    app.choose_menu_item("编辑与迁移 > 撤销资源操作…").unwrap();
     confirm(&mut app);
     assert!(target.files() == original, "撤销后与原文件逐字节相同");
 }
@@ -523,15 +368,15 @@ fn models_round_trip_as_smd(corpus: &Path) {
     let outside = tempfile::tempdir().unwrap();
     let file = outside.path().join("edited_birch.smd");
     let mut app = start(&copy.root, Some(json!({"page": "mesh", "ids": parts})));
-    app.wait_for("text:已选分件").unwrap();
+    app.wait_for("text:2 个分件").unwrap();
     app.on_save_dialog(Some(file.clone())).unwrap();
-    app.press("text:编辑 ▾").unwrap();
-    app.choose_menu_item("导出 SMD…").unwrap();
+    app.press("label:更多").unwrap();
+    app.choose_menu_item("编辑与迁移 > 导出 SMD…").unwrap();
     app.wait_for("text:/已导出/").unwrap();
 
     app.on_open_dialog(vec![file]).unwrap();
-    app.press("text:编辑 ▾").unwrap();
-    app.choose_menu_item("导入 SMD…").unwrap();
+    app.press("label:更多").unwrap();
+    app.choose_menu_item("编辑与迁移 > 导入 SMD…").unwrap();
     app.wait_for("id:dialog >> label:骨架").unwrap();
     into_new_package(&mut app, "from_blender.brf");
     app.press("text:预览变更").unwrap();
@@ -582,6 +427,7 @@ fn records_are_renamed_duplicated_and_deleted(corpus: &Path) {
     let id = editable_mesh(&c);
     let name = c.meshes[id].record.name.clone();
     let mut app = start(&copy.root, Some(json!({"page": "mesh", "ids": [id]})));
+    app.press("label:详情").unwrap();
     app.wait_for(&row(&name)).unwrap();
 
     choose(&mut app, &name, "创建副本…");
@@ -627,16 +473,16 @@ fn files_are_imported_and_materials_created(corpus: &Path) {
     let dds = outside.path().join("studio_imported.dds");
     fs::copy(&picture, &dds).unwrap();
     app.on_open_dialog(vec![dds.clone()]).unwrap();
-    app.press("text:编辑 ▾").unwrap();
-    app.choose_menu_item("导入 DDS…").unwrap();
+    app.press("label:更多").unwrap();
+    app.choose_menu_item("编辑与迁移 > 导入 DDS…").unwrap();
     app.wait_for("text:导入 DDS").unwrap();
     app.press("text:预览变更").unwrap();
     confirm(&mut app);
     let written = copy.root.join("Textures/studio_imported.dds");
     assert_eq!(fs::read(written).unwrap(), fs::read(&dds).unwrap());
 
-    app.press("text:编辑 ▾").unwrap();
-    app.choose_menu_item("新建材质…").unwrap();
+    app.press("label:更多").unwrap();
+    app.choose_menu_item("编辑与迁移 > 新建材质…").unwrap();
     app.type_text("id:dialog >> label:名称", "studio_steel")
         .unwrap();
     app.clear("id:dialog >> label:底色 A").unwrap();
@@ -679,6 +525,7 @@ fn a_troop_hands_over_chosen_equipment(corpus: &Path) {
         .unwrap();
     let view = json!({"page": "troop", "id": troop.index});
     let mut app = start(corpus, Some(view));
+    app.press("label:详情").unwrap();
     app.wait_for("text:选择要复制的装备…").unwrap();
     app.press("text:选择要复制的装备…").unwrap();
     app.press("text:清空").unwrap();
@@ -705,7 +552,7 @@ fn the_brief_runs_on_the_command_line(corpus: &Path) {
     let c = Catalog::open(corpus, None).unwrap();
     let ids = [mesh(&c, "birch_old_1"), mesh(&c, "maple_red_2")];
     let mut app = start(corpus, Some(json!({"page": "mesh", "ids": ids})));
-    app.wait_for("text:已选分件").unwrap();
+    app.wait_for("text:2 个分件").unwrap();
     // 两件属于不同模型，列表不筛选，滚动到当前一件
     app.wait_for(&row("birch_old_1")).unwrap();
     app.press("text:复制给 Agent").unwrap();
@@ -756,7 +603,7 @@ fn checks_lead_to_the_record(corpus: &Path) {
         .count();
     assert!(missing > 0);
     let mut app = start(corpus, None);
-    app.press("text:资源检查").unwrap();
+    more(&mut app, "资源检查");
     app.wait_for("text:深度检查网格、贴图与动画").unwrap();
     app.press("text:深度检查网格、贴图与动画").unwrap();
     app.wait_for("text:/深度检查用时/").unwrap();
@@ -774,6 +621,7 @@ fn pictures_show_channels_and_export_at_full_size(corpus: &Path) {
     let mut app = start(corpus, None);
     app.press("text:资源").unwrap();
     app.press("id:browser >> text:贴图").unwrap();
+    app.press("label:筛选").unwrap();
     app.press("id:browser >> text:全部").unwrap();
     search(&mut app, &c.images[id].name);
     app.press(&row(&c.images[id].name)).unwrap();
@@ -784,7 +632,7 @@ fn pictures_show_channels_and_export_at_full_size(corpus: &Path) {
     let folder = tempfile::tempdir().unwrap();
     let png = folder.path().join("picture.png");
     app.on_save_dialog(Some(png.clone())).unwrap();
-    app.press("text:导出 PNG").unwrap();
+    more(&mut app, "导出 PNG…");
     app.wait_for("text:/已导出/").unwrap();
     // PNG 头部的宽和高
     let bytes = fs::read(png).unwrap();
@@ -797,6 +645,7 @@ fn a_rescan_keeps_the_place_and_failures_are_explained(corpus: &Path) {
     let c = copy.open();
     let id = mesh(&c, "maple_red_2");
     let mut app = start(&copy.root, Some(json!({"page": "mesh", "ids": [id]})));
+    app.press("label:详情").unwrap();
     app.wait_for("id:inspector >> text:maple_red_2").unwrap();
     // 外部工具在前面插入资源包，编号整体后移
     let donor = c.summary.archives.iter().find(|a| a.editable).unwrap();
@@ -815,7 +664,7 @@ fn a_rescan_keeps_the_place_and_failures_are_explained(corpus: &Path) {
     fs::write(copy.root.join("module.ini"), lines.join("\r\n")).unwrap();
     let moved = mesh(&copy.open(), "maple_red_2");
     assert_ne!(moved, id);
-    app.press("text:重新扫描").unwrap();
+    more(&mut app, "重新扫描");
     app.wait_for(&format!("id:inspector >> text:#{moved}"))
         .unwrap();
     assert!(app.shows("maple_red_2"));
@@ -823,7 +672,7 @@ fn a_rescan_keeps_the_place_and_failures_are_explained(corpus: &Path) {
     // 换成没有 module.ini 的目录时说明原因，当前内容不变
     let empty = tempfile::tempdir().unwrap();
     app.on_open_dialog(vec![empty.path().to_owned()]).unwrap();
-    app.press("text:打开 MOD").unwrap();
+    more(&mut app, "打开 MOD…");
     app.wait_for("text:读取失败").unwrap();
     app.press("text:关闭").unwrap();
     assert!(app.shows("maple_red_2"));
@@ -888,6 +737,7 @@ fn main() {
         ("records", records_are_renamed_duplicated_and_deleted),
         ("import", files_are_imported_and_materials_created),
         ("smd", models_round_trip_as_smd),
+        ("actor", actor_controls_are_optional),
         ("kit", a_troop_hands_over_chosen_equipment),
         ("brief", the_brief_runs_on_the_command_line),
         ("checks", checks_lead_to_the_record),

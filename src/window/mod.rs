@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 用户选择的 MOD 目录或启动参数
- * [OUTPUT]: 主窗口，由顶栏、列表、视口、属性栏和状态栏组成
+ * [OUTPUT]: 以预览为主的工作区，按需显示侧栏与播放控制
  * [POS]: 桌面应用的根组件
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -21,9 +21,10 @@ mod motions;
 mod selection;
 mod stage;
 mod transfer;
+mod viewer;
 mod widgets;
 
-use crate::viewport::{Channel, Mode, Orientation};
+use crate::viewport::Channel;
 use commands::Command;
 use dialogs::Dialog;
 use filter::{Page, exists};
@@ -44,7 +45,7 @@ use std::{
     process::{ExitCode, Termination},
     sync::{Mutex, PoisonError},
 };
-use widgets::{action, choice, hint, muted, primary, rule, segments};
+use widgets::{action, choice, hint, muted, primary, segments};
 
 /// 启动时打开的 MOD 与定位的记录，由命令行或测试在窗口出现前放入。
 #[derive(Default)]
@@ -168,231 +169,12 @@ fn action_items(names: &[String]) -> Vec<SelectItem> {
         .collect()
 }
 
-fn header(model: Model) -> View {
-    let ready = move || model.library.with(Option::is_some);
-    let page = move |label: &'static str, own: fn(Page) -> bool, target: fn(Model) -> Page| {
-        let on = move || own(model.page.get());
-        action(label.to_owned(), on, move || {
-            if !untracked(on) {
-                model.go(untracked(|| target(model)), None);
-            }
-        })
-    };
-    let command = move |command: Command| {
-        action(
-            command.title().trim_end_matches('…').to_owned(),
-            || false,
-            move || {
-                model.run(command);
-            },
-        )
-    };
-    let troubles = move || {
-        model.library.with(|l| {
-            l.as_ref().map_or(vec![], |c| {
-                let s = &c.summary;
-                s.warnings
-                    .iter()
-                    .chain(&s.missing)
-                    .cloned()
-                    .collect::<Vec<_>>()
-            })
-        })
-    };
-    view()
-        .h(px(50.))
-        .flex_row()
-        .items_center()
-        .gap(px(6.))
-        .px(px(14.))
-        .bg(move || theme().card)
-        .border_b_1()
-        .border_color(move || theme().border)
-        .child(
-            text("OpenBRF Studio")
-                .font_weight(FontWeight::BOLD)
-                .text_color(move || theme().primary)
-                .mr(px(12.)),
-        )
-        .child(when(ready, move || {
-            view()
-                .flex_row()
-                .gap(px(4.))
-                .child(page("兵种", |p| p == Page::Troop, |_| Page::Troop))
-                .child(page("装备", |p| p == Page::Item, |_| Page::Item))
-                .child(page("资源", Page::is_asset, |m| m.asset.get()))
-        }))
-        .child(
-            muted(move || {
-                model.library.with(|l| {
-                    l.as_ref()
-                        .map(|c| c.summary.module.clone())
-                        .unwrap_or_default()
-                })
-            })
-            .flex_1()
-            .number_of_lines(1)
-            .ml(px(10.)),
-        )
-        .child(when(
-            move || !troubles().is_empty(),
-            move || {
-                action(
-                    move || format!("{} 项提示", troubles().len()),
-                    || true,
-                    move || {
-                        let body = untracked(troubles).join("\n");
-                        model.dialog.set(Some(Dialog::notice("资源加载提示", body)));
-                    },
-                )
-            },
-        ))
-        .child(when(ready, move || {
-            view()
-                .flex_row()
-                .gap(px(4.))
-                .child(command(Command::Agent))
-                .child(
-                    action("▾".to_owned(), || false, move || agent::open(model))
-                        .label("查看 Agent 调用说明")
-                        .tooltip(hint("预览内容、复制通用 Skill 或只读命令")),
-                )
-                .child(command(Command::Export))
-                .child(command(Command::Check))
-                .child(command(Command::Relink))
-                .child(command(Command::Reload))
-        }))
-        .child(primary(
-            || "打开 MOD".to_owned(),
-            move || !model.opening.get(),
-            move || model.run(Command::Open),
-        ))
-}
-
-fn toolbar(model: Model) -> View {
-    let stage = model.stage();
-    let mode = signal(Mode::Map);
-    let grid = signal(true);
-    let origin = signal(false);
-    let actor = move || model.playback.with(|p| p.actor);
-    let orientation = signal("standard".to_owned());
-    let (on_mode, on_grid, on_origin) = (stage.clone(), stage.clone(), stage);
-    let on_mode = stored(on_mode);
-    view()
-        .h(px(44.))
-        .flex_row()
-        .items_center()
-        .gap(px(6.))
-        .px(px(12.))
-        .bg(move || theme().card)
-        .border_b_1()
-        .border_color(move || theme().border)
-        .child(
-            segments(
-                &[
-                    (Mode::Map, "贴图"),
-                    (Mode::Clay, "白模"),
-                    (Mode::Wire, "线框"),
-                ],
-                move || mode.get(),
-                move |next| {
-                    mode.set(next);
-                    on_mode.get().update(|s| s.mode = next);
-                },
-            )
-            .w(px(180.)),
-        )
-        .child(view().flex_1())
-        .child(when(actor, move || {
-            view()
-                .flex_row()
-                .gap(px(6.))
-                .child(action(
-                    move || {
-                        if model.pinned.with(Option::is_some) {
-                            "取消对比".to_owned()
-                        } else {
-                            "固定对比".to_owned()
-                        }
-                    },
-                    move || model.pinned.with(Option::is_some),
-                    move || model.pin(),
-                ))
-                .child(choice(
-                    "角色视角",
-                    || {
-                        [
-                            ("0", "正面"),
-                            ("90", "侧面"),
-                            ("180", "背面"),
-                            ("-45", "斜侧"),
-                        ]
-                        .map(|(v, t)| SelectItem::new(v, t))
-                        .into()
-                    },
-                    move || model.angle.get().to_string(),
-                    false,
-                    move |next| model.frame(next.parse().unwrap_or(0.)),
-                ))
-        }))
-        .child(when(
-            move || model.page.get() == Page::Mesh,
-            move || {
-                choice(
-                    "模型视图",
-                    || {
-                        [
-                            ("standard", "普通视图"),
-                            ("helmet", "头盔视图"),
-                            ("side", "武器侧视"),
-                        ]
-                        .map(|(v, t)| SelectItem::new(v, t))
-                        .into()
-                    },
-                    move || orientation.get(),
-                    false,
-                    move |next| {
-                        orientation.set(next.to_owned());
-                        model.orient(match next {
-                            "helmet" => Orientation::Helmet,
-                            "side" => Orientation::Side,
-                            _ => Orientation::Standard,
-                        });
-                    },
-                )
-            },
-        ))
-        .child(action(
-            "地面".to_owned(),
-            move || grid.get(),
-            move || {
-                grid.update(|v| *v = !*v);
-                on_grid.update(|s| s.grid = !s.grid);
-            },
-        ))
-        .child(action(
-            "原点".to_owned(),
-            move || origin.get(),
-            move || {
-                origin.update(|v| *v = !*v);
-                on_origin.update(|s| {
-                    s.origin = !s.origin;
-                    s.reframe = Some(0.);
-                });
-            },
-        ))
-        .child(action(
-            "重新取景".to_owned(),
-            || false,
-            move || {
-                model.frame(untracked(|| model.angle.get()));
-            },
-        ))
-}
-
 /// 平铺贴图的通道、缩放和序列播放。
 fn picture_bar(model: Model) -> View {
-    let exact = signal(false);
+    let exact = nsh_core::element::linked_signal(move || {
+        model.selection.with(|s| s.current);
+        false
+    });
     let stage = stored(model.stage());
     let frames = move || {
         let id = model
@@ -416,11 +198,6 @@ fn picture_bar(model: Model) -> View {
             s.exact = edge.filter(|_| on).map(|e| e as f32);
         });
     };
-    // 换一张贴图后回到适合窗口
-    effect(move || {
-        model.selection.with(|s| s.current);
-        exact.set(false);
-    });
     // 上一帧显示出来后再读取下一帧
     effect(move || {
         let (playing, shown) = model.flat.with(|f| (f.playing, f.shown.is_some()));
@@ -443,7 +220,7 @@ fn picture_bar(model: Model) -> View {
         .gap(px(8.))
         .px(px(12.))
         .bg(move || theme().card)
-        .border_b_1()
+        .border_t_1()
         .border_color(move || theme().border)
         .child(
             segments(
@@ -528,7 +305,7 @@ fn picture_bar(model: Model) -> View {
         ))
 }
 
-fn canvas_area(model: Model) -> View {
+fn canvas_area(model: Model, timeline: Signal<bool>) -> View {
     let stage = model.stage();
     let area = signal((1f32, 1f32));
     // 按下时的位置，移动超过几个点才算拖动
@@ -555,19 +332,7 @@ fn canvas_area(model: Model) -> View {
             )
         })
     };
-    let versus = move || {
-        model.pinned.with(|p| {
-            p.as_ref()
-                .map(|left| format!("{left}　　对比　　{}", model.title()))
-                .unwrap_or_default()
-        })
-    };
-    let caption = move || {
-        if !matches!(model.page.get(), Page::Material | Page::Texture) {
-            return versus();
-        }
-        details()
-    };
+    let flat = move || matches!(model.page.get(), Page::Material | Page::Texture);
     view()
         .flex_1()
         .bg(rgb(0x29323e))
@@ -590,11 +355,11 @@ fn canvas_area(model: Model) -> View {
                         let height = untracked(|| area.get()).1;
                         let (dx, dy) = ((at.0 - from.0) / height, (at.1 - from.1) / height);
                         let pan = button != MouseButton::Left || e.modifiers.shift;
-                        moved.update(|s| {
+                        moved.adjust(|camera| {
                             if pan {
-                                s.camera.pan(dx, dy);
+                                camera.pan(dx, dy);
                             } else {
-                                s.camera.orbit(dx, dy);
+                                camera.orbit(dx, dy);
                             }
                         });
                     } else {
@@ -607,10 +372,10 @@ fn canvas_area(model: Model) -> View {
                         WheelDelta::Points(p) => p.y.0 / 60.,
                         WheelDelta::Lines(p) => p.y,
                     };
-                    wheel.update(|s| s.camera.zoom(0.9f32.powf(lines)));
+                    wheel.adjust(|camera| camera.zoom(0.9f32.powf(lines)));
                 })
                 .on_pinch(move |e: &PinchEvent| {
-                    pinch.update(|s| s.camera.zoom(1. / (1. + e.delta.0)));
+                    pinch.adjust(|camera| camera.zoom(1. / (1. + e.delta.0)));
                 })
                 .on_press(move |e: &PressEvent| {
                     dismiss_keyboard();
@@ -634,21 +399,34 @@ fn canvas_area(model: Model) -> View {
                     }
                 }),
         )
-        .child(
-            text(caption)
+        .child(viewer::caption(model))
+        .child(when(flat, move || {
+            muted(details)
                 .absolute()
-                .top(px(12.))
-                .left(px(0.))
-                .right(px(0.))
-                .text_center()
-                .text_sm()
-                .font_weight(FontWeight::SEMIBOLD),
-        )
+                .top(px(54.))
+                .left(px(20.))
+                .right(px(20.))
+                .number_of_lines(1)
+                .pointer_events(PointerEvents::None)
+        }))
+        .child(when(
+            move || !flat(),
+            move || {
+                view()
+                    .absolute()
+                    .bottom(px(20.))
+                    .left(px(0.))
+                    .right(px(0.))
+                    .pointer_events(PointerEvents::BoxNone)
+                    .items_center()
+                    .child(viewer::dock(model, timeline))
+            },
+        ))
         .child(
             view()
                 .absolute()
                 .left(px(12.))
-                .bottom(px(10.))
+                .bottom(move || px(if flat() { 12. } else { 76. }))
                 .right(px(12.))
                 .gap(px(6.))
                 .pointer_events(PointerEvents::BoxNone)
@@ -853,24 +631,31 @@ fn welcome(model: Model) -> View {
 }
 
 fn workspace(model: Model) -> View {
+    let timeline = signal(false);
     view()
         .flex_1()
         .flex_row()
-        .child(browser::browser(model))
+        .child(when(
+            move || !model.focus_mode.get(),
+            move || browser::browser(model),
+        ))
         .child(
             view()
                 .flex_1()
-                .child(dynamic(move || match model.page.get() {
-                    Page::Material | Page::Texture => picture_bar(model),
-                    _ => toolbar(model),
-                }))
-                .child(canvas_area(model))
+                .child(canvas_area(model, timeline))
                 .child(when(
-                    move || model.playback.with(|p| p.actor),
+                    move || matches!(model.page.get(), Page::Material | Page::Texture),
+                    move || picture_bar(model),
+                ))
+                .child(when(
+                    move || timeline.get() && model.playback.with(|p| p.actor),
                     move || transport(model),
                 )),
         )
-        .child(inspector::inspector(model))
+        .child(when(
+            move || model.details.get() && !model.focus_mode.get(),
+            move || inspector::inspector(model),
+        ))
 }
 
 /// 有新版时说明版本和变化。安装由用户交给 Agent，这里只提醒一次。
@@ -927,7 +712,7 @@ pub fn App() -> impl IntoElement {
             .flex_1()
             .bg(move || theme().background)
             .text_color(move || theme().foreground)
-            .child(header(model))
+            .child(viewer::header(model))
             .child(when(
                 move || model.library.with(Option::is_some),
                 move || workspace(model),
@@ -936,15 +721,7 @@ pub fn App() -> impl IntoElement {
                 move || model.library.with(Option::is_none),
                 move || welcome(model),
             ))
-            .child(rule())
-            .child(
-                view()
-                    .h(px(28.))
-                    .justify_center()
-                    .px(px(14.))
-                    .bg(move || theme().card)
-                    .child(muted(move || model.status.get()).number_of_lines(1)),
-            )
+            .child(viewer::feedback(model))
             .child(dialogs::host(model))
     };
     app_window()
