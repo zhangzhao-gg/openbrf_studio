@@ -1,11 +1,15 @@
 /*
  * [INPUT]: 已校验网格的二进制布局与文件坐标中的变换
- * [OUTPUT]: 仅更新位置、法线和切线的网格字节
+ * [OUTPUT]: 仅更新位置、法线和切线的网格字节，以及写入前的预览几何
  * [POS]: BRF 几何编辑的格式边界
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-use super::{Mesh, Reader};
+#[cfg(feature = "render")]
+use super::read_record;
+use super::{Geometry, Mesh, Reader};
 use anyhow::{Result, ensure};
+#[cfg(feature = "render")]
+use std::path::Path;
 
 struct Transform {
     scale: f32,
@@ -73,7 +77,24 @@ impl Mesh {
         rotate: [f32; 3],
     ) -> Result<()> {
         let change = Transform::new(scale, offset, rotate)?;
-        let data = &mut file[self.offset..self.offset + self.length];
+        self.moved(&mut file[self.offset..self.offset + self.length], &change)?;
+        Ok(())
+    }
+
+    /// 变换后的基础帧，与写入时使用同一段代码，不改动文件。
+    #[cfg(feature = "render")]
+    pub(crate) fn transformed(
+        &self,
+        path: &Path,
+        scale: f32,
+        offset: [f32; 3],
+        rotate: [f32; 3],
+    ) -> Result<Geometry> {
+        let mut data = read_record(path, self.offset, self.length)?;
+        self.moved(&mut data, &Transform::new(scale, offset, rotate)?)
+    }
+
+    fn moved(&self, data: &mut [u8], change: &Transform) -> Result<Geometry> {
         let src = data.to_vec();
         let mut r = Reader(&src);
         change.table(&mut r, data, true)?;
@@ -96,7 +117,6 @@ impl Mesh {
                 change.vector(&mut data[start + 20..start + 32], false)?;
             }
         }
-        self.decode(data, 0)?;
-        Ok(())
+        self.decode(data, 0)
     }
 }

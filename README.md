@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://openbrfstudio.okethan.com/#download"><img src="docs/badges/preview.svg" alt="预览版 v0.2.2"></a>
   <a href="https://openbrfstudio.okethan.com/#download"><img src="docs/badges/desktop.svg" alt="Windows、macOS、Linux"></a>
-  <a href="#本地开发"><img src="docs/badges/stack.svg" alt="Rust、Tauri 2、Three.js"></a>
+  <a href="#本地开发"><img src="docs/badges/stack.svg" alt="Rust、nsh、wgpu"></a>
   <a href="docs/cli.md"><img src="docs/badges/agent.svg" alt="Agent Skill 和 JSON CLI"></a>
 </p>
 
@@ -28,10 +28,10 @@
 ## 预览兵种，试穿装备
 
 1. **打开 MOD**　选择包含 `module.ini` 的目录。如果缺少本体资源，点「本体目录」并选择含 `CommonRes` 的游戏目录。
-2. **选择兵种**　在「兵种」页输入中文名、英文名或内部 ID。点穿戴清单里的 `+`，就能从整个物品库试穿头盔、盔甲或武器。
+2. **选择兵种**　在「兵种」页输入中文名、英文名或内部 ID。在穿戴清单里点开任一部位，就能从库存或整个物品库试穿头盔、盔甲或武器。
 3. **对比装备**　点「固定对比」，换一件装备或选择另一个兵种。转动镜头，拖动时间轴，检查同一动作下的盔甲穿插和武器位置。
 
-截图里拿的是施奈德步枪，御亲兵步兵的库存里还有一把夏普斯来福枪。展开「远程」就能换枪对比。试穿只影响预览。
+截图里拿的是施奈德步枪，御亲兵步兵的库存里还有一把夏普斯来福枪。点开「远程」就能换枪对比。试穿只影响预览。
 
 兵种与装备需要 MOD 中的 `troops.txt` 和 `item_kinds1.txt`。脚本换装、随机外观和特殊着色器仍需在游戏内确认。
 
@@ -97,25 +97,23 @@ openbrf-studio --module . --json uses texture pol_torso1_n.dds
 
 ## 本地开发
 
-Studio 用 Rust 重写 OpenBRF 的核心读取与编辑功能，桌面端与命令行共用解析与编辑逻辑。桌面窗口使用 Tauri 2 和 Three.js，命令行使用 wgpu 无窗口导出 PNG。
+Studio 用 Rust 重写 OpenBRF 的核心读取与编辑功能，用 wgpu 绘制预览。桌面窗口由 [nsh](https://nsh.dev) 构建，使用系统原生控件，不含 WebView。窗口和命令行是同一个程序，共用解析、编辑和渲染代码。
 
-准备稳定版 Rust、Node.js 22.12+、npm 和 [Tauri 开发依赖](https://v2.tauri.app/start/prerequisites/)，在仓库根目录执行以下命令。
+准备稳定版 Rust。Linux 另需 `libgtk-4-dev` 和 `clang`。在仓库根目录启动窗口：
 
 ```sh
-npm ci
-npm test
-npm start
+cargo run --release
 ```
 
 测试使用公开的真实 MOD，先下载再运行。语料属于各自作者，只保存在本机的 `.local/corpus/`。
 
 ```sh
 scripts/corpus.sh gekokujo undead-calradia
-cargo test --no-default-features --features render
+scripts/check.sh
 OPENBRF_STUDIO_CACHE=target/index WARBAND_DIR="/path/to/MountBlade Warband" cargo bench --no-default-features --features render
 ```
 
-`npm run desktop` 在当前系统打包。macOS 可用 `npm run desktop -- --bundles app` 生成 `target/release/bundle/macos/OpenBRF Studio.app`。只需查询或检查时，可以 [仅用 Rust 构建 CLI](docs/cli.md#只构建命令行)。
+`scripts/package.sh` 在当前系统打包并校验，结果放在 `dist/`。只需查询或检查时，可以 [只构建命令行](docs/cli.md#只构建命令行)。
 
 欢迎通过 [Issues](https://github.com/zhangzhao-gg/openbrf_studio/issues) 反馈问题。请附系统与版本、复现步骤和预期结果，提交前隐去本机路径。参与开发可先阅读 [协作规范](AGENTS.md)。
 

@@ -178,6 +178,11 @@ fn directory() -> Option<PathBuf> {
         // 设为空值时停用
         return (!dir.is_empty()).then(|| dir.into());
     }
+    user_cache()
+}
+
+/// 本机用户的缓存目录。
+pub(crate) fn user_cache() -> Option<PathBuf> {
     let base = if cfg!(windows) {
         env::var_os("LOCALAPPDATA").map(PathBuf::from)
     } else if cfg!(target_os = "macos") {

@@ -1,7 +1,7 @@
 # docs/badges/
 > L2 | 父级 [使用文档](../AGENTS.md)
 
-使用 badge-maker 5 的 flat 样式生成本地 SVG。图中版本与平台是已验证的发布范围，发布时对照 Cargo.toml、package.json 和官网下载页更新。
+使用 badge-maker 5 的 flat 样式生成本地 SVG。图中版本与平台是已验证的发布范围，发布时对照 Cargo.toml 和官网下载页更新。
 
 - `preview.svg` 桌面应用版本与预览状态。
 - `desktop.svg` 可下载桌面程序的系统。

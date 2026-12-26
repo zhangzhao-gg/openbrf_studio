@@ -10,8 +10,6 @@ mod query;
 #[cfg(feature = "render")]
 mod render;
 pub mod serve;
-#[cfg(not(feature = "desktop"))]
-pub mod window;
 
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Subcommand};

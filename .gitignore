@@ -5,7 +5,5 @@
 .env
 *.[bB][rR][fF]
 *.[dD][dD][sS]
-/node_modules/
 /dist/
-/gen/
 /.local/

@@ -124,7 +124,7 @@ openbrf-studio --module "$MOD" edit --archive example.brf revert --json
 
 ## 打开选定网格或生成预览图
 
-`view` 打开交互窗口，`render` 导出 PNG。单独构建的命令行用 `OPENBRF_STUDIO_APP` 指定窗口程序。两条命令均支持重复传入 `--mesh`，也可以用 `--group` 将指定网格扩展到同包同级的整组。同一包内的同名分件会全部保留。跨包重名请加 `--archive`，单看重名分件请用 `#编号`。同一编号仅保留一次，导出结果的 `meshes` 列出请求的编号。
+`view` 打开交互窗口，`render` 导出 PNG。不含窗口的构建没有 `view`。两条命令均支持重复传入 `--mesh`，也可以用 `--group` 将指定网格扩展到同包同级的整组。同一包内的同名分件会全部保留。跨包重名请加 `--archive`，单看重名分件请用 `#编号`。同一编号仅保留一次，导出结果的 `meshes` 列出请求的编号。
 
 ```sh
 openbrf-studio --module "$MOD" view --mesh armor.1 --group

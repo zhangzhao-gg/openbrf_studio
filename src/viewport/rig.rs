@@ -20,7 +20,7 @@ pub(super) struct Rig {
 }
 
 // 相邻关键帧不一定等间隔。返回左右两帧和比例。
-fn bracket<T: Copy>(track: &[(i32, T)], time: f32) -> Option<(T, T, f32)> {
+pub(super) fn bracket<T: Copy>(track: &[(i32, T)], time: f32) -> Option<(T, T, f32)> {
     let after = track.partition_point(|(t, _)| *t as f32 <= time);
     let (start, first) = *track.get(after.saturating_sub(1))?;
     if after == 0 || after == track.len() {

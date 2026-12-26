@@ -1,29 +1,27 @@
 # OpenBRF Studio 协作规范
 
-为 MOD 作者和 Agent 重构 OpenBRF 的核心功能。Rust 核心库与命令行，wgpu 出图，桌面窗口由 Tauri 2 与 Three.js 承载。默认只读。游戏安装和 MOD 均是外部输入。
+为 MOD 作者和 Agent 重构 OpenBRF 的核心功能。Rust 核心库与命令行，wgpu 绘制三维预览，桌面窗口由 nsh 承载，与命令行是同一个程序。默认只读。游戏安装和 MOD 均是外部输入。
 
 ## 仓库地图
 
 ```text
 openbrf-studio/
 ├── AGENTS.md           协作规范和全局导航
+├── CLAUDE.md           让 Claude Code 读取本文件
 ├── README.md           兵种预览、Agent 调用、下载和开发入口
 ├── docs/               英文介绍、操作指南、命令行参考和预览约定
 │   ├── badges/         本地版本、平台、技术栈和 Agent 标签
 │   └── images/         不含个人路径的桌面界面截图
-├── .github/            三个平台的合并前检查，Windows 与 Ubuntu 发布构建
+├── .github/            三个平台的合并前检查，三个平台的发布构建
 ├── .cargo/             测试时停用解析结果的复用
 ├── .gitattributes      统一换行，标明二进制文件
 ├── .gitignore          排除构建目录、本地设置和游戏资源
 ├── benches/            真实 MOD 上的性能对照
-├── scripts/            真实语料清单与下载脚本
+├── scripts/            真实语料下载、合并前检查和打包脚本
 ├── rust-toolchain.toml Rust 工具链版本
 ├── Cargo.toml          Rust 包、桌面功能和发布配置
 ├── Cargo.lock          Rust 依赖版本
-├── build.rs            桌面构建入口
-├── tauri.conf.json     窗口、安全策略和打包参数
-├── package.json        前端依赖和构建命令
-├── package-lock.json   npm 依赖版本
+├── build.rs            Windows 程序的图标与清单
 ├── icon.svg            应用图标源文件
 ├── icons/              macOS、Windows 和 Linux 图标
 ├── src/                文件解析、查询库、命令行和桌面通信
@@ -32,23 +30,17 @@ openbrf-studio/
 │   ├── cli/            检索、检查、交互预览和 PNG 出图参数
 │   ├── transfer/       BRF 记录编辑、装备迁移、跨文件确认与撤销重做
 │   ├── edit/           MOD 修改计划、校验、备份与回退
-│   ├── desktop/        受控的本地 PNG 导出
 │   ├── resources/      材质、贴图、引用和并行检查
+│   ├── update/         版本检查、签名验证与安装
 │   ├── viewport/       场景装配、骨骼、镜头与 wgpu 渲染
+│   ├── window/         桌面窗口的界面、菜单、编辑和迁移表单
 │   └── warband/        编译表、装备组合与兵种面部参数
 ├── skills/             可复制、可安装的本地调用说明
 │   └── openbrf-studio/ 单文件 Skill 和可选的 Codex 元数据
-├── tests/              真实语料端到端测试，命令行、修改回退与场景回归测试
-│   ├── facts/          独立实现得出的参照值
-│   ├── reference/      生成参照值的脚本
-│   └── support/        本地合成测试数据
-└── ui/                 资源浏览器与三维视口
-    ├── agent/          将当前选择和实际程序路径组合成可复制的 Agent 指令
-    ├── meshes/         网格多选、同级分件、共享坐标合看与组合属性
-    ├── resources/      材质、单帧与序列 DDS 浏览和资源诊断
-    ├── scene/          角色装配、动画求值、取景与部件选择
-    ├── transfer/       资源菜单、跨窗口选集、装备清单和写入确认
-    └── workbench/      列表、检视、对比与时间轴
+└── tests/              真实语料端到端测试，命令行、窗口操作与修改回退测试
+    ├── facts/          独立实现得出的参照值
+    ├── reference/      生成参照值的脚本
+    └── support/        本地合成测试数据
 ```
 
 ## 开发约定
@@ -57,17 +49,17 @@ openbrf-studio/
 - 文件解析和来源判断放在 Rust 库，桌面与 CLI 共用查询。前端只接收资源 ID 和索引里的名称。
 - 保留同名定义和来源，区分预览选择与引擎实际生效结果。本体始终只读。修改须先计划再确认，仅限 MOD 的 Resource、Textures 和新增包注册所需的 module.ini。剪切也检查源 MOD 引用。
 - 不提交游戏文件、个人路径、私有样本或上游检出目录。测试优先使用 `scripts/corpus.sh` 下载的真实 MOD，预期值来自独立实现，不用本项目的输出当答案。
-- 接口与目录变化同步更新使用文档和对应模块清单。更新 README 的版本或示例时，同步检查 [英文介绍、徽章与图片](docs/AGENTS.md)。
-- 验证 Tauri 窗口前执行 `npm ci` 和 `npm run build`。执行下列检查并实测一个外部 MOD。
+- 接口与目录变化同步更新使用文档和对应模块清单，`scripts/docs.py` 会检查漏写。更新 README 的版本或示例时，同步检查 [英文介绍、徽章与图片](docs/AGENTS.md)。
+- 执行下列检查并实测一个外部 MOD。
+- nsh 系列的版本锁定为同一个版本，在 Cargo.toml 中一起升级。
+- 安装包内的路径由已发布版本的更新程序决定，见 `scripts/package.sh` 开头，不能改名。
 
 ```sh
 scripts/corpus.sh gekokujo undead-calradia
-npm test
-cargo fmt --check
-cargo test --locked --no-default-features --features render
-cargo test --locked --features custom-protocol
-cargo clippy --locked --all-targets --features custom-protocol -- -D warnings
+scripts/check.sh
 ```
+
+2026-12-25 桌面窗口改用 nsh，与命令行合为一个程序，三维视口由 wgpu 直接绘制。
 
 2026-12-25 发布 0.2.2，包含加速索引、MCP、无窗口出图与同名分件修复。
 

@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://openbrfstudio.okethan.com/en/#download"><img src="badges/preview.svg" alt="Preview v0.2.2"></a>
   <a href="https://openbrfstudio.okethan.com/en/#download"><img src="badges/desktop.svg" alt="Windows, macOS, Linux"></a>
-  <a href="#build-from-source"><img src="badges/stack.svg" alt="Rust, Tauri 2, Three.js"></a>
+  <a href="#build-from-source"><img src="badges/stack.svg" alt="Rust, nsh, wgpu"></a>
   <a href="https://openbrfstudio.okethan.com/en/SKILL.md"><img src="badges/agent.svg" alt="Agent Skill and JSON CLI"></a>
 </p>
 
@@ -27,7 +27,7 @@
 ## Compare troop loadouts
 
 1. Click **打开 MOD** (Open mod) and select a folder containing `module.ini`. If base assets are missing, click **本体目录** and select the Warband directory containing `CommonRes`.
-2. Open **兵种** (Troops) and search by name or internal ID. The `+` button next to each slot lets you try compatible items from the item library.
+2. Open **兵种** (Troops) and search by name or internal ID. Open any slot in the loadout to try items from the inventory or the whole item library.
 3. Click **固定对比** (Pin for comparison). Pick another troop or change gear. Rotate the camera and scrub the timeline to check clipping and weapon placement in the same pose.
 
 The troop on the right carries a Snider rifle. Open **远程** (Ranged) to try the Sharps rifle in the same troop’s inventory. This changes only the preview.
@@ -88,23 +88,21 @@ Bring your own Warband installation and mod files. The downloads do not include 
 
 ## Build from source
 
-Studio reimplements the core of OpenBRF in Rust. The CLI and desktop app share parsing and editing code. The desktop window uses Tauri 2 with a Three.js viewport. The CLI uses wgpu to render PNGs without a window.
+Studio reimplements the core of OpenBRF in Rust and draws previews with wgpu. The desktop window is built with [nsh](https://nsh.dev) on native controls, without a web view. The window and the CLI are one program and share the same parsing, editing and rendering code.
 
-Install stable Rust, Node.js 22.12+, npm and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). Run these commands from the repository root.
+Install stable Rust. Linux also needs `libgtk-4-dev` and `clang`. Open the window from the repository root:
 
 ```sh
-npm ci
-npm test
-npm start
+cargo run --release
 ```
 
-Use `npm run desktop` to package the app. For a Rust-only CLI, run `cargo build --release --locked --no-default-features`, and add `--features render` to export PNG previews without a window.
+`scripts/package.sh` builds and checks a package for the current system in `dist/`. For the CLI alone, run `cargo build --release --locked --no-default-features`, and add `--features render` to export PNG previews without a window.
 
 Tests run on public mods. Their assets belong to their authors and stay in `.local/corpus/` on your machine.
 
 ```sh
 scripts/corpus.sh gekokujo undead-calradia
-cargo test --no-default-features --features render
+scripts/check.sh
 ```
 
 The detailed [desktop guide](desktop.md), [CLI reference](cli.md) and [OpenBRF rendering notes](rendering.md) are currently in Chinese. Please include your OS, app version, reproduction steps and expected result when reporting an issue. Remove private paths first.

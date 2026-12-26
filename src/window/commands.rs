@@ -1,0 +1,473 @@
+/*
+ * [INPUT]: 当前页面、选择和编辑状态
+ * [OUTPUT]: 右键菜单、系统菜单栏、快捷键和它们执行的操作
+ * [POS]: 所有入口共用的一份命令表
+ * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+ */
+use super::{
+    agent, checks,
+    dialogs::Dialog,
+    export,
+    filter::Page,
+    kit,
+    model::{Library, Model},
+    transfer::open,
+};
+use crate::transfer::{Clipboard, Op, Pick, Request};
+use nsh_core::{
+    desktop::MenuRole,
+    element::desktop::{MenuItem, set_application_menu},
+    file_dialog::FileFilter,
+    prelude::*,
+};
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Command {
+    Copy,
+    CopyAll,
+    Cut,
+    Paste,
+    Duplicate,
+    Rename,
+    Delete,
+    EditMaterial,
+    Kit,
+    New,
+    SaveAs,
+    NewMaterial,
+    ImportDds,
+    ImportObj,
+    Undo,
+    Redo,
+    Open,
+    OpenAnother,
+    Relink,
+    Reload,
+    Export,
+    Check,
+    Agent,
+}
+use Command::*;
+
+impl Command {
+    pub fn title(self) -> &'static str {
+        match self {
+            Copy => "复制",
+            CopyAll => "完整复制",
+            Cut => "剪切",
+            Paste => "粘贴到资源包…",
+            Duplicate => "创建副本…",
+            Rename => "重命名…",
+            Delete => "删除记录…",
+            EditMaterial => "编辑材质参数…",
+            Kit => "选择要复制的装备…",
+            New => "新建 BRF…",
+            SaveAs => "另存 BRF…",
+            NewMaterial => "新建材质…",
+            ImportDds => "导入 DDS…",
+            ImportObj => "导入静态 OBJ…",
+            Undo => "撤销资源操作…",
+            Redo => "重做资源操作…",
+            Open => "打开 MOD…",
+            OpenAnother => "在新窗口打开 MOD…",
+            Relink => "本体目录…",
+            Reload => "重新扫描",
+            Export => "导出 PNG…",
+            Check => "资源检查",
+            Agent => "复制给 Agent",
+        }
+    }
+
+    fn shortcut(self) -> Option<&'static str> {
+        Some(match self {
+            Copy => "mod+c",
+            CopyAll => "mod+shift+c",
+            Cut => "mod+x",
+            Paste => "mod+v",
+            Duplicate => "mod+d",
+            Undo => "mod+z",
+            Redo => "mod+shift+z",
+            Open => "mod+o",
+            OpenAnother => "mod+shift+o",
+            Reload => "mod+r",
+            Export => "mod+e",
+            _ => return None,
+        })
+    }
+
+    /// 文本框也使用这些键，菜单栏抢先处理会使复制和粘贴文字失效。
+    fn edits_text(self) -> bool {
+        matches!(self, Copy | Cut | Paste | Undo | Redo)
+    }
+}
+
+/// 选中的记录，以及能写入它的资源包。
+pub struct Target {
+    pub pick: Pick,
+    pub archive: Option<String>,
+}
+
+fn target(c: &Library, page: Page, ids: &[usize], current: usize) -> Target {
+    let source = match page {
+        Page::Mesh => Some(c.meshes[current].source),
+        Page::Material => c.material(current).map(|m| m.source),
+        Page::Texture => c.images[current].source,
+        Page::Item | Page::Troop => None,
+    };
+    let archive = source.map(|s| &c.summary.archives[s]);
+    let mut pick = Pick::default();
+    match page {
+        Page::Mesh => pick.meshes = ids.to_vec(),
+        Page::Material => pick.materials = vec![current],
+        Page::Texture => pick.textures = vec![current],
+        Page::Item => pick.items = vec![current],
+        Page::Troop => pick.troop = Some(current),
+    }
+    Target {
+        pick,
+        archive: archive.filter(|a| a.editable).map(|a| a.file.clone()),
+    }
+}
+
+impl Model {
+    pub fn target(self) -> Option<Target> {
+        let c = self.current()?;
+        let (page, chosen) = untracked(|| (self.page.get(), self.selection.get()));
+        Some(target(&c, page, &chosen.ids, chosen.current?))
+    }
+
+    /// 能对当前选择执行的操作，按菜单分组。
+    fn choices(self) -> [Vec<Command>; 3] {
+        let (page, count) = untracked(|| (self.page.get(), self.selection.with(|s| s.ids.len())));
+        let editable = self.target().map(|t| t.archive.is_some());
+        let own = match (page, editable) {
+            (_, None) => vec![],
+            (Page::Troop, _) => vec![Kit],
+            (Page::Item, _) => vec![CopyAll],
+            (_, Some(false)) => vec![Copy, CopyAll, Duplicate],
+            (_, Some(true)) => {
+                let mut list = vec![Copy, CopyAll, Cut, Duplicate];
+                if count == 1 {
+                    list.push(Rename);
+                }
+                list.push(Delete);
+                if page == Page::Material {
+                    list.push(EditMaterial);
+                }
+                list
+            }
+        };
+        [
+            own,
+            vec![Paste, New, SaveAs, NewMaterial, ImportDds, ImportObj],
+            vec![Undo, Redo, OpenAnother, Agent],
+        ]
+    }
+
+    pub fn menu(self) -> Vec<MenuItem> {
+        let mut items = vec![];
+        for group in self.choices() {
+            if !items.is_empty() && !group.is_empty() {
+                items.push(MenuItem::separator());
+            }
+            for command in group {
+                let item = MenuItem::new(command.title()).on_select(move || self.run(command));
+                items.push(match command.shortcut() {
+                    Some(keys) => item.shortcut(keys),
+                    None => item,
+                });
+            }
+        }
+        items
+    }
+
+    fn available(self, command: Command) -> bool {
+        let ready = self.current().is_some() && !untracked(|| self.opening.get());
+        match command {
+            Open => !untracked(|| self.opening.get()),
+            OpenAnother => true,
+            Relink | Reload | Export | Check | Agent => ready,
+            _ => ready && self.choices().iter().flatten().any(|&c| c == command),
+        }
+    }
+
+    pub fn run(self, command: Command) {
+        if untracked(|| self.dialog.with(Option::is_some)) || !self.available(command) {
+            return;
+        }
+        match command {
+            Copy => self.copy(Op::Copy, None),
+            CopyAll => self.copy(Op::Full, None),
+            Cut => self.copy(Op::Cut, None),
+            Paste => self.paste(),
+            Duplicate | Rename | Delete | EditMaterial => {
+                let Some(target) = self.target() else { return };
+                let op = match command {
+                    Duplicate => Op::Duplicate,
+                    Rename => Op::Rename,
+                    Delete => Op::Delete,
+                    _ => Op::Update,
+                };
+                let request = Request {
+                    pick: target.pick,
+                    ..Request::new(op)
+                };
+                open(self, request, target.archive);
+            }
+            Kit => kit::open(self),
+            New => open(self, Request::new(Op::New), None),
+            SaveAs | NewMaterial => {
+                let op = if command == SaveAs {
+                    Op::SaveAs
+                } else {
+                    Op::Material
+                };
+                let archive = self.target().and_then(|t| t.archive);
+                open(self, Request::new(op), archive);
+            }
+            ImportDds => self.import(Op::Dds, "dds"),
+            ImportObj => self.import(Op::Obj, "obj"),
+            Undo => open(self, Request::new(Op::Undo), None),
+            Redo => open(self, Request::new(Op::Redo), None),
+            Open => choose_folder("选择含 module.ini 的 MOD 目录", move |path| {
+                self.open(path, None, None);
+            }),
+            OpenAnother => choose_folder("选择要在新窗口打开的 MOD 目录", move |path| {
+                if let Err(e) = open_window(&path) {
+                    self.dialog
+                        .set(Some(Dialog::notice("无法打开 MOD", format!("{e:#}"))));
+                }
+            }),
+            Relink => choose_folder("选择含 CommonRes 的战团本体目录", move |path| {
+                self.relink(path);
+            }),
+            Reload => self.reload("", |_| {}),
+            Export => export::export(self),
+            Check => checks::open(self),
+            Agent => agent::copy(self),
+        }
+    }
+
+    /// 把选集交给剪贴板，任何 Studio 窗口都能粘贴。
+    pub fn copy(self, op: Op, pick: Option<Pick>) {
+        let Some(c) = self.current() else { return };
+        let Some(pick) = pick.or_else(|| self.target().map(|t| t.pick)) else {
+            return;
+        };
+        self.task(async move {
+            let result =
+                blocking(move || clipboard().and_then(|board| board.copy(&c, op, pick))).await;
+            match result.map_err(anyhow::Error::from).flatten() {
+                Ok(()) => self.status.set(
+                    match op {
+                        Op::Cut => "已标记剪切，确认粘贴前保留源记录",
+                        Op::Full => "已完整复制，粘贴时带上材质和贴图",
+                        _ => "已复制",
+                    }
+                    .to_owned()
+                        + "　·　切到目标窗口后粘贴",
+                ),
+                Err(e) => self
+                    .dialog
+                    .set(Some(Dialog::notice("无法复制", format!("{e:#}")))),
+            }
+        });
+    }
+
+    fn paste(self) {
+        let Some(c) = self.current() else { return };
+        match clipboard().and_then(|board| board.paste()) {
+            Ok(request) => {
+                let here = request.source.as_deref() == Some(c.directories().0);
+                // 来自其他 MOD 的资源默认放进新包
+                let archive = self.target().and_then(|t| t.archive).filter(|_| here);
+                open(self, request, archive);
+            }
+            Err(e) => self
+                .dialog
+                .set(Some(Dialog::notice("无法粘贴", format!("{e:#}")))),
+        }
+    }
+
+    fn import(self, op: Op, extension: &'static str) {
+        let archive = self.target().and_then(|t| t.archive);
+        let picker = file_dialog()
+            .title(format!("选择 {} 文件", extension.to_uppercase()))
+            .filter(FileFilter::new(extension.to_uppercase(), [extension]));
+        let answer = picker.open_file();
+        self.task(async move {
+            if let Ok(Some(file)) = answer.await {
+                let request = Request {
+                    file: Some(file),
+                    ..Request::new(op)
+                };
+                open(self, request, archive);
+            }
+        });
+    }
+}
+
+/// 测试用环境变量换掉本机共用的剪贴板，避免读写用户正在使用的内容。
+fn clipboard() -> anyhow::Result<Clipboard> {
+    match std::env::var_os("OPENBRF_STUDIO_CLIPBOARD") {
+        Some(path) => Ok(Clipboard::at(path.into())),
+        None => Clipboard::shared(),
+    }
+}
+
+/// 每个 MOD 使用自己的进程，读取和写入互不影响。
+fn open_window(module: &Path) -> anyhow::Result<()> {
+    anyhow::ensure!(module.join("module.ini").is_file(), "缺少 module.ini");
+    let mut child = std::process::Command::new(std::env::current_exe()?)
+        .arg("--module")
+        .arg(module)
+        .spawn()?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
+pub fn choose_folder(title: &'static str, chosen: impl FnOnce(PathBuf) + 'static) {
+    let answer = file_dialog().title(title).open_folder();
+    spawn(async move {
+        match answer.await {
+            Ok(Some(path)) => chosen(path),
+            Ok(None) => {}
+            Err(e) => log::warn!("无法打开目录选择窗口 {e}"),
+        }
+    });
+}
+
+/// 注册快捷键。在文本框里输入时，编辑键留给文本框。
+pub fn bind(model: Model) {
+    let page = move || untracked(|| model.page.get());
+    let quiet = move || untracked(|| model.dialog.with(Option::is_none) && !model.editing.get());
+    for command in [
+        Copy,
+        CopyAll,
+        Cut,
+        Paste,
+        Duplicate,
+        Undo,
+        Redo,
+        Open,
+        OpenAnother,
+        Reload,
+        Export,
+    ] {
+        if let Some(keys) = command.shortcut() {
+            on_key(keys, move |_| model.run(command));
+        }
+    }
+    let list = |keys: &'static str, by: isize, extend: bool| {
+        on_key(keys, move |_| {
+            if quiet() {
+                model.step(by, extend);
+            }
+        });
+    };
+    list("up", -1, false);
+    list("down", 1, false);
+    list("shift+up", -1, true);
+    list("shift+down", 1, true);
+    on_key("g", move |_| {
+        if quiet() && page() == Page::Mesh {
+            model.group();
+        }
+    });
+    on_key("escape", move |_| {
+        if quiet() && page() == Page::Mesh {
+            model.isolate();
+        }
+    });
+    on_key("f", move |_| {
+        if quiet() {
+            model.frame(untracked(|| model.angle.get()));
+        }
+    });
+    on_key("space", move |_| {
+        if quiet() && untracked(|| model.playback.with(|p| p.seconds > 0.)) {
+            model.play(!untracked(|| model.playing.get()));
+        }
+    });
+}
+
+/// macOS 的系统菜单栏。其他平台的入口都在窗口内。
+pub fn menu_bar(model: Model) {
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    let item = move |command: Command| {
+        let item = MenuItem::new(command.title()).on_select(move || model.run(command));
+        match command.shortcut().filter(|_| !command.edits_text()) {
+            Some(keys) => item.shortcut(keys),
+            None => item,
+        }
+    };
+    set_application_menu(vec![
+        MenuItem::submenu(
+            "OpenBRF Studio",
+            [
+                MenuItem::role(MenuRole::About),
+                MenuItem::separator(),
+                MenuItem::role(MenuRole::Hide),
+                MenuItem::role(MenuRole::Quit),
+            ],
+        ),
+        MenuItem::submenu(
+            "文件",
+            [
+                item(Open),
+                item(OpenAnother),
+                item(Relink),
+                item(Reload),
+                MenuItem::separator(),
+                item(Export),
+                item(Check),
+                item(Agent),
+            ],
+        ),
+        MenuItem::submenu(
+            "编辑",
+            [
+                MenuItem::role(MenuRole::Undo),
+                MenuItem::role(MenuRole::Redo),
+                MenuItem::separator(),
+                MenuItem::role(MenuRole::Cut),
+                MenuItem::role(MenuRole::Copy),
+                MenuItem::role(MenuRole::Paste),
+                MenuItem::role(MenuRole::SelectAll),
+            ],
+        ),
+        MenuItem::submenu(
+            "资源",
+            [
+                item(Copy),
+                item(CopyAll),
+                item(Cut),
+                item(Paste),
+                item(Duplicate),
+                item(Rename),
+                item(Delete),
+                item(EditMaterial),
+                MenuItem::separator(),
+                item(New),
+                item(SaveAs),
+                item(NewMaterial),
+                item(ImportDds),
+                item(ImportObj),
+                MenuItem::separator(),
+                item(Undo),
+                item(Redo),
+            ],
+        ),
+        MenuItem::submenu(
+            "窗口",
+            [
+                MenuItem::role(MenuRole::Minimize),
+                MenuItem::role(MenuRole::Zoom),
+                MenuItem::role(MenuRole::Close),
+            ],
+        ),
+    ]);
+}

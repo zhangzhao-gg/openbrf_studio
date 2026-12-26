@@ -14,7 +14,7 @@ use std::{
     path::Path,
 };
 
-#[derive(serde::Serialize, Debug, Clone)]
+#[derive(serde::Serialize, Debug, Clone, PartialEq)]
 pub struct Info {
     pub width: u32,
     pub height: u32,
@@ -192,6 +192,12 @@ impl Surface {
                 bytes,
             });
         }
+        self.pixels()
+    }
+
+    /// 解码为 RGBA8，边长不超过 4096。
+    #[cfg(feature = "render")]
+    pub fn pixels(self) -> Result<Texture> {
         let mut bytes = self.preview(false)?;
         let (width, height) = (word(&bytes, 0), word(&bytes, 4));
         bytes.drain(..8);

@@ -196,7 +196,9 @@ fn animated_texture_selects_and_exports_indexed_frames() {
         Some("RED_0.dds")
     );
     assert_eq!(&c.texture(0, "red").unwrap()[8..12], &[255, 0, 0, 255]);
-    assert_eq!(c.resource_index()["materials"][1]["images"][0], id);
+    let material = c.materials().nth(1).unwrap();
+    let found = c.image_named(material.source, &material.record.maps[0]);
+    assert_eq!(found, Some(id));
     let second = c.image_frame(id, 1).unwrap();
     assert_eq!(
         &c.image_pixels(second, false).unwrap()[8..12],

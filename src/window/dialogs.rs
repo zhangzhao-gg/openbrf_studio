@@ -1,0 +1,119 @@
+/*
+ * [INPUT]: 需要用户阅读、填写或确认的内容
+ * [OUTPUT]: 一次只显示一个的窗口内对话框
+ * [POS]: 各功能对话框共用的外壳
+ * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+ */
+use super::{
+    agent::{self, Brief},
+    checks,
+    kit::{self, Kit},
+    model::Model,
+    transfer::{self, Form},
+    widgets::{action, muted, rule},
+};
+use nsh_base::{dialog, theme};
+use nsh_core::prelude::*;
+
+#[derive(Clone, PartialEq)]
+pub enum Dialog {
+    Notice(String, String),
+    Form(Box<Form>),
+    Kit(Kit),
+    Checks,
+    Agent(Brief),
+}
+
+impl Dialog {
+    pub fn notice(title: &str, body: impl Into<String>) -> Self {
+        Self::Notice(title.to_owned(), body.into())
+    }
+
+    fn title(&self) -> String {
+        match self {
+            Self::Notice(title, _) => title.clone(),
+            Self::Form(form) => form.title(),
+            Self::Kit(kit) => format!("选择要复制的装备 · {}", kit.name),
+            Self::Checks => "资源检查".into(),
+            Self::Agent(_) => "交给 Agent".into(),
+        }
+    }
+}
+
+/// 当前对话框。`busy` 期间正在写入文件，不能关闭。
+pub fn host(model: Model) -> impl IntoElement {
+    dynamic(move || {
+        model.dialog.get().map(|shown| {
+            let busy = signal(false);
+            let close = move || {
+                if !untracked(|| busy.get()) {
+                    model.dialog.set(None);
+                }
+            };
+            let title = shown.title();
+            let body = match shown {
+                Dialog::Notice(_, body) => notice(&body),
+                Dialog::Form(form) => transfer::form(model, &form, busy),
+                Dialog::Kit(kit) => kit::view(model, kit),
+                Dialog::Checks => checks::view(model),
+                Dialog::Agent(brief) => agent::view(model, brief),
+            };
+            dialog()
+                .animation(ModalAnimation::Fade)
+                .label(title.clone())
+                .on_cancel(close)
+                .flex_1()
+                .child(
+                    view()
+                        .absolute()
+                        .inset_0()
+                        .bg(rgba(0x0000_0088))
+                        .on_press(close),
+                )
+                .child(
+                    view()
+                        .test_id("dialog")
+                        .m(auto())
+                        .w(px(620.))
+                        .max_h(relative(0.88))
+                        .flex_shrink(1.)
+                        .rounded(px(10.))
+                        .border_1()
+                        .border_color(move || theme().border)
+                        .bg(move || theme().card)
+                        .text_color(move || theme().foreground)
+                        .shadow_lg()
+                        .child(
+                            view()
+                                .h(px(46.))
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(10.))
+                                .pl(px(18.))
+                                .pr(px(10.))
+                                .child(
+                                    text(title)
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .number_of_lines(1)
+                                        .flex_shrink(1.),
+                                )
+                                .child(action("关闭".to_owned(), || false, close)),
+                        )
+                        .child(rule())
+                        .child(body),
+                )
+        })
+    })
+}
+
+fn notice(body: &str) -> View {
+    view().flex_shrink(1.).child(
+        scroll().flex_shrink(1.).child(
+            view()
+                .px(px(18.))
+                .py(px(16.))
+                .child(muted(body.to_owned()).selectable(true)),
+        ),
+    )
+}
