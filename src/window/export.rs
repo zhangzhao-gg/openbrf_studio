@@ -1,13 +1,13 @@
 /*
- * [INPUT]: 当前视口或正在查看的贴图
- * [OUTPUT]: 用户选定位置的新 PNG
- * [POS]: 窗口的图片导出
+ * [INPUT]: 当前视口、正在查看的贴图、选中的网格或正在播放的动画
+ * [OUTPUT]: 用户选定位置的新 PNG 或 SMD
+ * [POS]: 窗口的文件导出
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 use super::{dialogs::Dialog, model::Model};
-use crate::{resources, viewport::Offscreen};
+use crate::{Catalog, resources, viewport::Offscreen};
 use nsh_core::{file_dialog::FileFilter, prelude::*};
-use std::path::PathBuf;
+use std::{io::Write, path::PathBuf};
 
 /// 贴图按原尺寸导出解码后的 RGBA，三维画面按当前镜头和姿态导出。
 pub fn export(model: Model) {
@@ -62,6 +62,66 @@ pub fn export(model: Model) {
                     Ok(encoder.write_header()?.write_image_data(&pixels)?)
                 })
             }
+        })
+        .await;
+        match result.map_err(anyhow::Error::from).flatten() {
+            Ok(()) => model.status.set(format!("已导出 {}", path.display())),
+            Err(e) => model
+                .dialog
+                .set(Some(Dialog::notice("导出失败", format!("{e:#}")))),
+        }
+    });
+}
+
+/// 选中的网格写进同一个文件，各自保留材质。
+pub fn meshes(model: Model) {
+    let ids = untracked(|| model.selection.with(|s| s.ids.clone()));
+    save_smd(model, model.title(), move |c| {
+        c.smd(&ids, 0, None).map(|(text, _)| text)
+    });
+}
+
+/// 正在播放的动作所用的整段动画。
+pub fn motion(model: Model) {
+    let Some(c) = model.current() else { return };
+    let (name, variant) = untracked(|| model.playback.with(|p| (p.action.clone(), p.variant)));
+    let action = c.roster.actions.iter().find(|a| a.name == name);
+    let clip = action.and_then(|a| a.variants.get(variant)?.clip);
+    let Some(clip) = clip else {
+        return model
+            .dialog
+            .set(Some(Dialog::notice("无法导出", "请先选择一个动作。")));
+    };
+    let title = c.animations[clip].record.name.clone();
+    save_smd(model, title, move |c| {
+        c.motion_smd(clip, None).map(|(text, _)| text)
+    });
+}
+
+fn save_smd(
+    model: Model,
+    name: String,
+    build: impl FnOnce(&Catalog) -> anyhow::Result<String> + Send + 'static,
+) {
+    let Some(library) = model.current() else {
+        return;
+    };
+    let answer = file_dialog()
+        .title("导出新的 SMD 文件")
+        .file_name(format!("{name}.smd"))
+        .filter(FileFilter::new("SMD", ["smd"]))
+        .save_file();
+    model.task(async move {
+        let Ok(Some(mut path)) = answer.await else {
+            return;
+        };
+        if path.extension().is_none() {
+            path.set_extension("smd");
+        }
+        let target = path.clone();
+        let result = blocking(move || {
+            let text = build(&library)?;
+            resources::new_file(&target, "smd", |file| Ok(file.write_all(text.as_bytes())?))
         })
         .await;
         match result.map_err(anyhow::Error::from).flatten() {

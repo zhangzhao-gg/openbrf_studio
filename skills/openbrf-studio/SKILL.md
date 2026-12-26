@@ -23,6 +23,7 @@ description: 用本机 OpenBRF Studio 检查、跨 MOD 迁移或调整《骑马�
 - `scan` 查看加载顺序，`check` 检查引用，`check --deep` 解码网格和骨骼动画，校验贴图格式、尺寸和首层长度。`issues` 中的 `archive` 表示整个资源包无法解析，已跳过。`list meshes 关键词` 搜索网格，类型还包括 `materials`、`textures`、`troops`、`items`、`actions` 和 `animations`。
 - `inspect --mesh '#42' --mesh '#43'` 读取指定分件、材质候选和贴图来源。`--group` 展开同一 BRF、同一精度的全部分件。重名记录可能对应不同材质，按网格编号区分。`.1` 是分件，`.lod1` 是低模。`uses material 名称` 反查引用，也支持 `mesh`、`texture`、`item`。
 - `geometry '#42' --frame 0` 读取几何数据。`texture '#5' --frame 0` 读取 DDS 信息，按需追加 `--out 新文件.png` 导出。`troop 42` 和 `item 18 --wearer 42` 返回试穿结果。
+- `smd --mesh '#42' --group --out 新文件.smd` 导出带骨骼权重的模型，`smd --animation 名称 --out 新文件.smd` 导出动画，供 Blender 或 3ds Max 修改。改好后用 `transfer` 的 `smd` 操作导入，骨骼按名称对应，留意初始姿势不同的提示。
 - 桌面版可用 `view --mesh '#42' --group` 打开交互窗口。`render --mesh '#42' --group --out 新文件.png` 生成预览，不需要打开窗口。出图也支持 `--troop 42` 或 `--item 18`。使用新文件名并检查 `warnings`。
 
 ## 修改和回退
@@ -43,5 +44,5 @@ description: 用本机 OpenBRF Studio 检查、跨 MOD 迁移或调整《骑马�
 2. 把命令前缀的 `--module` 切换到**目标**。将请求序列化成一个 JSON 参数，传给 `transfer --request`。例如 `{"op":"full","source":"/source/mod","archive":"studio_kit.brf","create":true,"pick":{"troop":42,"items":[18,19]}}`。替换示例路径与编号。来源本体不同时指定 `source_game`。也可单传 `pick.meshes`、`materials` 或 `textures` 数字数组。已有目标包去掉 `create`。
 3. `full` 收集关联分件、已有 LOD、材质、贴图定义和磁盘 DDS，保留着色器引用。`copy` 只搬选中记录。`cut` 会移除来源选中的记录，只在用户明确要求剪切时使用。核对返回的 `source`、`target`、`files`、`warnings`、`items`、`mapping`，特别说明同名改名、复用、共享资源和 module.ini 注册。没有文件变更时无需确认。取得用户对该写入范围的授权后，在完全相同的命令追加 `--apply` 和 `token`。确认 `applied` 后重扫、反查和预览新名称。`{"op":"undo"}` 或 `{"op":"redo"}` 同样先预览再确认。跨 MOD 剪切的历史还需原 `source`。
 4. `{"op":"action","source":"/source/mod","archive":"motions.brf","create":true,"pick":{"actions":[12]}}` 迁移动作和动画，编号来自来源的 `list actions`。目标同名动作原位替换，新动作加在 actions.txt 末尾。提醒用户同步 `module_animations.py`，否则下次编译会覆盖。
-5. 同 MOD 可用 `new` 新建包、`save_as` 另存、`duplicate` 复制副本、`rename` 改名、`delete` 删除记录。`dds` 和 `obj` 用 `file` 指定外部文件，静态 OBJ 另传 `name` 和已有 `material`。`material` 新建材质，`update` 指定 `pick.materials` 更新一条，完整提供 `shader`、`flags`、`specular` 四个数、`maps` 五个通道（底色 A、底色 B、法线、环境、高光，空槽用 `none`）。
+5. 同 MOD 可用 `new` 新建包、`save_as` 另存、`duplicate` 复制副本、`rename` 改名、`delete` 删除记录。`dds`、`obj` 和 `smd` 用 `file` 指定外部文件，静态 OBJ 另传 `name` 和已有 `material`。`material` 新建材质，`update` 指定 `pick.materials` 更新一条，完整提供 `shader`、`flags`、`specular` 四个数、`maps` 五个通道（底色 A、底色 B、法线、环境、高光，空槽用 `none`）。
 6. Studio 仅迁移资源和动作。**只有用户明确要求新增定义时**，另行检查目标项目的构建方式、同类物品与兵种示例。若有 Module System，在 `module_items.py` 按映射后的实际模型名保留常规、背负、飞行等角色，分配唯一 ID。需要兵种时再在 `module_troops.py` 引用目标物品 ID，保留用户要求的装备备选和重复项，核对阵营、属性、升级关系。遵循项目构建流程并重新预览。不要照搬来源数字编号，不擅自覆盖生成的文本表。

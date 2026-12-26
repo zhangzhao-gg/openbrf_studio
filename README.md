@@ -51,6 +51,7 @@
 - **连续查询**　Agent 通过 [MCP 常驻服务](docs/cli.md#常驻服务) 复用已加载的 MOD，批量查询兵种、装备和材质，也可以直接用 CLI。
 - **分享给协作者**　使用不含个人路径的 [通用 Skill](skills/openbrf-studio/SKILL.md) 或 [下载 Skill 包](https://openbrfstudio.okethan.com/downloads/openbrf-studio-skill.zip)。接收方需要本机程序和对 MOD 的访问权限。
 - **迁移资源**　开发版支持在两个 Studio 窗口间完整复制装备，或复制动作及其动画，也可让 Agent 用 [transfer](docs/cli.md#跨-mod-资源迁移) 预览分件、已有 LOD、材质、贴图和动作表的变更。物品页可选「无试穿」。
+- **与三维软件往返**　蒙皮模型和动画可导出为 SMD，在 Blender 或 3ds Max 中修改后再导入，骨骼按名称对应。
 - **确认修改**　Agent 可以替换已有材质引用、调整贴图通道或变换网格。先预览差异和受影响对象，确认后才写入并备份。游戏本体只读。
 
 <details>

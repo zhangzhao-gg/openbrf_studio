@@ -59,6 +59,8 @@ scripts/corpus.sh gekokujo undead-calradia
 scripts/check.sh
 ```
 
+2026-12-25 支持用 SMD 导出和导入蒙皮模型与动画，骨骼按名称对应。
+
 2026-12-25 支持迁移动作及其动画，读取骑砍 1 格式的动作头。
 
 2026-12-25 桌面窗口改用 nsh，与命令行合为一个程序，三维视口由 wgpu 直接绘制。

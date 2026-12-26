@@ -11,6 +11,8 @@ mod copy;
 mod journal;
 mod local;
 mod obj;
+mod shape;
+mod smd;
 mod texture;
 use crate::{
     Catalog,
@@ -46,6 +48,8 @@ pub enum Op {
     Update,
     Dds,
     Obj,
+    /// 蒙皮模型或骨骼动画
+    Smd,
     Undo,
     Redo,
 }
@@ -80,6 +84,9 @@ pub struct Request {
     pub flags: Option<u32>,
     pub specular: Option<[f32; 4]>,
     pub warband: Option<bool>,
+    /// SMD 对应的骨架，省略时按骨骼名称判断。请求可以写成数组，新字段只加在末尾并带默认值
+    #[serde(default)]
+    pub skeleton: Option<String>,
 }
 impl Request {
     pub fn new(op: Op) -> Self {
@@ -99,6 +106,7 @@ impl Request {
             flags: None,
             specular: None,
             warband: None,
+            skeleton: None,
         }
     }
 }
@@ -305,6 +313,7 @@ impl Work<'_> {
                     Material => self.add_material()?,
                     Dds => self.external_dds()?,
                     Obj => self.obj()?,
+                    Smd => self.smd()?,
                     Copy | Full | Duplicate | Cut => self.copy()?,
                     _ => unreachable!(),
                 }

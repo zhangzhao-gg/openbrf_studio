@@ -11,6 +11,7 @@
 - [brf/](brf/AGENTS.md) 解析骨骼、蒙皮、动画轨道与网格形变，识别同包分件与 LOD。
 - [transfer/](transfer/AGENTS.md) 生成资源操作计划、依赖映射并在确认后写入或回滚。
 - [edit/](edit/AGENTS.md) 校验修改请求、计算修改计划并备份和恢复 MOD 文件。
+- `smd.rs` 读写 SMD 文本，换算骨骼局部轴，从索引导出蒙皮模型和动画。
 - `dds.rs` 按预览尺寸选择 DDS 层级并解码为 RGBA8。
 - [dds/](dds/AGENTS.md) 解码非压缩、浮点和扩展名错配的图像。
 - [resources/](resources/AGENTS.md) 索引贴图定义、序列帧及磁盘 DDS，共用引用关系、并行检查与索引内缓存。

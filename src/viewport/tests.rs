@@ -4,7 +4,8 @@
  * [POS]: 不需要显卡的三维预览测试
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-use super::{Camera, Scene, rig::bracket};
+use super::{Camera, Scene};
+use crate::brf::bracket;
 use crate::{Catalog, warband::Selection};
 use glam::Vec3;
 use std::path::Path;

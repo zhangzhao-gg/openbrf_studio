@@ -49,6 +49,7 @@ impl Form {
             Op::Update => "编辑材质参数",
             Op::Dds => "导入 DDS",
             Op::Obj => "导入静态 OBJ",
+            Op::Smd => "导入 SMD",
             Op::Undo => "撤销资源操作",
             Op::Redo => "重做资源操作",
         }
@@ -177,6 +178,7 @@ struct State {
     name: Signal<String>,
     warband: Signal<bool>,
     material: Signal<String>,
+    skeleton: Signal<String>,
     note: Signal<String>,
     busy: Signal<bool>,
     /// 跨 MOD 剪切的历史需要用户指出原来源。
@@ -226,7 +228,9 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
             _ => stem.unwrap_or_default(),
         }),
         warband: signal(true),
+        skeleton: signal(String::new()),
         material: signal(match subject {
+            _ if op == Op::Smd => String::new(),
             Some((Page::Mesh, id)) => c.meshes[id].record.material.clone(),
             _ => c
                 .materials()
@@ -345,7 +349,7 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
                 ));
             }
         }
-        if matches!(op, Op::Rename | Op::Material | Op::Dds | Op::Obj) {
+        if matches!(op, Op::Rename | Op::Material | Op::Dds | Op::Obj | Op::Smd) {
             fields = fields.child(field("名称", entry("名称", state.name, "资源名称")));
         }
         if op == Op::New {
@@ -376,6 +380,29 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
                 ))
                 .child(muted("单材质静态 OBJ，使用三角面或四边面。".to_owned()));
         }
+        if op == Op::Smd {
+            let mut names: Vec<_> = c.materials().map(|m| m.record.name.clone()).collect();
+            names.dedup();
+            let names = stored(Arc::new(names));
+            let rigs = c.skeletons.iter().map(|s| s.record.name.clone());
+            let rigs = stored(Arc::new(rigs.collect::<Vec<_>>()));
+            let list = move || names.get();
+            fields = fields
+                .child(field(
+                    "使用材质",
+                    suggest("使用材质", state.material, "沿用文件中的名称", list, active),
+                ))
+                .child(field(
+                    "骨架",
+                    suggest(
+                        "骨架",
+                        state.skeleton,
+                        "按骨骼名称判断",
+                        move || rigs.get(),
+                        active,
+                    ),
+                ));
+        }
         if let Some(parameters) = parameters {
             fields = fields.child(parameters.view(c, active));
         }
@@ -401,7 +428,7 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
             }
             match op {
                 Op::SaveAs => request.name = Some(text(state.from)),
-                Op::Rename | Op::Material | Op::Dds | Op::Obj => {
+                Op::Rename | Op::Material | Op::Dds | Op::Obj | Op::Smd => {
                     request.name = Some(text(state.name));
                 }
                 Op::New => request.warband = Some(untracked(|| state.warband.get())),
@@ -409,6 +436,11 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
             }
             if op == Op::Obj {
                 request.material = Some(text(state.material));
+            }
+            if op == Op::Smd {
+                let filled = |s| Some(text(s)).filter(|v| !v.is_empty());
+                request.material = filled(state.material);
+                request.skeleton = filled(state.skeleton);
             }
             if let Some(parameters) = parameters {
                 parameters.apply(&mut request)?;
