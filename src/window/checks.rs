@@ -14,7 +14,11 @@ use crate::resources::{Scan, check_with_scan};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use serde_json::Value;
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 #[derive(Clone, PartialEq, Debug)]
 struct Issue {
@@ -179,12 +183,13 @@ pub fn view(model: Model) -> View {
     let opened = signal(Vec::<&'static str>::new());
     let progress = signal(Progress::default());
     let note = signal("正在检查引用和兵种默认装备…".to_owned());
-    let active = stored(None::<Arc<Scan>>);
+    // 清理时信号已经释放，正在进行的检查要放在信号之外
+    let active = Arc::new(Mutex::new(None::<Arc<Scan>>));
     let run = {
-        let c = c.clone();
+        let (c, active) = (c.clone(), active.clone());
         move |deep: bool| {
             let scan = deep.then(|| Arc::new(Scan::default()));
-            active.replace(scan.clone());
+            *active.lock().unwrap() = scan.clone();
             progress.set(Progress {
                 running: deep,
                 ..Progress::default()
@@ -235,12 +240,13 @@ pub fn view(model: Model) -> View {
         }
     };
     run(false);
-    // 关闭对话框时停止检查
-    cleanup(move || {
-        if let Some(scan) = active.get() {
+    let stop = move || {
+        if let Some(scan) = active.lock().unwrap().as_ref() {
             scan.cancel();
         }
-    });
+    };
+    // 关闭对话框时停止检查
+    cleanup(stop.clone());
     let lines = computed(move || {
         let mut lines = vec![];
         for (name, issues) in groups.get().iter().flat_map(|g| g.iter()) {
@@ -300,9 +306,7 @@ pub fn view(model: Model) -> View {
                     || true,
                     move || {
                         if untracked(busy) {
-                            if let Some(scan) = active.get() {
-                                scan.cancel();
-                            }
+                            stop();
                         } else {
                             run(true);
                         }
