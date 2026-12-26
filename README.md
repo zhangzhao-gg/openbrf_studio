@@ -2,8 +2,8 @@
 
 <p align="center">
   <strong>为 MOD 作者和 Agent 重构 OpenBRF</strong><br>
-  不用启动《骑马与砍杀：战团》，就能给兵种试穿装备、并排对比动作。<br>
-  选中一个兵种，Agent 就能查出每件装备的模型、材质和贴图。
+  不用启动《骑马与砍杀：战团》，就能查看 MOD 的模型和贴图、给兵种试穿装备、在 MOD 之间迁移资源。<br>
+  同一个程序也是命令行和 MCP 服务，Agent 可以直接查询和修改。
 </p>
 
 <p align="center">
@@ -15,7 +15,7 @@
 
 <p align="center">
   <a href="https://openbrfstudio.okethan.com/">官网</a> ·
-  <a href="https://openbrfstudio.okethan.com/#download"><strong>下载</strong></a> ·
+  <a href="#下载"><strong>下载</strong></a> ·
   <a href="https://openbrfstudio.okethan.com/#agent"><strong>Agent Skill</strong></a> ·
   <a href="docs/desktop.md">指南</a> ·
   <a href="docs/README.en.md">English</a>
@@ -24,6 +24,31 @@
 [![OpenBRF Studio 兵种页。左侧是土佐护国队，右侧是御亲兵步兵，右栏显示穿戴清单，下方为动作时间轴。](docs/images/troops.webp)](docs/images/troops.webp)
 
 <p align="center"><sub>《维新之岚》MOD · 土佐护国队与御亲兵步兵共用同一镜头和动作时间轴。</sub></p>
+
+## 功能
+
+| 功能 | 说明 |
+| --- | --- |
+| **兵种与装备** | 按兵种的库存试穿，换装、并排对比，拖动时间轴检查穿插 |
+| **模型与贴图** | 查看 BRF 网格、LOD、材质和 DDS，从贴图反查用到它的材质、装备和兵种 |
+| **跨 MOD 迁移** | 复制装备或动作，一并带上分件、LOD、材质、贴图和动画 |
+| **三维软件往返** | 蒙皮模型和动画导出为 SMD，在 Blender 或 3ds Max 中修改后导回 |
+| **资源检查** | 找出缺失的材质与贴图、损坏的资源包和进游戏会错位的头盔 |
+| **安全修改** | 写入前预览差异，确认后备份再写，可以撤销。游戏本体始终只读 |
+
+## 下载
+
+| 平台 | 安装包 | 系统要求 |
+| --- | --- | --- |
+| Windows | [x64 ZIP](https://openbrfstudio.okethan.com/downloads/OpenBRF-Studio-windows-x64.zip) | Windows 10 1809 或更新，显卡支持 Direct3D 12 |
+| macOS | [Apple Silicon ZIP](https://openbrfstudio.okethan.com/downloads/OpenBRF-Studio-macos-arm64.zip) | macOS 14 或更新，Apple 芯片 |
+| Ubuntu | [x64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.3.0_amd64.deb) · [ARM64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.3.0_arm64.deb) | Ubuntu 24.04 或更新，显卡支持 Vulkan |
+
+ZIP 解压后直接打开，不需要安装。[GitHub Releases](https://github.com/zhangzhao-gg/openbrf_studio/releases) 提供同样的安装包，可用 [SHA-256 校验文件](https://openbrfstudio.okethan.com/downloads/SHA256SUMS) 核对。
+
+- 目前是预览版，界面为简体中文。Windows 和 Linux 的安装包在构建环境中验证过命令行，桌面操作还没有在实机上完整测试。
+- macOS 版没有经过 Apple 公证，首次打开被拦截时，在「系统设置 › 隐私与安全性」中允许。
+- 安装包不含战团本体或 MOD 文件。桌面启动时会检查新版，[更新前都会询问](docs/cli.md#更新应用)。
 
 ## 预览兵种，试穿装备
 
@@ -50,9 +75,7 @@
 - **交给本机 Agent**　桌面端会复制 Skill、程序和项目路径、当前选择及一条只读命令。无需导出 BRF 或上传游戏文件。粘贴前可点按钮旁的箭头检查内容。
 - **连续查询**　Agent 通过 [MCP 常驻服务](docs/cli.md#常驻服务) 复用已加载的 MOD，批量查询兵种、装备和材质，也可以直接用 CLI。
 - **分享给协作者**　使用不含个人路径的 [通用 Skill](skills/openbrf-studio/SKILL.md) 或 [下载 Skill 包](https://openbrfstudio.okethan.com/downloads/openbrf-studio-skill.zip)。接收方需要本机程序和对 MOD 的访问权限。
-- **迁移资源**　支持在两个 Studio 窗口间完整复制装备，或复制动作及其动画，也可让 Agent 用 [transfer](docs/cli.md#跨-mod-资源迁移) 预览分件、已有 LOD、材质、贴图和动作表的变更。装备页默认单看模型，可在「详情」中选择试穿。
-- **与三维软件往返**　蒙皮模型和动画可导出为 SMD，在 Blender 或 3ds Max 中修改后再导入，骨骼按名称对应。
-- **确认修改**　Agent 可以替换已有材质引用、调整贴图通道或变换网格。先预览差异和受影响对象，确认后才写入并备份。游戏本体只读。
+- **迁移和修改**　Agent 用 [transfer](docs/cli.md#跨-mod-资源迁移) 迁移装备和动作，用 edit 替换材质、调整贴图通道或变换网格。两者都先返回变更清单，你确认后才写入。
 
 <details>
 <summary><strong>在终端复现上面的查询</strong></summary>
@@ -78,23 +101,14 @@ openbrf-studio --module . --json uses texture pol_torso1_n.dds
 | [![按原始坐标组合三件铠甲网格](docs/images/armor.webp)](docs/images/armor.webp) | [![查看头盔材质的着色器、贴图通道与使用位置](docs/images/material.webp)](docs/images/material.webp) |
 | 按住 <kbd>Shift</kbd> 连选，按 <kbd>G</kbd> 选整组。在同一视角切换已有 LOD，单击任一行回到单件。 | 从网格追到材质、贴图和来源包，也能从 DDS 反查使用位置，逐帧检查序列贴图。 |
 
-## 下载与文档
+## 文档
 
-[下载预览版](https://openbrfstudio.okethan.com/#download) · [SHA-256 校验文件](https://openbrfstudio.okethan.com/downloads/SHA256SUMS) · [桌面指南](docs/desktop.md) · [Agent 与 CLI](docs/cli.md) · [OpenBRF 预览约定](docs/rendering.md) · [支持更多游戏](docs/games.md)
-
-| 平台 | 安装包 | 验证范围 |
-| --- | --- | --- |
-| Windows | [x64 ZIP](https://openbrfstudio.okethan.com/downloads/OpenBRF-Studio-windows-x64.zip) | 解压后打开 openbrf-studio.exe。在 Windows 构建环境验证命令行，桌面交互待实机验证。 |
-| macOS | [Apple Silicon ZIP](https://openbrfstudio.okethan.com/downloads/OpenBRF-Studio-macos-arm64.zip) | 已在 Apple 芯片 Mac 上试运行，尚未经过 Apple 公证。 |
-| Ubuntu 24.04 | [x64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.3.0_amd64.deb) · [ARM64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.3.0_arm64.deb) | 两个架构均在 Ubuntu 24.04 上构建并验证命令行。 |
-
-桌面界面为简体中文。项目与安装包不含战团本体或 MOD 文件。
-
-## 检查更新
-
-从 v0.2.1 起，桌面启动时在后台检查新版。Agent 每次会话先运行 `openbrf-studio update check`，无需打开 MOD。发现新版时先告诉你版本和变化。你同意并退出应用后，Agent 才能用本次返回的 `confirmation_token` 运行 `openbrf-studio update install --confirm TOKEN`。确认只用一次。如果版本、说明或安装包有变化，就要重新确认。
-
-更新只处理官网安装的程序。macOS 与 Windows 在原位置旁保留备份，Linux 通过系统授权安装 DEB。设置 `OPENBRF_NO_UPDATE_CHECK=1` 可跳过桌面启动检查。旧版没有更新命令时，复制官网最新提示词给 Agent 查版本。
+| 文档 | 内容 |
+| --- | --- |
+| [桌面指南](docs/desktop.md) | 系统要求、试穿、迁移、资源检查、修改与回退、快捷键 |
+| [Agent 与 CLI](docs/cli.md) | 命令行、MCP 常驻服务、JSON 接口、更新流程 |
+| [OpenBRF 预览约定](docs/rendering.md) | 坐标、取景、材质查找顺序和预览边界 |
+| [支持更多游戏](docs/games.md) | 接入其他游戏的顺序和前置工作 |
 
 ## 本地开发
 

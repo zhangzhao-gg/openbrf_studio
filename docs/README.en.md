@@ -2,8 +2,8 @@
 
 <p align="center">
   <strong>OpenBRF, rebuilt for modders and agents</strong><br>
-  Try gear on troops and compare animations without launching Mount &amp; Blade: Warband.<br>
-  Give your agent the same selection to trace a uniform back to its meshes, materials and textures.
+  Browse a mod's meshes and textures, try gear on troops and move assets between mods without launching Mount &amp; Blade: Warband.<br>
+  The same program is a CLI and an MCP server, so an agent can query and edit too.
 </p>
 
 <p align="center">
@@ -15,7 +15,7 @@
 
 <p align="center">
   <a href="https://openbrfstudio.okethan.com/en/">Home</a> ·
-  <a href="https://openbrfstudio.okethan.com/en/#download"><strong>Download</strong></a> ·
+  <a href="#downloads"><strong>Download</strong></a> ·
   <a href="https://openbrfstudio.okethan.com/en/#agent"><strong>Agent Skill</strong></a> ·
   <a href="../README.md">中文</a>
 </p>
@@ -23,6 +23,31 @@
 [![Two troops from Ishin no Arashi in the same camera view, with a loadout inspector and a shared animation timeline.](images/troops.webp)](images/troops.webp)
 
 <p align="center"><sub>Two troops from the Ishin no Arashi mod. The current desktop interface is in Simplified Chinese.</sub></p>
+
+## Features
+
+| Feature | What it does |
+| --- | --- |
+| **Troops and gear** | Try on a troop's inventory, swap items, compare two troops and scrub the timeline to spot clipping |
+| **Meshes and textures** | Inspect BRF meshes, LODs, materials and DDS files, or trace a texture back to the materials, items and troops that use it |
+| **Transfer between mods** | Copy gear or actions along with their parts, LODs, materials, textures and animations |
+| **3D tool round trips** | Export skinned meshes and animations as SMD, edit them in Blender or 3ds Max and import them back |
+| **Resource checks** | Find missing materials and textures, damaged archives and helmets that would be misplaced in game |
+| **Safe edits** | Preview each change, back up on confirmation and undo later. Base game files stay read-only |
+
+## Downloads
+
+| OS | Build | Requirements |
+| --- | --- | --- |
+| Windows | [x64 ZIP](https://openbrfstudio.okethan.com/downloads/OpenBRF-Studio-windows-x64.zip) | Windows 10 1809 or later, Direct3D 12 graphics |
+| macOS | [Apple silicon ZIP](https://openbrfstudio.okethan.com/downloads/OpenBRF-Studio-macos-arm64.zip) | macOS 14 or later, Apple silicon |
+| Ubuntu | [x64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.3.0_amd64.deb) · [ARM64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.3.0_arm64.deb) | Ubuntu 24.04 or later, Vulkan graphics |
+
+Unzip and run, no installer needed. [GitHub Releases](https://github.com/zhangzhao-gg/openbrf_studio/releases) carries the same files, which you can check against the [SHA-256 checksums](https://openbrfstudio.okethan.com/downloads/SHA256SUMS).
+
+- This is a preview and its interface is in Simplified Chinese. The Windows and Linux builds had their CLI checked on build machines. Their desktop apps have not been fully tested on physical PCs.
+- The macOS build is not notarized by Apple. If macOS blocks the first launch, allow it in System Settings › Privacy & Security.
+- Bring your own Warband installation and mod files. The desktop app checks for updates at startup and [asks before installing one](cli.md#更新应用).
 
 ## Compare troop loadouts
 
@@ -49,9 +74,7 @@ In the example above, the uniform on the right has five parts. The main mesh and
 - **Work locally.** The clipboard includes program and project paths, selection details, the Skill and a read-only command. Review it with the arrow next to the button before sharing. Studio does not upload the mod.
 - **Query in bulk.** Use the [MCP server](cli.md#常驻服务) to reuse the loaded mod and query troops, equipment and materials in batches. The CLI also works on its own.
 - **Share the instructions.** The [English Skill](https://openbrfstudio.okethan.com/en/SKILL.md) and its [ZIP package](https://openbrfstudio.okethan.com/downloads/openbrf-studio-skill-en.zip) contain no project paths. The agent needs a local copy of Studio and access to the mod.
-- **Transfer assets.** Copy a troop’s equipment, or actions with their animations, between Studio windows. You can also preview a [transfer](cli.md#跨-mod-资源迁移) through the CLI. The item viewer shows each model on its own by default. Open **详情** (Details) to try it on. Item and troop definitions stay untouched.
-- **Round-trip with 3D tools.** Export skinned meshes and animations as SMD, edit them in Blender or 3ds Max, and import them back. Bones are matched by name.
-- **Review edits.** Preview the changes and affected assets before confirming a material reassignment, texture slot change or mesh transform. Confirmed writes back up the archive. Base game assets stay read-only.
+- **Transfer and edit.** An agent can move gear and actions with [transfer](cli.md#跨-mod-资源迁移), and use `edit` to reassign materials, change texture slots or transform meshes. Both return a change list first and write only after you confirm. Item and troop definitions stay untouched.
 
 <details>
 <summary><strong>Reproduce the example from a terminal</strong></summary>
@@ -75,18 +98,6 @@ The same index links `outfit.parts`, `references` and `materials`. The reverse l
 | [![Three armor meshes in their original coordinates](images/armor.webp)](images/armor.webp) | [![Material inspector with shader, texture channels and references](images/material.webp)](images/material.webp) |
 | Shift-click a range or press <kbd>G</kbd> for the whole group. Switch between existing LODs or click a single mesh to isolate it. | Follow a material to its source archive, inspect DDS channels and frames, or see which meshes reference a texture. |
 
-## Downloads
-
-[Get the preview](https://openbrfstudio.okethan.com/en/#download) · [SHA-256 checksums](https://openbrfstudio.okethan.com/downloads/SHA256SUMS) · [Report an issue](https://github.com/zhangzhao-gg/openbrf_studio/issues)
-
-| OS | Build | Tested on |
-| --- | --- | --- |
-| Windows | [x64 ZIP](https://openbrfstudio.okethan.com/downloads/OpenBRF-Studio-windows-x64.zip) | Extract the ZIP and run openbrf-studio.exe. CLI checked on a Windows runner. Desktop testing on a physical PC is pending. |
-| macOS | [Apple silicon ZIP](https://openbrfstudio.okethan.com/downloads/OpenBRF-Studio-macos-arm64.zip) | Tested locally on Apple silicon. The build is not notarized by Apple. |
-| Ubuntu 24.04 | [x64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.3.0_amd64.deb) · [ARM64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.3.0_arm64.deb) | Both architectures built and CLI checked on Ubuntu 24.04. |
-
-Bring your own Warband installation and mod files. The downloads do not include game or mod assets.
-
 ## Build from source
 
 Studio reimplements the core of OpenBRF in Rust and draws previews with wgpu. The desktop window is built with [nsh](https://nsh.dev) on native controls, without a web view. The window and the CLI are one program and share the same parsing, editing and rendering code.
@@ -109,7 +120,3 @@ scripts/check.sh
 The detailed [desktop guide](desktop.md), [CLI reference](cli.md) and [OpenBRF rendering notes](rendering.md) are currently in Chinese. Please include your OS, app version, reproduction steps and expected result when reporting an issue. Remove private paths first.
 
 Thanks to the contributors to OpenBRF and [OpenBRF Redux](https://github.com/Swyter/openbrf-redux). Studio is an independent community project with no affiliation to TaleWorlds.
-
-## Updates
-
-Starting with v0.2.1, the desktop app checks for updates at startup. The agent runs `openbrf-studio update check` once per session, reports both versions and the changes, and waits for your approval each time. Save and quit before installing. If you use an older release, copy the latest agent prompt from the website to check for updates. Set `OPENBRF_NO_UPDATE_CHECK=1` to skip the desktop check.
