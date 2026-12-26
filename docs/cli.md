@@ -22,7 +22,7 @@ openbrf-studio --module . --json troop trp_yuqinbing --set ranged=970
 openbrf-studio --module . --json uses texture pol_torso1_n.dds
 ```
 
-这里的 `970` 是示例 MOD 的夏普斯来福枪编号。`--set` 仅在本次查询中试穿，并不修改库存。用 `view --troop 42` 或 `view --item 18` 可在新窗口定位兵种或物品。`item` 和 `render --item` 的 `--wearer none` 单看模型，`--wearer base` 看基础体型。其他类物品默认单看模型。
+这里的 `970` 是示例 MOD 的夏普斯来福枪编号。`--set` 仅在本次查询中试穿，并不修改库存。用 `view --troop 42` 或 `view --item 18` 可在新窗口定位兵种或物品。`item` 和 `render --item` 的 `--wearer none` 单看模型，`--wearer base` 看基础体型。桌面窗口的 `view --item` 默认单看装备。命令行查询和渲染保留原有默认值，只有其他类物品默认单看模型。
 
 ## 跨 MOD 资源迁移
 

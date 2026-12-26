@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 当前页面的记录与筛选条件
- * [OUTPUT]: 可搜索的资源列表与折叠筛选，选择与右键菜单交给 Model
+ * [OUTPUT]: 分页面搜索提示、资源列表与折叠筛选，选择与右键菜单交给 Model
  * [POS]: 窗口左栏
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -273,7 +273,17 @@ fn filters(model: Model) -> View {
                 .items_center()
                 .gap(px(4.))
                 .child(
-                    text_entry("搜索", "搜索名称、ID 或资源包")
+                    text_entry("搜索", "")
+                        .placeholder(move || {
+                            match page() {
+                                Page::Mesh => "搜索网格、材质或 BRF",
+                                Page::Material => "搜索材质、着色器或贴图",
+                                Page::Texture => "搜索贴图、DDS 或 BRF",
+                                Page::Item => "搜索装备、模型或编号",
+                                Page::Troop => "搜索兵种、阵营或编号",
+                            }
+                            .to_owned()
+                        })
                         .value(move || model.filter.with(|f| f.query.clone()))
                         .flex_1()
                         .h(px(33.))

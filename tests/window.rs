@@ -525,9 +525,7 @@ fn a_troop_hands_over_chosen_equipment(corpus: &Path) {
         .unwrap();
     let view = json!({"page": "troop", "id": troop.index});
     let mut app = start(corpus, Some(view));
-    app.press("label:详情").unwrap();
-    app.wait_for("text:选择要复制的装备…").unwrap();
-    app.press("text:选择要复制的装备…").unwrap();
+    more(&mut app, "编辑与迁移 > 选择要复制的装备…");
     app.press("text:清空").unwrap();
     let body = troop
         .inventory
@@ -600,8 +598,9 @@ fn checks_lead_to_the_record(corpus: &Path) {
         .unwrap()
         .iter()
         .filter(|i| i["type"] == "missing_mesh")
-        .count();
-    assert!(missing > 0);
+        .collect::<Vec<_>>();
+    let first = missing.first().expect("测试 MOD 有缺失的模型");
+    let missing = missing.len();
     let mut app = start(corpus, None);
     more(&mut app, "资源检查");
     app.wait_for("text:深度检查网格、贴图与动画").unwrap();
@@ -610,7 +609,10 @@ fn checks_lead_to_the_record(corpus: &Path) {
     app.press(&format!("text:/模型缺失 · {missing}$/")).unwrap();
     app.wait_for("text:/ → .*↗/").unwrap();
     app.press("text:/ → .*↗/ >> nth=0").unwrap();
-    app.wait_for("id:inspector >> text:护甲 头/身/腿").unwrap();
+    let name = first["model"].as_str().unwrap();
+    app.wait_for(&format!("id:inspector >> text:{name} 未匹配"))
+        .unwrap();
+    app.wait_for("id:inspector >> text:无试穿").unwrap();
     assert!(!app.shows("深度检查网格、贴图与动画"));
 }
 
@@ -738,6 +740,7 @@ fn main() {
         ("import", files_are_imported_and_materials_created),
         ("smd", models_round_trip_as_smd),
         ("actor", actor_controls_are_optional),
+        ("item_tags", equipment_starts_on_its_own),
         ("kit", a_troop_hands_over_chosen_equipment),
         ("brief", the_brief_runs_on_the_command_line),
         ("checks", checks_lead_to_the_record),

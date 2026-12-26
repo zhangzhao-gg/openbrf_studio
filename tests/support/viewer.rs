@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 窗口测试入口、真实 MOD 及可选的战团本体
- * [OUTPUT]: 默认预览、专注模式、分件选择、LOD、筛选与动作栏测试
+ * [OUTPUT]: 默认预览、标签跳转、试穿与 Agent 交接、网格详情和动作栏测试
  * [POS]: 只读桌面浏览回归，由 tests/window.rs 调用
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -29,6 +29,11 @@ pub(super) fn starts_where_the_command_line_points(corpus: &Path) {
     app.wait_for("text:2 个分件").unwrap();
     app.press("label:详情").unwrap();
     app.wait_for("id:inspector >> text:bark_birch").unwrap();
+    assert!(!app.shows("尺寸"));
+    app.press("label:整体范围 · XYZ").unwrap();
+    app.wait_for("id:inspector >> text:尺寸").unwrap();
+    app.press("label:整体范围 · XYZ").unwrap();
+    assert!(!app.shows("尺寸"));
     app.press_key("v").unwrap();
     assert!(!app.screen().matches("id:inspector").unwrap());
     app.press_key("v").unwrap();
@@ -211,4 +216,41 @@ pub(super) fn actor_controls_are_optional(corpus: &Path) {
     app.wait_for("label:播放或暂停动作").unwrap();
     app.press("text:动作").unwrap();
     assert!(!app.screen().matches("label:播放或暂停动作").unwrap());
+}
+
+pub(super) fn equipment_starts_on_its_own(corpus: &Path) {
+    let c = Catalog::open(corpus, None).unwrap();
+    let item = c
+        .roster
+        .items
+        .iter()
+        .find(|i| i.slot == "body" && !c.roster.wearers(i.index).is_empty())
+        .unwrap();
+    let wearer = &c.roster.troops[c.roster.wearers(item.index)[0]];
+    let mut app = start(corpus, Some(json!({"page": "item", "id": item.index})));
+    app.press("label:详情").unwrap();
+    app.wait_for("text:无试穿").unwrap();
+    assert!(!app.shows("穿戴清单"));
+    app.press("text:复制给 Agent").unwrap();
+    let command = format!("item {} --wearer none", item.index);
+    assert!(app.screen().clipboard().unwrap().contains(&command));
+
+    app.press("label:试穿").unwrap();
+    app.press("role:option >> text:基础体型").unwrap();
+    app.wait_for("label:穿戴清单").unwrap();
+    app.press("label:穿戴清单").unwrap();
+    app.wait_for("label:头部").unwrap();
+    app.press("label:穿戴清单").unwrap();
+    app.press("text:复制给 Agent").unwrap();
+    let command = format!("item {} --wearer base", item.index);
+    assert!(app.screen().clipboard().unwrap().contains(&command));
+
+    app.press("label:试穿").unwrap();
+    app.press("role:option >> text:无试穿").unwrap();
+    assert!(!app.shows("穿戴清单"));
+    app.press(&format!("id:inspector >> text:{} >> nth=0", wearer.name))
+        .unwrap();
+    app.wait_for(&format!("id:inspector >> text:{}", wearer.id))
+        .unwrap();
+    app.wait_for("label:头部").unwrap();
 }

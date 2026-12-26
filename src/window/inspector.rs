@@ -1,11 +1,10 @@
 /*
  * [INPUT]: 当前选择、穿戴方案与资源库
- * [OUTPUT]: 属性、换装、材质通道和使用位置
+ * [OUTPUT]: 属性、换装、材质通道、可跳转的关联标签与折叠分组
  * [POS]: 窗口右栏
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 use super::{
-    commands::Command,
     editor,
     filter::{Page, exists, kind_name, slot_name},
     mesh,
@@ -18,7 +17,6 @@ use crate::{
 };
 use nsh_base::{SelectItem, theme};
 use nsh_core::{element::ImageSrc, prelude::*};
-use std::sync::Arc;
 
 const SLOTS: [&str; 9] = [
     "head", "body", "hands", "feet", "melee", "ranged", "ammo", "shield", "horse",
@@ -30,6 +28,7 @@ pub fn fact(label: &str, value: String) -> View {
         .flex_row()
         .justify_between()
         .gap(px(12.))
+        .tooltip(hint(&value))
         .child(muted(label.to_owned()))
         .child(
             text(value)
@@ -44,6 +43,7 @@ pub fn link(label: String, press: impl Fn() + 'static) -> View {
     view()
         .py(px(3.))
         .role(AccessibilityRole::Link)
+        .tooltip(hint(&label))
         .on_press(press)
         .hover(|s| s.opacity(0.75))
         .child(
@@ -106,7 +106,11 @@ fn thumbnail(c: &Library, id: usize) -> View {
         .justify_center()
         .bg(move || theme().background)
         .child(dynamic(move || {
-            shown.get().map(|src| image(src).size(px(36.)))
+            shown.get().map(|src| {
+                image(src)
+                    .size(px(36.))
+                    .object_fit(nsh_core::ResizeMode::Contain)
+            })
         }))
 }
 
@@ -173,35 +177,108 @@ pub fn channels(model: Model, c: &Library, source: usize, material: &Material) -
     list
 }
 
-/// 一组可以跳转的记录，先列出前几项，按需展开其余。
-pub fn records(title: String, rows: Vec<(String, usize)>, model: Model, page: Page) -> View {
+/// 标签只显示名称，同名记录可悬停核对编号。
+fn tag(model: Model, page: Page, name: String, id: usize) -> View {
+    view()
+        .role(AccessibilityRole::Link)
+        .tooltip(hint(&format!("{name}  ·  #{id}")))
+        .max_w_full()
+        .px(px(8.))
+        .py(px(5.))
+        .rounded(px(6.))
+        .bg(move || theme().secondary)
+        .hover(|s| {
+            s.bg(move || theme().accent)
+                .text_color(move || theme().primary)
+        })
+        .active(|s| s.opacity(0.75))
+        .on_press(move || model.go(page, Some(id)))
+        .child(text(name).text_xs().number_of_lines(1).flex_shrink(1.))
+}
+
+/// 短名称同行排列，长列表分批展开，避免一次构建几千个标签。
+fn tags(rows: Vec<(String, usize)>, model: Model, page: Page) -> View {
     const STEP: usize = 8;
     let count = rows.len();
     let shown = signal(STEP);
-    let rows = stored(Arc::new(rows));
     view()
-        .child(muted(format!("{title} {count}")).mt(px(4.)))
+        .flex_row()
+        .flex_wrap()
+        .gap(px(5.))
         .child(each(
-            move || {
-                let rows = rows.get();
-                rows.iter().take(shown.get()).cloned().collect::<Vec<_>>()
-            },
+            move || rows.iter().take(shown.get()).cloned().collect::<Vec<_>>(),
             |row| row.1,
             move |row, _| {
                 let (name, id) = untracked(|| row.get());
-                link(name, move || model.go(page, Some(id)))
+                tag(model, page, name, id)
             },
         ))
         .child(when(
-            move || shown.get() < count,
+            move || count > STEP,
             move || {
-                action(
-                    move || format!("显示更多，另有 {} 项", count - shown.get().min(count)),
-                    || false,
-                    move || shown.update(|n| *n += STEP * 5),
-                )
+                view()
+                    .role(AccessibilityRole::Button)
+                    .h(px(26.))
+                    .px(px(7.))
+                    .justify_center()
+                    .rounded(px(6.))
+                    .hover(|s| s.bg(move || theme().secondary))
+                    .on_press(move || {
+                        shown.update(|n| *n = if *n >= count { STEP } else { *n + STEP * 5 })
+                    })
+                    .child(
+                        text(move || {
+                            if shown.get() >= count {
+                                "收起".into()
+                            } else {
+                                format!("+{} 更多", count - shown.get())
+                            }
+                        })
+                        .text_xs()
+                        .text_color(move || theme().primary),
+                    )
             },
         ))
+}
+
+pub fn records(title: String, rows: Vec<(String, usize)>, model: Model, page: Page) -> View {
+    view()
+        .mt(px(6.))
+        .gap(px(7.))
+        .child(muted(format!("{title}  ·  {}", rows.len())))
+        .child(tags(rows, model, page))
+}
+
+pub fn disclosure(
+    title: &'static str,
+    count: Option<usize>,
+    open: Signal<bool>,
+    content: impl Fn() -> View + 'static,
+) -> View {
+    view()
+        .mt(px(4.))
+        .gap(px(5.))
+        .child(rule())
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(6.))
+                .h(px(30.))
+                .role(AccessibilityRole::Button)
+                .label(title)
+                .accessibility_state(move || AccessibilityState {
+                    expanded: Some(open.get()),
+                    ..Default::default()
+                })
+                .on_press(move || open.update(|v| *v = !*v))
+                .hover(|s| s.text_color(move || theme().primary))
+                .child(text(move || if open.get() { "▾" } else { "▸" }).text_xs())
+                .child(text(title).text_sm().font_weight(FontWeight::SEMIBOLD))
+                .child(view().flex_1())
+                .child(muted(count.map(|n| n.to_string()).unwrap_or_default()).tabular_nums()),
+        )
+        .child(when(move || open.get(), content))
 }
 
 /// 反查得到的材质、网格、物品与兵种。
@@ -223,12 +300,17 @@ pub fn usage(model: Model, c: &Library, kind: Reference, name: &str) -> View {
         if rows.is_empty() || page == model.page.get() {
             continue;
         }
+        let expanded = signal(none && rows.len() <= 12);
         none = false;
+        let count = rows.len();
         let rows = rows.iter().map(|row| {
             let id = row["index"].as_u64().unwrap_or_default() as usize;
             (row["name"].as_str().unwrap_or_default().to_owned(), id)
         });
-        list = list.child(records(title.to_owned(), rows.collect(), model, page));
+        let rows = rows.collect::<Vec<_>>();
+        list = list.child(disclosure(title, Some(count), expanded, move || {
+            tags(rows.clone(), model, page)
+        }));
     }
     list.child(muted(
         if none {
@@ -275,12 +357,15 @@ fn troop(model: Model, c: &Library, id: usize) -> View {
     view()
         .gap(px(6.))
         .child(muted(t.id.clone()))
-        .child(fact(
-            "阵营",
-            faction.map_or("无".into(), |f| f.name.clone()),
-        ))
-        .child(fact("等级", t.level.to_string()))
-        .child(fact("体型", skin.unwrap_or("未知".into())))
+        .child(
+            text(format!(
+                "{}  ·  Lv.{}  ·  {}",
+                faction.map_or("无阵营", |f| f.name.as_str()),
+                t.level,
+                skin.as_deref().unwrap_or("未知体型")
+            ))
+            .text_sm(),
+        )
         .child(tools.child(action(
             "还原".to_owned(),
             || false,
@@ -292,11 +377,6 @@ fn troop(model: Model, c: &Library, id: usize) -> View {
                 });
             },
         )))
-        .child(action(
-            "选择要复制的装备…".to_owned(),
-            || true,
-            move || model.run(Command::Kit),
-        ))
 }
 
 fn body_name(name: &str) -> String {
@@ -329,40 +409,37 @@ fn item(model: Model, c: &Library, id: usize) -> View {
         .enumerate()
         .map(|(i, s)| SelectItem::new(i.to_string(), body_name(&s.name)))
         .collect();
-    let mut body = view()
-        .gap(px(6.))
-        .child(muted(it.id.clone()))
-        .child(fact("类型", kind_name(it.kind).into()))
-        .child(fact("价格", it.price.to_string()))
-        .child(fact("重量", format!("{:.2}", it.weight)))
-        .child(fact(
-            "护甲 头/身/腿",
-            it.armor.map(|v| v.to_string()).join(" / "),
+    let mut body = view().gap(px(6.)).child(muted(it.id.clone())).child(
+        text(format!(
+            "{}  ·  {:.2} kg  ·  {} 第纳尔",
+            kind_name(it.kind),
+            it.weight,
+            it.price
         ))
-        .child(super::widgets::field(
-            "试穿",
-            choice(
-                "试穿",
-                move || names.get(),
-                move || {
-                    model.outfit.with(|s| match (s.bare, s.wearer) {
-                        (Some(true), _) => "none".to_owned(),
-                        (_, Some(id)) => id.to_string(),
-                        _ => "base".to_owned(),
-                    })
-                },
-                true,
-                move |next| {
-                    let wearer = next.parse().ok();
-                    let bare = next == "none";
-                    model.dress(|s| {
-                        (s.bare, s.wearer, s.skin) = (Some(bare), wearer, None);
-                        s.overrides.clear();
-                    });
-                    model.frame(0.);
-                },
-            ),
+        .text_sm(),
+    );
+    if it.armor != [0; 3] {
+        body = body.child(fact(
+            "护甲  头 / 身 / 腿",
+            it.armor.map(|v| v.to_string()).join(" / "),
         ));
+    }
+    body = body.child(super::widgets::field(
+        "试穿",
+        choice(
+            "试穿",
+            move || names.get(),
+            move || {
+                model.outfit.with(|s| match (s.bare, s.wearer) {
+                    (Some(true), _) => "none".to_owned(),
+                    (_, Some(id)) => id.to_string(),
+                    _ => "base".to_owned(),
+                })
+            },
+            true,
+            move |next| model.try_on(next),
+        ),
+    ));
     if bodies.len() > 1 && model.outfit.with(|s| s.bare != Some(true)) {
         let current = c.outfit(&model.outfit.get()).map_or(0, |o| o.skin);
         let bodies = stored(bodies);
@@ -395,13 +472,27 @@ fn item(model: Model, c: &Library, id: usize) -> View {
                     .text_sm()
                     .text_color(move || theme().destructive),
             );
-        }
-        for &id in &m.parts {
-            parts = parts.child(link(c.meshes[id].record.name.clone(), move || {
-                model.go(Page::Mesh, Some(id));
-            }));
+        } else {
+            let rows = m
+                .parts
+                .iter()
+                .map(|&id| (c.meshes[id].record.name.clone(), id))
+                .collect();
+            parts = parts.child(tags(rows, model, Page::Mesh));
         }
         body = body.child(parts);
+    }
+    if !wearers.is_empty() {
+        let users = wearers
+            .into_iter()
+            .map(|i| (c.roster.troops[i].name.clone(), i))
+            .collect();
+        body = body.child(records(
+            "库存含此物品的兵种".into(),
+            users,
+            model,
+            Page::Troop,
+        ));
     }
     body
 }
@@ -412,11 +503,7 @@ fn equipment(model: Model, c: &Library, plan: &crate::warband::Outfit) -> View {
     let sure = selection
         .troop
         .map_or(&[][..], |i| &c.roster.troops[i].guaranteed);
-    let mut worn = section(if selection.overrides.is_empty() {
-        "穿戴清单"
-    } else {
-        "穿戴清单 · 临时试穿"
-    });
+    let mut worn = view().gap(px(6.));
     for slot in SLOTS {
         let required = sure.contains(&slot);
         let mut own = plan.choices.get(slot).cloned().unwrap_or_default();
@@ -462,15 +549,20 @@ fn equipment(model: Model, c: &Library, plan: &crate::warband::Outfit) -> View {
                 },
             )));
         if let Some(id) = current {
-            row = row.child(
+            let it = &c.roster.items[id];
+            row = row.tooltip(hint(&format!("{} · #{}", it.id, id))).child(
                 action(
                     "↗".to_owned(),
                     || false,
                     move || model.go(Page::Item, Some(id)),
                 )
+                .w(px(30.))
+                .px(px(0.))
                 .label(format!("打开{}详情", slot_name(slot)))
                 .tooltip(hint("打开装备详情")),
             );
+        } else {
+            row = row.child(view().w(px(30.)));
         }
         worn = worn.child(row);
     }
@@ -480,7 +572,7 @@ fn equipment(model: Model, c: &Library, plan: &crate::warband::Outfit) -> View {
     worn
 }
 
-fn outfit(model: Model, c: &Library) -> View {
+fn outfit(model: Model, c: &Library, kit_open: Signal<bool>, meshes_open: Signal<bool>) -> View {
     let selection = model.outfit.get();
     let Ok(plan) = c.outfit(&selection) else {
         return view();
@@ -488,14 +580,6 @@ fn outfit(model: Model, c: &Library) -> View {
     let mut body = view().gap(px(6.));
     if let Some(id) = selection.troop {
         body = body.child(troop(model, c, id));
-    }
-    if let Some(id) = selection.item {
-        body = body.child(item(model, c, id));
-    }
-    if !plan.bare {
-        body = body.child(equipment(model, c, &plan));
-    }
-    if let Some(id) = selection.troop {
         let next = c.roster.troops[id].upgrades.iter();
         let next = next.filter_map(|&i| Some((c.roster.troops.get(i)?.name.clone(), i)));
         let next: Vec<_> = next.collect();
@@ -504,16 +588,18 @@ fn outfit(model: Model, c: &Library) -> View {
         }
     }
     if let Some(id) = selection.item {
-        let users = c.roster.wearers(id).into_iter();
-        let users: Vec<_> = users
-            .map(|i| (c.roster.troops[i].name.clone(), i))
-            .collect();
-        body = body.child(records(
-            "库存含此物品的兵种".into(),
-            users,
-            model,
-            Page::Troop,
-        ));
+        body = body.child(item(model, c, id));
+        // 单看装备时默认模型已列出分件，只有额外的镜像分件需要另列。
+        if plan.bare
+            && plan.parts.iter().all(|p| {
+                c.roster.items[id]
+                    .models
+                    .iter()
+                    .any(|m| m.parts.contains(&p.mesh))
+            })
+        {
+            return body;
+        }
     }
     let mut parts: Vec<(String, usize)> = vec![];
     for part in &plan.parts {
@@ -521,7 +607,29 @@ fn outfit(model: Model, c: &Library) -> View {
             parts.push((c.meshes[part.mesh].record.name.clone(), part.mesh));
         }
     }
-    body.child(records("预览中的网格".into(), parts, model, Page::Mesh))
+    if !plan.bare {
+        let title = if selection.overrides.is_empty() {
+            "穿戴清单"
+        } else {
+            "穿戴清单 · 临时试穿"
+        };
+        let c = c.clone();
+        body = body.child(disclosure(
+            title,
+            Some(plan.worn.len()),
+            kit_open,
+            move || equipment(model, &c, &plan),
+        ));
+    }
+    if !parts.is_empty() {
+        body = body.child(disclosure(
+            "预览中的网格",
+            Some(parts.len()),
+            meshes_open,
+            move || tags(parts.clone(), model, Page::Mesh),
+        ));
+    }
+    body
 }
 
 fn texture(model: Model, c: &Library, id: usize) -> View {
@@ -595,6 +703,11 @@ fn material(model: Model, c: &Library, id: usize) -> View {
 }
 
 pub fn inspector(model: Model) -> View {
+    // 切换试穿装备时保留用户展开的分组，兵种页默认显示穿戴。
+    let troop_kit = signal(true);
+    let item_kit = signal(false);
+    let meshes = signal(false);
+    let bounds = signal(false);
     let content = move || {
         if model.editing.get() {
             return editor::view(model);
@@ -610,10 +723,11 @@ pub fn inspector(model: Model) -> View {
             return view();
         }
         match page {
-            Page::Mesh => mesh::view(model, c, &chosen),
+            Page::Mesh => mesh::view(model, c, &chosen, bounds),
             Page::Material => material(model, c, id),
             Page::Texture => texture(model, c, id),
-            Page::Item | Page::Troop => outfit(model, c),
+            Page::Item => outfit(model, c, item_kit, meshes),
+            Page::Troop => outfit(model, c, troop_kit, meshes),
         }
     };
     view()

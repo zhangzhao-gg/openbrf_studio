@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 用户选择的 MOD、页面、筛选条件、试穿改动与尚未写入的修改
- * [OUTPUT]: 列表行、侧栏状态、当前选择与装配好的舞台
+ * [OUTPUT]: 列表行、侧栏状态、默认单独展示的装备与可选试穿舞台
  * [POS]: 管理界面状态与后台装配，浏览操作见 model/browse.rs
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -490,7 +490,7 @@ impl Model {
 
     fn choose(self, next: Selection, keep: bool) {
         let page = untracked(|| self.page.get());
-        let outfit = next.current.map(|id| self.wear(page, id));
+        let outfit = next.current.map(|id| Self::wear(page, id));
         batch(|| {
             self.editing.set(false);
             self.draft.set(Draft::default());
@@ -516,29 +516,28 @@ impl Model {
         self.show(keep);
     }
 
-    fn wear(self, page: Page, id: usize) -> Outfit {
-        let mut outfit = Outfit {
+    fn wear(page: Page, id: usize) -> Outfit {
+        Outfit {
             hand: "auto".into(),
+            troop: (page == Page::Troop).then_some(id),
+            item: (page == Page::Item).then_some(id),
+            bare: (page == Page::Item).then_some(true),
             ..Default::default()
-        };
-        match (page, self.current()) {
-            (Page::Troop, _) => outfit.troop = Some(id),
-            (Page::Item, Some(c)) => {
-                outfit.item = Some(id);
-                // 默认由携带该物品并穿着身体装备的兵种试穿
-                let bare = c.roster.items[id].slot == "other";
-                outfit.bare = Some(bare);
-                let dressed = |i: &usize| c.roster.items.get(*i).is_some_and(|i| i.slot == "body");
-                let carrier = c
-                    .roster
-                    .troops
-                    .iter()
-                    .find(|t| t.inventory.contains(&id) && t.inventory.iter().any(dressed));
-                outfit.wearer = carrier.filter(|_| !bare).map(|t| t.index);
-            }
-            _ => {}
         }
-        outfit
+    }
+
+    /// 从单件切换到整个人物时，等新场景装配完成再重新取景。
+    pub fn try_on(self, wearer: &str) {
+        self.outfit.update(|s| {
+            s.bare = Some(wearer == "none");
+            s.wearer = wearer.parse().ok();
+            s.skin = None;
+            s.overrides.clear();
+        });
+        self.picked.set(None);
+        self.mounted.set(false);
+        self.angle.set(0.);
+        self.show(false);
     }
 
     /// 改变穿戴并保留镜头和动作进度。

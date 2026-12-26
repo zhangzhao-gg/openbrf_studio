@@ -1,12 +1,12 @@
 /*
  * [INPUT]: 选中的网格、材质定义和精度层级
- * [OUTPUT]: 组合统计、精度与分件切换、材质来源和使用位置
+ * [OUTPUT]: 双列统计、可折叠的 XYZ 坐标表、精度与分件切换、材质来源和使用位置
  * [POS]: 右栏的网格浏览与分件检查
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 use super::{
     filter::Page,
-    inspector::{channels, fact, link, origin, records, section, usage},
+    inspector::{channels, disclosure, fact, link, origin, records, section, usage},
     model::{Library, Model},
     selection::Selection,
     widgets::{action, choice, field, hint, muted},
@@ -33,7 +33,59 @@ fn extent(c: &Library, ids: &[usize]) -> Option<([f32; 3], [f32; 3])> {
         })
 }
 
-pub fn view(model: Model, c: &Library, chosen: &Selection) -> View {
+fn stat(label: &str, value: impl ToString) -> View {
+    nsh_core::prelude::view()
+        .flex_1()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .bg(move || theme().background)
+        .rounded(px(6.))
+        .px(px(9.))
+        .h(px(34.))
+        .child(muted(label.to_owned()))
+        .child(
+            text(value.to_string())
+                .text_sm()
+                .tabular_nums()
+                .font_weight(FontWeight::SEMIBOLD),
+        )
+}
+
+fn coordinates(min: [f32; 3], max: [f32; 3]) -> View {
+    let line = |title: &str, values: [String; 3]| {
+        let mut row = nsh_core::prelude::view()
+            .flex_row()
+            .items_center()
+            .child(muted(title.to_owned()).w(px(36.)));
+        for value in values {
+            row = row.child(
+                text(value)
+                    .text_xs()
+                    .text_right()
+                    .tabular_nums()
+                    .flex_1()
+                    .selectable(true),
+            );
+        }
+        row
+    };
+    let mix = |f: fn(f32, f32) -> f32| std::array::from_fn(|i| f(min[i], max[i]));
+    let mut table = nsh_core::prelude::view()
+        .gap(px(5.))
+        .child(line("", ["X", "Y", "Z"].map(str::to_owned)));
+    for (title, values) in [
+        ("尺寸", mix(|a, b| b - a)),
+        ("中心", mix(|a, b| (a + b) / 2.)),
+        ("最小", min),
+        ("最大", max),
+    ] {
+        table = table.child(line(title, values.map(|v| format!("{v:.4}"))));
+    }
+    table
+}
+
+pub fn view(model: Model, c: &Library, chosen: &Selection, bounds: Signal<bool>) -> View {
     let row = nsh_core::prelude::view;
     let ids = &chosen.ids;
     let Some(id) = chosen.current else {
@@ -54,41 +106,44 @@ pub fn view(model: Model, c: &Library, chosen: &Selection) -> View {
         body.child(fact("资源包", source.file.clone()))
             .child(muted(origin(source)))
     };
+    body = body.child(
+        row()
+            .flex_row()
+            .gap(px(6.))
+            .child(stat("顶点", sum(|m| m.vertices)))
+            .child(stat("三角面", sum(|m| m.triangles))),
+    );
     if many {
         let materials: BTreeSet<_> = ids
             .iter()
             .map(|&i| c.meshes[i].record.material.to_lowercase())
             .collect();
-        body = body
-            .child(fact("已选分件", ids.len().to_string()))
-            .child(fact("合计三角面", sum(|m| m.triangles).to_string()))
-            .child(fact("合计顶点", sum(|m| m.vertices).to_string()))
-            .child(fact("材质名", materials.len().to_string()));
+        body = body.child(
+            row()
+                .flex_row()
+                .gap(px(6.))
+                .child(stat("已选分件", ids.len()))
+                .child(stat("材质名", materials.len())),
+        );
     } else {
-        body = body
-            .child(fact("三角面", r.triangles.to_string()))
-            .child(fact("顶点", r.vertices.to_string()))
-            .child(fact("位置点", r.points.to_string()));
-        if r.morphs > 0 {
-            body = body.child(fact("形变帧", r.morphs.to_string()));
-        }
+        let mut extra = vec![format!("位置点 {}", r.points)];
         if r.bones > 0 {
-            body = body.child(fact("蒙皮骨骼", r.bones.to_string()));
+            extra.push(format!("蒙皮骨骼 {}", r.bones));
         }
+        if r.morphs > 0 {
+            extra.push(format!("形变帧 {}", r.morphs));
+        }
+        body = body.child(muted(extra.join("  ·  ")));
     }
     if let Some((min, max)) = extent(c, ids) {
-        let show = |v: [f32; 3]| v.map(|v| format!("{v:.3}")).join("  ");
-        let mix = |f: fn(f32, f32) -> f32| std::array::from_fn(|i| f(min[i], max[i]));
-        body = body
-            .child(section(if many {
-                "整体范围 · XYZ"
-            } else {
-                "空间范围 · XYZ"
-            }))
-            .child(fact("尺寸", show(mix(|a, b| b - a))))
-            .child(fact("中心", show(mix(|a, b| (a + b) / 2.))))
-            .child(fact("最小", show(min)))
-            .child(fact("最大", show(max)));
+        let title = if many {
+            "整体范围 · XYZ"
+        } else {
+            "空间范围 · XYZ"
+        };
+        body = body.child(disclosure(title, None, bounds, move || {
+            coordinates(min, max)
+        }));
     }
     if let Some(control) = levels(model, c, chosen) {
         body = body.child(control);
@@ -97,27 +152,27 @@ pub fn view(model: Model, c: &Library, chosen: &Selection) -> View {
         let name = |i: usize| format!("{}  #{i}", c.meshes[i].record.name);
         let parts = ids.iter().map(|&i| SelectItem::new(i.to_string(), name(i)));
         let parts = stored(parts.collect::<Vec<_>>());
-        body = body
-            .child(field(
-                "当前分件",
-                choice(
-                    "当前分件",
-                    move || parts.get(),
-                    move || id.to_string(),
-                    true,
-                    move |next| {
-                        if let Ok(id) = next.parse() {
-                            model.focus(id);
-                        }
-                    },
-                ),
-            ))
-            .child(
-                row().flex_row().child(
-                    action("仅看当前".to_owned(), || false, move || model.isolate())
-                        .tooltip(hint("仅保留当前分件，恢复单件编辑（Esc）")),
-                ),
-            );
+        let picker = choice(
+            "当前分件",
+            move || parts.get(),
+            move || id.to_string(),
+            true,
+            move |next| {
+                if let Ok(id) = next.parse() {
+                    model.focus(id);
+                }
+            },
+        );
+        let isolate = action("仅看当前".to_owned(), || false, move || model.isolate())
+            .tooltip(hint("仅保留当前分件，恢复单件编辑（Esc）"));
+        body = body.child(
+            row()
+                .flex_row()
+                .gap(px(6.))
+                .items_center()
+                .child(row().flex_1().tooltip(hint("当前分件")).child(picker))
+                .child(isolate),
+        );
     }
     body = body.child(material(model, c, id));
     let uses = c.roster.items.iter().filter(|it| {
