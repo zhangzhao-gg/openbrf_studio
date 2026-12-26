@@ -94,7 +94,7 @@ pub enum Action {
     Render(Box<render::Render>),
     /// 预览修改或按确认令牌写回带备份的 MOD 资源包
     Edit(edit::Edit),
-    /// 资源操作 JSON。默认只预览，--apply 携带刚返回的 token
+    /// 资源与动作迁移的 JSON 请求。默认只预览，--apply 携带刚返回的 token
     Transfer {
         #[arg(long)]
         request: String,

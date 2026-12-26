@@ -6,6 +6,7 @@
  */
 mod actions;
 mod face;
+pub(crate) use actions::Table as ActionTable;
 pub use actions::{Action, Sequence};
 pub use face::Shape;
 mod outfit;

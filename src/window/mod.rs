@@ -17,6 +17,7 @@ mod inspector;
 mod kit;
 mod mesh;
 mod model;
+mod motions;
 mod selection;
 mod stage;
 mod transfer;
@@ -144,6 +145,12 @@ const ACTIONS: [(&str, &str); 26] = [
     ("ride_3", "快跑"),
     ("ride_4", "冲刺"),
 ];
+
+/// 常用动作显示中文名和原名，其余只有原名。
+fn action_title(name: &str) -> String {
+    let known = ACTIONS.iter().find(|(key, _)| *key == name);
+    known.map_or(name.to_owned(), |(_, title)| format!("{title}  {name}"))
+}
 
 /// 常用动作在前并使用中文名，其余按动作表列出。
 fn action_items(names: &[String]) -> Vec<SelectItem> {

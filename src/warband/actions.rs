@@ -1,7 +1,7 @@
 /*
  * [INPUT]: actions.txt 中的动作段和 BRF 动画索引
- * [OUTPUT]: Action 对应的时长、时间范围和可用片段
- * [POS]: 角色预览的动作解析层
+ * [OUTPUT]: Action 对应的时长、时间范围和可用片段，以及保留原文的动作表
+ * [POS]: 角色预览的动作解析层，动作迁移也由此读写
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 use super::tables::read;
@@ -31,7 +31,8 @@ fn parse(text: &str, lookup: &HashMap<String, usize>) -> Result<Vec<Action>> {
     for _ in 0..total {
         let mut head = lines.next().context("缺少动作头")?.split_whitespace();
         let name = head.next().context("缺少动作名")?.into();
-        let count = head.nth(2).context("缺少动作变体数")?.parse::<usize>()?;
+        // 骑砍 1 的动作头比战团少一列标志，变体数都在最后
+        let count = head.last().context("缺少动作变体数")?.parse::<usize>()?;
         let mut variants = vec![];
         for _ in 0..count {
             let mut row = lines.next().context("缺少动作变体")?.split_whitespace();
@@ -53,6 +54,119 @@ fn parse(text: &str, lookup: &HashMap<String, usize>) -> Result<Vec<Action>> {
     }
     Ok(result)
 }
+/// 一个动作在表中的行。首行是动作头，其余是变体。
+pub(crate) struct Block {
+    pub name: String,
+    pub lines: Vec<String>,
+}
+
+impl Block {
+    /// 每个变体引用的动画名，可以就地改写。
+    pub fn rename(&mut self, new: impl Fn(&str) -> Option<String>) {
+        for line in &mut self.lines[1..] {
+            let mut words = line.split_whitespace();
+            let (Some(seconds), Some(old)) = (words.next(), words.next()) else {
+                continue;
+            };
+            if let Some(new) = new(old) {
+                // 只换第二列，其余空白和数字保持原样
+                let after = line.find(seconds).unwrap_or(0) + seconds.len();
+                let start = after + line[after..].find(old).unwrap_or(0);
+                let end = start + old.len();
+                line.replace_range(start..end, &new);
+            }
+        }
+    }
+
+    /// 骑砍 1 的动作头是名称、标志、变体数，战团在标志后多一列主标志。
+    pub fn columns(&self) -> usize {
+        self.lines[0].split_whitespace().count()
+    }
+}
+
+/// 逐行保留原文的动作表。编译后的脚本按顺序号引用动作，所以同名动作在原位替换，
+/// 新动作只加在末尾。
+pub(crate) struct Table {
+    total: String,
+    pub blocks: Vec<Block>,
+    tail: String,
+    end: &'static str,
+}
+
+impl Table {
+    pub fn parse(bytes: &[u8]) -> Result<Self> {
+        let text = std::str::from_utf8(bytes).context("actions.txt 含有非 UTF-8 文字")?;
+        let end = if text.contains("\r\n") { "\r\n" } else { "\n" };
+        let mut rest = text;
+        let mut line = || -> Result<String> {
+            loop {
+                ensure!(!rest.is_empty(), "actions.txt 不完整");
+                let (head, tail) = rest.split_once('\n').unwrap_or((rest, ""));
+                rest = tail;
+                let head = head.strip_suffix('\r').unwrap_or(head);
+                if !head.trim().is_empty() {
+                    return Ok(head.to_owned());
+                }
+            }
+        };
+        let total = line()?;
+        let mut blocks = vec![];
+        for _ in 0..total.trim().parse::<usize>().context("动作总数无效")? {
+            let head = line()?;
+            let mut words = head.split_whitespace();
+            let name = words.next().context("缺少动作名")?.to_owned();
+            let count: usize = words.last().context("缺少动作变体数")?.parse()?;
+            let mut lines = vec![head];
+            for _ in 0..count {
+                lines.push(line()?);
+            }
+            blocks.push(Block { name, lines });
+        }
+        Ok(Self {
+            total,
+            blocks,
+            tail: rest.to_owned(),
+            end,
+        })
+    }
+
+    /// 放入一个动作，返回是否替换了同名动作。
+    pub fn put(&mut self, mut block: Block) -> Result<bool> {
+        if let Some(columns) = self.blocks.first().map(Block::columns) {
+            let mut words: Vec<_> = block.lines[0].split_whitespace().collect();
+            match (words.len(), columns) {
+                (4, 3) => drop(words.remove(2)),
+                (3, 4) => words.insert(2, "0"),
+                (a, b) => ensure!(a == b, "动作头的列数不同，无法迁移 {}", block.name),
+            }
+            if block.columns() != columns {
+                block.lines[0] = format!(" {}", words.join(" "));
+            }
+        }
+        let same = |b: &&mut Block| b.name == block.name;
+        if let Some(old) = self.blocks.iter_mut().find(same) {
+            *old = block;
+            return Ok(true);
+        }
+        self.blocks.push(block);
+        let count = self.blocks.len().to_string();
+        let old = self.total.trim().to_owned();
+        self.total = self.total.replacen(&old, &count, 1);
+        Ok(false)
+    }
+
+    pub fn bytes(&self) -> Vec<u8> {
+        let lines = std::iter::once(&self.total).chain(self.blocks.iter().flat_map(|b| &b.lines));
+        let mut out = String::new();
+        for line in lines {
+            out.push_str(line);
+            out.push_str(self.end);
+        }
+        out.push_str(&self.tail);
+        out.into_bytes()
+    }
+}
+
 pub(super) fn load(root: &Path, animations: &[Entry<Animation>]) -> Result<Vec<Action>> {
     let path = root.join("actions.txt");
     if !path.is_file() {
