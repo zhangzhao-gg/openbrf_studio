@@ -1,6 +1,6 @@
 [package]
 name = "openbrf-studio"
-version = "0.2.2"
+version = "0.3.0"
 edition = "2024"
 description = "Warband resource studio for people and agents"
 publish = false

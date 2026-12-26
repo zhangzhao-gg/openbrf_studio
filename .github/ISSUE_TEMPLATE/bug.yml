@@ -6,7 +6,7 @@ body:
     attributes:
       label: 版本与系统
       description: 运行 openbrf-studio --version 查看版本
-      placeholder: 0.2.2，Windows 11
+      placeholder: 0.3.0，Windows 11
     validations:
       required: true
   - type: input

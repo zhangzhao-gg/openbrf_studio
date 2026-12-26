@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://openbrfstudio.okethan.com/#download"><img src="docs/badges/preview.svg" alt="预览版 v0.2.2"></a>
+  <a href="https://openbrfstudio.okethan.com/#download"><img src="docs/badges/preview.svg" alt="预览版 v0.3.0"></a>
   <a href="https://openbrfstudio.okethan.com/#download"><img src="docs/badges/desktop.svg" alt="Windows、macOS、Linux"></a>
   <a href="#本地开发"><img src="docs/badges/stack.svg" alt="Rust、nsh、wgpu"></a>
   <a href="docs/cli.md"><img src="docs/badges/agent.svg" alt="Agent Skill 和 JSON CLI"></a>
@@ -50,7 +50,7 @@
 - **交给本机 Agent**　桌面端会复制 Skill、程序和项目路径、当前选择及一条只读命令。无需导出 BRF 或上传游戏文件。粘贴前可点按钮旁的箭头检查内容。
 - **连续查询**　Agent 通过 [MCP 常驻服务](docs/cli.md#常驻服务) 复用已加载的 MOD，批量查询兵种、装备和材质，也可以直接用 CLI。
 - **分享给协作者**　使用不含个人路径的 [通用 Skill](skills/openbrf-studio/SKILL.md) 或 [下载 Skill 包](https://openbrfstudio.okethan.com/downloads/openbrf-studio-skill.zip)。接收方需要本机程序和对 MOD 的访问权限。
-- **迁移资源**　开发版支持在两个 Studio 窗口间完整复制装备，或复制动作及其动画，也可让 Agent 用 [transfer](docs/cli.md#跨-mod-资源迁移) 预览分件、已有 LOD、材质、贴图和动作表的变更。装备页默认单看模型，可在「详情」中选择试穿。
+- **迁移资源**　支持在两个 Studio 窗口间完整复制装备，或复制动作及其动画，也可让 Agent 用 [transfer](docs/cli.md#跨-mod-资源迁移) 预览分件、已有 LOD、材质、贴图和动作表的变更。装备页默认单看模型，可在「详情」中选择试穿。
 - **与三维软件往返**　蒙皮模型和动画可导出为 SMD，在 Blender 或 3ds Max 中修改后再导入，骨骼按名称对应。
 - **确认修改**　Agent 可以替换已有材质引用、调整贴图通道或变换网格。先预览差异和受影响对象，确认后才写入并备份。游戏本体只读。
 
@@ -84,9 +84,9 @@ openbrf-studio --module . --json uses texture pol_torso1_n.dds
 
 | 平台 | 安装包 | 验证范围 |
 | --- | --- | --- |
-| Windows | [x64 ZIP](https://openbrfstudio.okethan.com/downloads/OpenBRF-Studio-windows-x64.zip) | 完整解压，需 WebView2。在 Windows 构建环境验证命令行，桌面交互待实机验证。 |
+| Windows | [x64 ZIP](https://openbrfstudio.okethan.com/downloads/OpenBRF-Studio-windows-x64.zip) | 解压后打开 openbrf-studio.exe。在 Windows 构建环境验证命令行，桌面交互待实机验证。 |
 | macOS | [Apple Silicon ZIP](https://openbrfstudio.okethan.com/downloads/OpenBRF-Studio-macos-arm64.zip) | 已在 Apple 芯片 Mac 上试运行，尚未经过 Apple 公证。 |
-| Ubuntu 24.04 | [x64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.2.2_amd64.deb) · [ARM64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.2.2_arm64.deb) | 两个架构均在 Ubuntu 24.04 上构建并验证命令行。 |
+| Ubuntu 24.04 | [x64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.3.0_amd64.deb) · [ARM64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.3.0_arm64.deb) | 两个架构均在 Ubuntu 24.04 上构建并验证命令行。 |
 
 桌面界面为简体中文。项目与安装包不含战团本体或 MOD 文件。
 
