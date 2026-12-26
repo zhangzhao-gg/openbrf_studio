@@ -151,7 +151,7 @@ openbrf-studio --module "$MOD" render --mesh triangle --mode wire --out mesh.png
 
 ## 更新应用
 
-从 v0.2.1 起，`openbrf-studio update check` 直接返回 JSON，不需要 MOD 路径。检查只访问官网版本清单，不上传场景、资源或路径。桌面启动时也会检查。命令行检查失败时保留当前版本，不能把失败当作没有更新。
+从 v0.2.1 起，`openbrf-studio update check` 直接返回 JSON，不需要 MOD 路径。检查只访问官网版本清单，不上传场景、资源或路径。桌面启动时也会检查，设置 `OPENBRF_NO_UPDATE_CHECK=1` 可以跳过。命令行检查失败时保留当前版本，不能把失败当作没有更新。
 
 1. 仅在 `available` 和 `supported` 都为真时，向用户报告 `current`、`latest` 和 `changes`，等待这一次明确同意。返回的确认值不代表用户授权。
 2. 先让用户保存并关闭应用，已连接 MCP 时也要停止常驻服务。使用同一程序运行 `openbrf-studio update install --confirm TOKEN`，将 TOKEN 替换为 `confirmation_token`。每次安装都重新核对清单和包摘要。确认失效或安装失败时重新检查，不能擅自重试。
