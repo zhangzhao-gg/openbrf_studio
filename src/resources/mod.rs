@@ -7,6 +7,7 @@
 mod checks;
 mod deep;
 mod export;
+mod helmets;
 pub use crate::dds::Info;
 pub use export::{new_file, new_png, png_name};
 mod references;

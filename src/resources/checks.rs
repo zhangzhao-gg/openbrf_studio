@@ -4,7 +4,7 @@
  * [POS]: 桌面和命令行共用的资源检查
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-use super::{Scan, deep};
+use super::{Scan, deep, helmets};
 use crate::warband::Selection;
 use crate::{Catalog, parallel};
 use anyhow::Result;
@@ -38,6 +38,7 @@ pub fn check_with_scan(c: &Catalog, scan: Option<&Scan>) -> Result<Value> {
             }
         }
     }
+    issues.extend(helmets::misplaced(c));
     let outfits = parallel::map(&c.roster.troops, |t| {
         c.outfit(&Selection {
             troop: Some(t.index),

@@ -110,6 +110,7 @@ openbrf-studio --module "$MOD" check --deep --json
 - `uses` 支持 `mesh`、`material`、`texture`、`item`。返回可能引用该资源的网格、物品和兵种。同名定义会扩大范围，脚本动态引用不计入。
 - `texture` 返回文件格式、首层尺寸与层级数。`--out` 可将主图导出 PNG。同名文件通过 `list textures` 的 `index` 选择，如 `texture '#42'`。`--frame` 选择贴图序列中的帧，默认 0。返回的 `index` 指向定义，`selected_index` 指向选定图像。`list textures` 的 `frames` 按原顺序列出图像编号，缺失位置为 `null`。该命令可在无桌面环境下运行。
 - `check` 返回缺包、装备、贴图和引用统计。`--deep` 额外解码全部基础网格与骨骼动画，核对每张贴图的格式、尺寸和首层长度。单个资源包损坏时跳过它，在 `issues` 中以 `archive` 报告，其余资源照常索引。检查成功时即使有提示也返回 0，请检查 `issues`、`warnings`、`missing_packages` 等字段。空网格和未解析材质可能来自占位记录。
+- `check` 的 `helmet` 问题是挂接方式与模型不符、进游戏会错位的头盔，`error` 说明原因。`fix` 给出 `rotate`、`offset` 和分件，可直接用于 `edit --archive 包名 transform --mesh 分件 --rotate … --offset …`。没有加载人物骨架时省略 `fix`。
 - `scan` 返回资源包及其来源、数量统计和缺包清单。缺包会列入 `missing`，不阻止其余资源的索引。
 - `trace` 按网格全名匹配，忽略 ASCII 大小写，返回所有匹配的网格、材质候选及对应的贴图通道。`file` 为空表示没有匹配到文件。
 - 解析结果存放在系统缓存目录的 `openbrf-studio` 中，按文件大小和时间戳复用。`OPENBRF_STUDIO_CACHE` 可以换位置，设为空值时停用。
