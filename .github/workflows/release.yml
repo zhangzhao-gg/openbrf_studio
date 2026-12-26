@@ -1,0 +1,25 @@
+# [INPUT]: 版本标签、官网签名清单与安装包
+# [OUTPUT]: 与官网安装包相同的 GitHub Release
+# [POS]: 官网发布之后的同步，不重新编译
+# [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+name: Release
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: scripts/release.sh "$TAG" --verify-tag
