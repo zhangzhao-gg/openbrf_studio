@@ -259,7 +259,9 @@ impl Work<'_> {
                     .contains_key(&stem.to_ascii_lowercase()),
                 "目标 BRF 已存在"
             );
-            self.version = self.req.warband;
+            // 合并的内容来自各种来源，统一成战团格式
+            let merge = self.req.op == Op::Merge;
+            self.version = self.req.warband.or(merge.then_some(true));
             self.out = Archive::empty(self.version.unwrap_or(true));
         } else {
             let (i, _) = self

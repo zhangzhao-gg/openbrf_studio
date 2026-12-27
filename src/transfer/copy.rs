@@ -159,6 +159,13 @@ impl Work<'_> {
             }
             records.push(r);
         }
+        let mut version = self.input(s)?.warband;
+        if !version && self.version == Some(true) {
+            for r in &mut records {
+                r.data = crate::brf::upgrade(&r.data)?;
+            }
+            version = true;
+        }
         let same_move = self.req.op == Op::Cut && self.src.root == self.dst.root;
         let mut prefix = String::new();
         for n in 0..10000 {
@@ -184,8 +191,7 @@ impl Work<'_> {
                 && hits.iter().all(|m| m.source == hits[0].source)
             {
                 let target = read(self.dst, hits[0].source)?;
-                let ver = self.input(s)?.warband;
-                if target.warband == ver
+                if target.warband == version
                     && records.iter().all(|r| {
                         target
                             .one("mesh", &format!("{prefix}{}", r.name))
@@ -201,7 +207,6 @@ impl Work<'_> {
             ensure!(n < 9999, "无法分配模型名称");
             prefix = format!("studio{}_", n + 1);
         }
-        let version = self.input(s)?.warband;
         ensure!(
             self.version.is_none_or(|v| v == version),
             "模型 {} 与目标 BRF 版本不同，请分开新建资源包",

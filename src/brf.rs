@@ -246,6 +246,24 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// 把骑砍 1 格式的网格记录换成战团格式。形状、权重和贴图坐标不变，去掉没有用到的第二套贴图坐标。
+pub(crate) fn upgrade(record: &[u8]) -> Result<Vec<u8>> {
+    let mut r = Reader(record);
+    let flags = r.int()? & !0x10000 | 0x20000;
+    r.text()?;
+    r.table(12)?;
+    r.index_frames()?;
+    let mut out = flags.to_le_bytes().to_vec();
+    out.extend(&record[4..record.len() - r.0.len()]);
+    let count = r.int()?;
+    let size = (count as usize).checked_mul(36).context("记录过长")?;
+    out.extend(count.to_le_bytes());
+    let vertices = r.take(size)?.as_chunks::<36>().0;
+    out.extend(vertices.iter().flat_map(|v| &v[..28]));
+    out.extend(r.0);
+    Ok(out)
+}
+
 pub fn parse(bytes: &[u8]) -> Result<Bank> {
     read_bank(bytes, None)
 }
