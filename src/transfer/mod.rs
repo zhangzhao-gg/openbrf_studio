@@ -14,6 +14,7 @@ mod machine;
 mod merge;
 mod model;
 mod obj;
+mod roles;
 mod shape;
 mod smd;
 mod texture;

@@ -4,7 +4,11 @@
  * [POS]: 外来生物和机械的一次性导入，全部文件在同一次确认里写入
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-use super::{shape::Shape, *};
+use super::{
+    roles::{self, Role},
+    shape::Shape,
+    *,
+};
 use crate::{
     Clip, Skeleton,
     brf::encoded,
@@ -20,6 +24,8 @@ use std::fmt::Write;
 const BODIES: &str = bodies::FILE;
 /// 动作头的 acf_enforce_lowerbody：同时播放两个动作时，这个动作只管下半身。
 const LOWER: u32 = 0x100;
+/// arf_use_walk_progress：步子的快慢跟着移动速度。
+const PACED: u32 = 0x2000_0000;
 
 /// 动画里的一个时刻，用帧号表示。
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -41,15 +47,15 @@ pub struct Act {
     pub start: Option<i32>,
     /// 不写时取动画的最后一帧。
     pub end: Option<i32>,
-    /// 播放一遍的时长，不写时按原速。
+    /// 播放一遍的时长，不写时按原速。走和跑不写时长，步子的快慢跟着移动速度。
     pub seconds: Option<f64>,
-    /// 循环播放，不写时看首尾姿势是否相同。
+    /// 循环播放。不写时站、走、跑循环，攻击、受击和死亡不循环，其余看首尾姿势是否相同。
     pub cyclic: Option<bool>,
     /// 从上一个动作过渡的帧数，0 到 254。
     pub blend: Option<u8>,
     /// 动作头的 acf 标志，见模块系统 header_animations.py。
     pub flags: u32,
-    /// 动作头的 amf 标志，低位是优先级。不写时可被移动打断。
+    /// 动作头的 amf 标志，低位是优先级。不写时按用途取。
     pub master: Option<u32>,
     /// 其余 arf 标志，与过渡和循环合并。
     pub sequence: u32,
@@ -75,7 +81,7 @@ pub struct Import {
     pub mount: Option<String>,
     /// 坐骑的背有多高，单位米。不写时取模型中间的最高点。
     pub seat: Option<f32>,
-    /// 各种用途用哪个动作，例如 { "walk": "fox_walk" }。不写时由游戏内脚本按名称猜。
+    /// 各种用途用哪个动作，例如 { "walk": "fox_walk" }。没有写的按名称猜。
     pub uses: BTreeMap<String, String>,
     /// 头和双手是哪根骨骼，用来挂头盔和武器。不写时按名称猜。
     #[serde(skip_serializing_if = "blank")]
@@ -274,11 +280,9 @@ fn line(act: &Act, name: &str, clip: &str, limits: &Limits, old: Option<&str>) -
     ))
 }
 
-fn row(act: &Act, name: String, clip: String, limits: &Limits) -> Result<Row> {
+fn row(act: &Act, name: String, clip: String, limits: &Limits, role: Role) -> Result<Row> {
     let (start, end, seconds, cyclic) = range(act, &name, limits)?;
-    // amf_play、amf_keep 与中等优先级，单次动作播完停在最后一帧
-    let normal = if cyclic { 0x0200_0050 } else { 0x0600_0050 };
-    let master = act.master.unwrap_or(normal);
+    let master = act.master.unwrap_or(role.master(act.seconds.is_none()));
     let block = ActionBlock {
         name: name.clone(),
         lines: vec![
@@ -401,13 +405,7 @@ impl Work<'_> {
             self.map("animation", &motion.name, &label, "insert");
             clips.insert(motion.name.clone(), label);
         }
-        let rows = self.rows(name, &settings, &model.motions, &clips, split)?;
-        for (use_, action) in &settings.uses {
-            ensure!(
-                rows.iter().any(|r| r.name == *action),
-                "用途 {use_} 指向不存在的动作 {action}"
-            );
-        }
+        let (rows, uses) = self.rows(name, &settings, &model.motions, &clips, split)?;
         let mut blocks: Vec<ActionBlock> = rows.iter().map(|r| r.block.clone()).collect();
         let mut riders = BTreeMap::new();
         if settings.mount.is_some() {
@@ -446,7 +444,7 @@ impl Work<'_> {
             race: race.as_ref().map(|r| r.0),
             mount: mount.as_ref().map(|m| m.0.as_str()),
             riders: &riders,
-            uses: &settings.uses,
+            uses: &uses,
             shapes: &model.report.shapes,
             split,
         };
@@ -596,7 +594,13 @@ impl Work<'_> {
                     slug(&act.name) == act.name,
                     "动作名只用小写英文、数字和下划线"
                 );
-                let new = row(act, act.name.clone(), found.record.name.clone(), &limits)?;
+                let new = row(
+                    act,
+                    act.name.clone(),
+                    found.record.name.clone(),
+                    &limits,
+                    Role::Other,
+                )?;
                 table.put(new.block)?;
                 "insert"
             };
@@ -889,7 +893,7 @@ impl Work<'_> {
         motions: &[Motion],
         clips: &BTreeMap<String, String>,
         split: bool,
-    ) -> Result<Vec<Row>> {
+    ) -> Result<(Vec<Row>, BTreeMap<String, String>)> {
         let every = || {
             let act = |m: &Motion| Act {
                 name: clips[&m.name].clone(),
@@ -899,13 +903,23 @@ impl Work<'_> {
             motions.iter().map(act).collect()
         };
         let acts = settings.actions.clone().unwrap_or_else(every);
-        let mut out: Vec<Row> = vec![];
-        for act in &acts {
-            let label = if act.name.starts_with(name) {
+        let label = |act: &Act| {
+            if act.name.starts_with(name) {
                 act.name.clone()
             } else {
                 format!("{name}_{}", act.name)
-            };
+            }
+        };
+        let labels: Vec<_> = acts.iter().map(label).collect();
+        for (use_, action) in &settings.uses {
+            ensure!(
+                labels.contains(action),
+                "用途 {use_} 指向不存在的动作 {action}"
+            );
+        }
+        let uses = roles::uses(name, &labels, &settings.uses);
+        let mut out: Vec<Row> = vec![];
+        for (act, label) in acts.iter().zip(labels) {
             ensure!(
                 slug(&label) == label,
                 "动作名只用小写英文、数字和下划线：{}",
@@ -924,13 +938,19 @@ impl Work<'_> {
             };
             let mut act = act.clone();
             let whole = act.start.is_none() && act.end.is_none();
+            let role = roles::role(name, &label, &uses);
+            let cyclic = role.cyclic(whole && motion.looped);
+            act.cyclic = act.cyclic.or(Some(cyclic));
             // 走和跑只管腿，攻击放在另一个通道时上半身才能同时动
-            if split && act.flags == 0 && act.cyclic.unwrap_or(whole && motion.looped) {
+            if split && act.flags == 0 && act.cyclic == Some(true) {
                 act.flags = LOWER;
             }
-            out.push(row(&act, label, clips[&act.clip].clone(), &limits)?);
+            if role == Role::Move && act.seconds.is_none() {
+                act.sequence |= PACED;
+            }
+            out.push(row(&act, label, clips[&act.clip].clone(), &limits, role)?);
         }
-        Ok(out)
+        Ok((out, uses))
     }
 
     /// 写入动作表。上次导入过的动作在原位替换，已经不在模型里的保留编号，改播第一个动作。

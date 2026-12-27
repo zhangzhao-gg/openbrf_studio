@@ -534,6 +534,50 @@ fn action_ranges_events_and_hit_capsules_come_from_the_settings() {
     assert_eq!(now.len(), all.len());
 }
 
+/// 动作头的 amf 标志，低 12 位是优先级。
+fn master(root: &Path, name: &str) -> u32 {
+    let text = String::from_utf8_lossy(&fs::read(root.join("actions.txt")).unwrap()).into_owned();
+    let mut rows = text
+        .lines()
+        .map(|l| l.split_whitespace().collect::<Vec<_>>());
+    let row = rows.find(|r| r.len() == 4 && r[0] == name).unwrap();
+    row[2].parse().unwrap()
+}
+
+#[test]
+fn creatures_move_like_the_people_of_the_module() {
+    const KEEP: u32 = 0x0400_0000;
+    let (Some(file), Some(dir)) = (model("RobotExpressive.glb"), writable("gekokujo")) else {
+        return;
+    };
+    let root = dir.path();
+    let c = Catalog::open(root, None).unwrap();
+    apply(&c, &request(&file, "robot", &json!({"race": true}))).unwrap();
+    // 优先级高于原版走路的动作会让人物停在原地
+    assert_eq!(master(root, "robot_idle"), master(root, "stand_man"));
+    assert_eq!(master(root, "robot_walking"), master(root, "walk_forward"));
+    assert_eq!(master(root, "robot_running"), master(root, "run_forward"));
+    // 出拳压过走路，播完让出来，倒地后不再起来
+    let punch = master(root, "robot_punch");
+    assert!(punch & 0xfff > 0 && punch & KEEP == 0, "{punch:x}");
+    let death = master(root, "robot_death");
+    assert!(
+        death & 0xfff > punch & 0xfff && death & KEEP != 0,
+        "{death:x}"
+    );
+    let card = fs::read_to_string(root.join("lua/creatures/robot.lua")).unwrap();
+    for (wanted, action) in [
+        ("stand", "idle"),
+        ("walk", "walking"),
+        ("run", "running"),
+        ("attack", "punch"),
+        ("death", "death"),
+    ] {
+        let line = format!("[\"{wanted}\"] = \"robot_{action}\"");
+        assert!(card.contains(&line), "{line}\n{card}");
+    }
+}
+
 #[test]
 fn hard_models_become_machines_made_of_solid_parts() {
     let (Some(file), Some(dir)) = (model("RobotExpressive.glb"), writable("gekokujo")) else {
