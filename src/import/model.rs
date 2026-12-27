@@ -4,7 +4,7 @@
  * [POS]: 外来模型的换算层。BRF 的骨骼只保存旋转，位移只有根骨骼一条，这里算出由此丢掉多少
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-use super::{BONES, PALETTE, Paint, Part, Scene};
+use super::{BONES, PALETTE, Paint, Part, Scene, Take};
 use crate::{Bone, smd::Corner};
 use anyhow::{Context, Result, bail, ensure};
 use glam::{DMat3, DMat4, DQuat, DVec3, Mat3};
@@ -93,6 +93,7 @@ pub struct Report {
 /// 每帧根骨骼相对初始位置的位移，和各骨骼相对父骨骼的旋转。
 pub(crate) struct Motion {
     pub name: String,
+    pub seconds: f64,
     pub looped: bool,
     pub frames: Vec<(DVec3, Vec<DQuat>)>,
 }
@@ -716,10 +717,6 @@ fn label(name: &str, used: &mut BTreeSet<String>) -> String {
 
 impl Model {
     pub fn new(mut scene: Scene, opt: &Options) -> Result<Self> {
-        ensure!(
-            opt.fps.is_finite() && (1. ..=120.).contains(&opt.fps),
-            "帧率需要在 1 到 120 之间"
-        );
         if !opt.clips.is_empty() {
             let known: Vec<_> = scene.takes.iter().map(|t| t.name.clone()).collect();
             for name in &opt.clips {
@@ -901,7 +898,7 @@ impl Model {
             } else {
                 plain
             };
-            let (motion, mut track) = motion(&take.name, &source, &rig, &solved, scale, opt)?;
+            let (motion, mut track) = motion(take, &source, &rig, &solved, scale, opt)?;
             track.error_cm = error.worst * scale * 100.;
             track.usual_cm = error.usual * scale * 100.;
             track.error_bone.clone_from(&bones[bone].name);
@@ -913,10 +910,27 @@ impl Model {
         }
 
         report.triangles = parts.iter().map(|p| p.faces.len()).sum();
-        let shapes = scene.parts.iter().flat_map(|p| &p.shapes);
-        let shapes: BTreeSet<_> = shapes.map(|s| s.name.clone()).collect();
-        report.shapes = shapes.into_iter().collect();
-        let pieces = parts.iter().map(|p| piece(p, scale)).collect();
+        // 各部分的形变种类可以不同，统一成同一个顺序，形变帧的编号才一致
+        for shape in scene.parts.iter().flat_map(|p| &p.shapes) {
+            if !report.shapes.contains(&shape.name) {
+                report.shapes.push(shape.name.clone());
+            }
+        }
+        let shaped = parts.iter().zip(&scene.parts);
+        let pieces = shaped.map(|(p, source)| {
+            let find = |name: &String| source.shapes.iter().position(|s| s.name == *name);
+            let order: Vec<_> = report.shapes.iter().map(find).collect();
+            piece(
+                p,
+                scale,
+                if source.shapes.is_empty() {
+                    &[]
+                } else {
+                    &order
+                },
+            )
+        });
+        let pieces = pieces.collect();
         Ok(Self {
             bones,
             pieces,
@@ -927,7 +941,8 @@ impl Model {
     }
 }
 
-fn piece(part: &Skinned, scale: f64) -> Piece {
+/// `order` 是每种形变在这一部分里的位置，没有的保持原样。
+fn piece(part: &Skinned, scale: f64, order: &[Option<usize>]) -> Piece {
     let corner = |i: u32| {
         let i = i as usize;
         Corner {
@@ -937,7 +952,9 @@ fn piece(part: &Skinned, scale: f64) -> Piece {
             weights: part.links[i].iter().map(|&(b, w)| (b, w as f32)).collect(),
         }
     };
-    let shape = |(points, normals): &(Vec<DVec3>, Vec<DVec3>)| {
+    let shape = |at: &Option<usize>| {
+        let still = (&part.points, &part.normals);
+        let (points, normals) = at.map_or(still, |i| (&part.shapes[i].0, &part.shapes[i].1));
         let corners = part.faces.iter().flatten().map(|&i| i as usize);
         corners
             .map(|i| {
@@ -951,12 +968,12 @@ fn piece(part: &Skinned, scale: f64) -> Piece {
     Piece {
         paint: part.paint,
         triangles: part.faces.iter().map(|f| f.map(corner)).collect(),
-        shapes: part.shapes.iter().map(shape).collect(),
+        shapes: order.iter().map(shape).collect(),
     }
 }
 
 fn motion(
-    name: &str,
+    take: &Take,
     source: &[Vec<Frame>],
     rig: &Rig,
     solved: &[Solved],
@@ -973,9 +990,9 @@ fn motion(
     let looped =
         source.len() > 2 && turned.fold(0., f64::max) < 0.05 && travel.z.abs() * scale < 0.02;
     let mut track = Track {
-        name: name.to_owned(),
+        name: take.name.clone(),
         frames: source.len(),
-        seconds: (source.len() - 1) as f64 / opt.fps,
+        seconds: take.seconds,
         looped,
         travel: level.length() * scale,
         error_cm: 0.,
@@ -1016,7 +1033,8 @@ fn motion(
     }
     Ok((
         Motion {
-            name: name.to_owned(),
+            name: take.name.clone(),
+            seconds: take.seconds,
             looped,
             frames,
         },

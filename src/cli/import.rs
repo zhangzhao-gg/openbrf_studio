@@ -52,6 +52,12 @@ pub struct Import {
     /// 登记成新坐骑，属性复制自这件现有坐骑，例如 itm_saddle_horse
     #[arg(long, value_name = "ITEM")]
     mount: Option<String>,
+    /// 坐骑的背高，单位米，骑手按它调整高度。省略时取模型中间的最高点
+    #[arg(long, requires = "mount")]
+    seat: Option<f32>,
+    /// 替换上次用同一名称导入的内容。没有其他参数时沿用上次的设置
+    #[arg(long)]
+    replace: bool,
     /// 使用已有材质，不转换贴图
     #[arg(long)]
     material: Option<String>,
@@ -60,10 +66,15 @@ pub struct Import {
     shader: Option<String>,
     /// 预览返回的 token，带上它才会写入
     #[arg(long)]
-    apply: Option<String>,
+    pub(super) apply: Option<String>,
 }
 
 impl Import {
+    /// 会读取的文件，供常驻服务核对目录。
+    pub fn reads(&self) -> impl Iterator<Item = &PathBuf> {
+        std::iter::once(&self.file).chain(&self.settings)
+    }
+
     pub fn run(&self, c: &Catalog) -> Result<Plan> {
         let mut settings = match &self.settings {
             Some(path) => {
@@ -88,6 +99,8 @@ impl Import {
         options.in_place |= self.in_place;
         options.reduce |= self.reduce;
         settings.race |= self.race;
+        settings.replace |= self.replace;
+        settings.seat = self.seat.or(settings.seat);
         if self.mount.is_some() {
             settings.mount.clone_from(&self.mount);
         }

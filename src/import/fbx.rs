@@ -4,8 +4,8 @@
  * [POS]: FBX 读取层，单位和坐标轴由 ufbx 统一成米与 Y 轴向上
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-use super::{Node, Offsets, Paint, Part, Scene, Skin, Take, samples, upright};
-use anyhow::{Context, Result, anyhow, ensure};
+use super::{Node, Offsets, Paint, Part, Scene, Skin, Take, beside, samples, upright};
+use anyhow::{Context, Result, anyhow};
 use glam::{DMat4, DQuat, DVec3, DVec4};
 use std::path::Path;
 use ufbx::{
@@ -88,8 +88,7 @@ pub(super) fn open(file: &Path, fps: f64) -> Result<Scene> {
     }
     for stack in &fbx.anim_stacks {
         let seconds = stack.time_end - stack.time_begin;
-        ensure!((0. ..3600.).contains(&seconds), "动画的时间无效");
-        let poses = samples(seconds, fps).map(|time| {
+        let poses = samples(seconds, fps, fbx.nodes.len())?.map(|time| {
             let time = stack.time_begin + time;
             let nodes = fbx.nodes.iter();
             nodes
@@ -98,6 +97,7 @@ pub(super) fn open(file: &Path, fps: f64) -> Result<Scene> {
         });
         scene.takes.push(Take {
             name: stack.element.name.to_string(),
+            seconds,
             poses: poses.collect(),
         });
     }
@@ -111,14 +111,7 @@ fn paint(material: &ufbx::Material, file: &Path) -> Paint {
         if !texture.content.is_empty() {
             return Some(texture.content.to_vec());
         }
-        // 贴图路径常是作者电脑上的，依次试相对路径和同目录同名文件
-        let base = file.parent()?;
-        let relative = texture.relative_filename.replace('\\', "/");
-        let name = relative.rsplit('/').next()?.to_owned();
-        [relative, name]
-            .iter()
-            .filter(|p| !p.is_empty())
-            .find_map(|p| std::fs::read(base.join(p)).ok())
+        std::fs::read(beside(file, &texture.relative_filename)?).ok()
     });
     Paint {
         name: material.element.name.to_string(),

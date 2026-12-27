@@ -73,9 +73,11 @@ fn relative(name: &str) -> Result<()> {
     }
     if let Some(file) = name.strip_prefix("lua/creatures/") {
         ensure!(
-            file.strip_suffix(".lua").is_some_and(
-                |s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-            ),
+            file.strip_suffix(".lua")
+                .or_else(|| file.strip_suffix(".json"))
+                .is_some_and(
+                    |s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                ),
             "无效资源路径"
         );
         return Ok(());

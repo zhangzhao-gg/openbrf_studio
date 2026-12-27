@@ -9,11 +9,11 @@ mod gltf;
 mod model;
 mod smd;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use glam::{DMat4, DVec3};
-pub(crate) use model::{Model, Motion};
+pub(crate) use model::{Model, Motion, Piece};
 pub use model::{Options, Report, Track};
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 /// 引擎能容纳的骨骼数。WSE2 1.1.1.8 起为 64，原版战团为 32。
 pub const BONES: usize = 64;
@@ -64,6 +64,7 @@ pub(crate) struct Paint {
 /// 按固定帧率取样的一段动画，每帧保存全部节点的局部变换。
 pub(crate) struct Take {
     pub name: String,
+    pub seconds: f64,
     pub poses: Vec<Vec<DMat4>>,
 }
 
@@ -88,16 +89,60 @@ fn upright() -> DMat4 {
     )
 }
 
+/// 模型引用的旁边文件。文件里的路径不可信，只接受所在目录之内的，否则按文件名在同一目录找。
+fn beside(model: &Path, name: &str) -> Option<PathBuf> {
+    let base = model.parent()?.canonicalize().ok()?;
+    let name = name.replace('\\', "/");
+    let inside = |path: &Path| {
+        let plain = path.components().all(|c| matches!(c, Component::Normal(_)));
+        let real = plain.then(|| base.join(path).canonicalize().ok())??;
+        (real.starts_with(&base) && real.is_file()).then_some(real)
+    };
+    let last = name.rsplit('/').next()?;
+    // 冒号在 Windows 上会指向其他盘或数据流
+    if name.contains(':') && last.contains(':') {
+        return None;
+    }
+    inside(Path::new(&name)).or_else(|| inside(Path::new(last)))
+}
+
+/// 帧数和节点数的乘积上限，超过时占用的内存过多。
+const POSES: usize = 20_000_000;
+
 impl Scene {
     pub fn open(file: &Path, fps: f64) -> Result<Self> {
+        ensure!(
+            fps.is_finite() && (1. ..=120.).contains(&fps),
+            "帧率需要在 1 到 120 之间"
+        );
         let kind = file.extension().and_then(|e| e.to_str()).unwrap_or("");
         let scene = match kind.to_ascii_lowercase().as_str() {
             "glb" | "gltf" => gltf::open(file, fps),
             "fbx" => fbx::open(file, fps),
-            "smd" => smd::open(file),
+            "smd" => smd::open(file, fps),
             _ => bail!("支持 .glb、.gltf、.fbx 和 .smd，不支持 {}", file.display()),
         };
+        let scene = scene.and_then(|s| s.checked().map(|()| s));
         scene.with_context(|| format!("无法读取 {}", file.display()))
+    }
+
+    fn checked(&self) -> Result<()> {
+        for start in 0..self.nodes.len() {
+            let mut at = self.nodes[start].parent;
+            let mut depth = 0;
+            while let Some(parent) = at {
+                let node = self.nodes.get(parent).context("父节点不存在")?;
+                depth += 1;
+                ensure!(depth < self.nodes.len(), "节点层级成环");
+                at = node.parent;
+            }
+        }
+        let joints = self.skins.iter().flat_map(|s| &s.joints);
+        ensure!(
+            joints.map(|j| j.0).all(|n| n < self.nodes.len()),
+            "蒙皮引用了不存在的节点"
+        );
+        Ok(())
     }
 
     /// 每个节点在场景中的变换。父节点可以排在子节点之后。
@@ -126,8 +171,13 @@ impl Scene {
     }
 }
 
-/// 从 0 开始、含首尾两端的取样时刻。
-fn samples(seconds: f64, fps: f64) -> impl Iterator<Item = f64> {
-    let count = (seconds * fps).round().max(0.) as usize;
-    (0..=count).map(move |i| (i as f64 / fps).min(seconds))
+/// 含首尾两端的取样时刻。间隔略作调整，让最后一帧正好落在结尾，循环动画才接得上。
+fn samples(seconds: f64, fps: f64, nodes: usize) -> Result<impl Iterator<Item = f64>> {
+    ensure!((0. ..3600.).contains(&seconds), "动画的时长无效");
+    let count = (seconds * fps).round().max(1.) as usize;
+    ensure!(
+        count.saturating_mul(nodes) <= POSES,
+        "动画过长，请降低 fps 或拆成几段"
+    );
+    Ok((0..=count).map(move |i| seconds * i as f64 / count as f64))
 }

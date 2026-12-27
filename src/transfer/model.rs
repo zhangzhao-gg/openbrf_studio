@@ -32,8 +32,10 @@ pub struct Event {
 #[serde(default, deny_unknown_fields)]
 pub struct Act {
     pub name: String,
-    /// 文件里的动画名。
+    /// 导入时是文件里的动画名，修改动作表时是资源包里的动画名。
     pub clip: String,
+    /// 修改动作表时改第几个变体，从 0 开始。
+    pub variant: usize,
     pub start: Option<i32>,
     /// 不写时取动画的最后一帧。
     pub end: Option<i32>,
@@ -67,7 +69,33 @@ pub struct Import {
     pub race: bool,
     /// 登记成坐骑，写入 item_kinds1.txt。值是被复制属性的现有坐骑，例如 itm_saddle_horse。
     pub mount: Option<String>,
+    /// 坐骑的背有多高，单位米。不写时取模型中间的最高点。
+    pub seat: Option<f32>,
+    /// 各种用途用哪个动作，例如 { "walk": "fox_walk" }。不写时由游戏内脚本按名称猜。
+    pub uses: BTreeMap<String, String>,
+    /// 同名资源来自上次导入时替换它们，动作、种族和物品的编号不变。
+    pub replace: bool,
 }
+
+/// 上次导入写下的记录，重新导入时据此替换。与说明文件放在一起。
+#[derive(Serialize, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Trace {
+    format: u32,
+    /// 来源文件名，不含所在目录。
+    source: String,
+    settings: Import,
+    /// 资源种类到名称。
+    records: BTreeMap<String, Vec<String>>,
+    actions: Vec<String>,
+    race: Option<String>,
+    mount: Option<String>,
+}
+
+/// 原版马背和骑手骨盆的位置按这个高度制作。
+const HORSE_BACK: f32 = 1.58;
+/// 供形变使用的一个三角面，每个角带各种形变下的位置和法线。
+type Face<'a> = (&'a [Corner; 3], [Vec<([f32; 3], [f32; 3])>; 3]);
 
 /// 资源名只用小写字母、数字和下划线。
 fn slug(text: &str) -> String {
@@ -105,54 +133,99 @@ struct Row {
     block: ActionBlock,
 }
 
-fn row(act: &Act, name: String, clip: String, motion: &Motion, fps: f64) -> Result<Row> {
-    let last = i32::try_from(motion.frames.len())? - 1;
-    let start = act.start.unwrap_or(0);
-    let end = act.end.unwrap_or(last);
+/// 动画可用的帧范围和每帧时长。
+struct Limits {
+    low: i32,
+    high: i32,
+    step: f64,
+    looped: bool,
+}
+
+/// 区间、时长和是否循环。
+fn range(act: &Act, name: &str, limits: &Limits) -> Result<(i32, i32, f64, bool)> {
+    let (low, high) = (limits.low, limits.high);
+    let start = act.start.unwrap_or(low);
+    let end = act.end.unwrap_or(high);
     ensure!(
-        (0..=last).contains(&start) && (0..=last).contains(&end),
-        "动作 {name} 的帧区间 {start}～{end} 超出 0～{last}"
+        (low..=high).contains(&start) && (low..=high).contains(&end),
+        "动作 {name} 的帧区间 {start}～{end} 超出 {low}～{high}"
     );
     let span = f64::from((end - start).abs());
-    let seconds = act.seconds.unwrap_or((span / fps).max(1. / fps));
+    let seconds = act.seconds.unwrap_or(span.max(1.) * limits.step);
     ensure!(
         seconds.is_finite() && seconds > 0.,
         "动作 {name} 的时长需要大于 0"
     );
-    let whole = (start, end) == (0, last);
-    let cyclic = act.cyclic.unwrap_or(whole && motion.looped);
-    let blend = u32::from(act.blend.unwrap_or(3));
-    ensure!(blend < 255, "过渡最多 254 帧");
-    const CYCLIC: u32 = 0x1000_0000;
-    let sequence = act.sequence & !0xff | (blend + 1) | if cyclic { CYCLIC } else { 0 };
-    // amf_play、amf_keep 与中等优先级，单次动作播完停在最后一帧
-    let master = act
-        .master
-        .unwrap_or(if cyclic { 0x0200_0050 } else { 0x0600_0050 });
-    let sounds = pack(&act.sounds)?;
+    let whole = (start, end) == (low, high);
+    let cyclic = act.cyclic.unwrap_or(whole && limits.looped);
     for event in &act.events {
         ensure!(
             (start.min(end)..=start.max(end)).contains(&event.frame),
             "动作 {name} 的事件 {} 不在帧区间里",
             event.name
         );
+        let mut letters = event.name.bytes();
         ensure!(
-            !event.name.is_empty()
-                && event
-                    .name
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'_'),
+            !event.name.is_empty() && letters.all(|b| b.is_ascii_alphanumeric() || b == b'_'),
             "事件名只用英文、数字和下划线：{}",
             event.name
         );
     }
+    Ok((start, end, seconds, cyclic))
+}
+
+/// 动作表的一行。`old` 是原来的一行，没有指定的列沿用它。
+fn line(act: &Act, name: &str, clip: &str, limits: &Limits, old: Option<&str>) -> Result<String> {
+    const CYCLIC: u32 = 0x1000_0000;
+    let old: Vec<&str> = old.map_or(vec![], |l| l.split_whitespace().collect());
+    let same = old.get(1).is_some_and(|c| c.eq_ignore_ascii_case(clip));
+    let number = |i: usize| old.get(i).and_then(|v| v.parse::<i64>().ok());
+    let mut act = act.clone();
+    if same {
+        act.start = act.start.or(number(2).map(|v| v as i32));
+        act.end = act.end.or(number(3).map(|v| v as i32));
+    }
+    act.seconds = act.seconds.or(old.first().and_then(|v| v.parse().ok()));
+    let flags = number(4).map(|v| v as u32);
+    act.cyclic = act.cyclic.or(flags.map(|f| f & CYCLIC != 0));
+    let (start, end, seconds, cyclic) = range(&act, name, limits)?;
+    let blend = match (act.blend, flags) {
+        (Some(blend), _) => u32::from(blend) + 1,
+        (None, Some(flags)) => flags & 0xff,
+        (None, None) => 4,
+    };
+    ensure!(blend < 256, "过渡最多 254 帧");
+    let rest = if act.sequence == 0 {
+        flags.unwrap_or(0)
+    } else {
+        act.sequence
+    };
+    let sequence = rest & !0xff & !CYCLIC | blend | if cyclic { CYCLIC } else { 0 };
+    let sounds = if act.sounds.is_empty() {
+        number(5).map_or(0, |v| v as u32)
+    } else {
+        pack(&act.sounds)?
+    };
+    let tail = if old.len() > 6 {
+        old[6..].join(" ")
+    } else {
+        "0.000000 0.000000 0.000000  0.000000".into()
+    };
+    Ok(format!(
+        "  {seconds:.6} {clip} {start} {end} {sequence} {sounds} {tail} "
+    ))
+}
+
+fn row(act: &Act, name: String, clip: String, limits: &Limits) -> Result<Row> {
+    let (start, end, seconds, cyclic) = range(act, &name, limits)?;
+    // amf_play、amf_keep 与中等优先级，单次动作播完停在最后一帧
+    let normal = if cyclic { 0x0200_0050 } else { 0x0600_0050 };
+    let master = act.master.unwrap_or(normal);
     let block = ActionBlock {
         name: name.clone(),
         lines: vec![
             format!(" {name} {} {master}  1", act.flags),
-            format!(
-                "  {seconds:.6} {clip} {start} {end} {sequence} {sounds} 0.000000 0.000000 0.000000  0.000000 "
-            ),
+            line(act, &name, &clip, limits, None)?,
         ],
     };
     Ok(Row {
@@ -192,17 +265,44 @@ impl Work<'_> {
             !name.is_empty() && slug(name) == *name,
             "名称只用小写英文、数字和下划线，例如 fox"
         );
-        let settings = self.req.import.clone().unwrap_or_default();
+        let mut settings = self.req.import.clone().unwrap_or_default();
+        let trace = format!("lua/creatures/{name}.json");
+        let before = fs::read(self.dst.root.join(&trace)).ok();
+        let mut old = Trace::default();
+        if settings.replace {
+            let bytes = before
+                .as_ref()
+                .context("没有上次导入的记录，请去掉 replace")?;
+            old = serde_json::from_slice(bytes).context("上次导入的记录已损坏")?;
+            // 只写了 replace 时沿用上次的全部设置，手工调过的区间和受击范围不会丢
+            let fresh = Import {
+                replace: true,
+                ..Import::default()
+            };
+            if settings == fresh {
+                settings = std::mem::take(&mut old.settings);
+            }
+            settings.replace = false;
+            for (kind, names) in &old.records {
+                for name in names {
+                    self.out.discard(kind, name);
+                }
+            }
+        }
         let options = &settings.options;
-        let model = Model::new(Scene::open(file, options.fps)?, options)?;
+        let mut model = Model::new(Scene::open(file, options.fps)?, options)?;
         let skeleton = format!("skel_{name}");
-        let taken = |s: &crate::Entry<Skeleton>| s.record.name.eq_ignore_ascii_case(&skeleton);
-        ensure!(!self.dst.skeletons.iter().any(taken), "骨架重名 {skeleton}");
+        let mut all = self.dst.skeletons.iter();
+        let taken = all.any(|s| {
+            s.record.name.eq_ignore_ascii_case(&skeleton) && !old.has("skeleton", &s.record.name)
+        });
+        ensure!(!taken, "骨架重名 {skeleton}");
+        self.previous = old;
         let paints = self.paints(name, &model)?;
         self.meshes(name, &model, &paints)?;
         let bones = Skeleton {
             name: skeleton.clone(),
-            bones: model.bones,
+            bones: std::mem::take(&mut model.bones),
         };
         self.out
             .insert("skeleton", Record::new(&skeleton, bones.encode()));
@@ -217,8 +317,10 @@ impl Work<'_> {
                 label = format!("{base}_{n}");
                 n += 1;
             }
-            let known =
-                |a: &crate::Entry<crate::Animation>| a.record.name.eq_ignore_ascii_case(&label);
+            let known = |a: &crate::Entry<crate::Animation>| {
+                a.record.name.eq_ignore_ascii_case(&label)
+                    && !self.previous.has("skeleton_anim", &label)
+            };
             ensure!(!self.dst.animations.iter().any(known), "动画重名 {label}");
             let data = clip(motion)?.encode();
             self.out.insert("skeleton_anim", Record::new(&label, data));
@@ -226,7 +328,19 @@ impl Work<'_> {
             clips.insert(motion.name.clone(), label);
         }
         let rows = self.rows(name, &settings, &model.motions, &clips)?;
-        self.table(&rows)?;
+        for (use_, action) in &settings.uses {
+            ensure!(
+                rows.iter().any(|r| r.name == *action),
+                "用途 {use_} 指向不存在的动作 {action}"
+            );
+        }
+        let mut blocks: Vec<ActionBlock> = rows.iter().map(|r| r.block.clone()).collect();
+        let mut riders = BTreeMap::new();
+        if settings.mount.is_some() {
+            let back = settings.seat.unwrap_or_else(|| back(&model));
+            riders = self.riders(name, back - HORSE_BACK, &mut blocks)?;
+        }
+        self.table(name, blocks)?;
 
         let mut capsules = {
             let corners = model
@@ -250,12 +364,154 @@ impl Work<'_> {
             .transpose()?;
         let mount = settings.mount.as_deref();
         let mount = mount.map(|base| self.mount(name, base)).transpose()?;
-        let card = card(name, &bones, &rows, &capsules, race, mount.as_deref())?;
+        let card = Card {
+            name,
+            skeleton: &bones,
+            rows: &rows,
+            capsules: &capsules,
+            race: race.as_ref().map(|r| r.0),
+            mount: mount.as_ref().map(|m| m.0.as_str()),
+            riders: &riders,
+            uses: &settings.uses,
+            shapes: &model.report.shapes,
+        };
         let path = format!("lua/creatures/{name}.lua");
-        self.job.add(false, path, None, Some(card.into_bytes()))?;
+        let known = fs::read(self.dst.root.join(&path)).ok();
+        let known = known.filter(|_| before.is_some()).map(|b| digest(&b));
+        self.job.add(
+            false,
+            path,
+            known.as_deref(),
+            Some(card.text()?.into_bytes()),
+        )?;
+        let mut records: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for row in &self.plan.mapping {
+            let kind = match row["kind"].as_str() {
+                Some("animation") => "skeleton_anim",
+                Some(kind @ ("mesh" | "material" | "texture" | "skeleton")) => kind,
+                _ => continue,
+            };
+            let list = records.entry(kind.to_owned()).or_default();
+            list.push(row["to"].as_str().unwrap_or_default().to_owned());
+        }
+        let now = Trace {
+            format: 1,
+            source: crate::filename(file),
+            settings,
+            records,
+            actions: self.actions_written.clone(),
+            race: race.map(|r| r.1),
+            mount: mount.map(|m| m.1),
+        };
+        let before = before
+            .filter(|_| self.previous.format > 0)
+            .map(|b| digest(&b));
+        self.job.add(
+            false,
+            trace,
+            before.as_deref(),
+            Some(serde_json::to_vec_pretty(&now)?),
+        )?;
         self.plan.report = Some(serde_json::to_value(&model.report)?);
         self.advise(&model.report);
         Ok(())
+    }
+
+    /// 修改动作表里已有的动作，或用现有动画新建动作。
+    pub fn acts(&mut self) -> Result<()> {
+        let acts = self.req.import.as_ref().and_then(|i| i.actions.as_ref());
+        let acts = acts
+            .filter(|a| !a.is_empty())
+            .context("请提供要修改的动作")?;
+        let bytes = fs::read(self.dst.root.join("actions.txt")).context("目标没有 actions.txt")?;
+        let mut table = ActionTable::parse(&bytes)?;
+        for act in acts {
+            let mut all = self.dst.animations.iter().enumerate().rev();
+            let found = all.find(|(_, a)| a.record.name.eq_ignore_ascii_case(&act.clip));
+            let (id, found) = found.with_context(|| format!("找不到动画 {}", act.clip))?;
+            let data = self.dst.clip(id)?;
+            let keys = data.rotations.iter().flatten().map(|k| k.0);
+            let (low, high) = (keys.clone().min().unwrap_or(0), keys.max().unwrap_or(0));
+            let limits = Limits {
+                low,
+                high,
+                step: 1. / 30.,
+                looped: false,
+            };
+            let known = table.blocks.iter_mut().find(|b| b.name == act.name);
+            let verb = if let Some(block) = known {
+                block.edit(act.variant, |old| {
+                    line(act, &act.name, &found.record.name, &limits, Some(old))
+                })?;
+                "update"
+            } else {
+                ensure!(
+                    slug(&act.name) == act.name,
+                    "动作名只用小写英文、数字和下划线"
+                );
+                let new = row(act, act.name.clone(), found.record.name.clone(), &limits)?;
+                table.put(new.block)?;
+                "insert"
+            };
+            self.map("action", &act.clip, &act.name, verb);
+        }
+        self.job.add(
+            false,
+            "actions.txt".into(),
+            Some(&digest(&bytes)),
+            Some(table.bytes()),
+        )?;
+        self.plan.warnings.insert(
+            "由模块系统编译的 MOD 请同步修改 module_animations.py，否则下次编译会覆盖".into(),
+        );
+        Ok(())
+    }
+
+    /// 修改一副现有骨架的受击范围。
+    pub fn capsules(&mut self) -> Result<()> {
+        let name = self.req.skeleton.as_deref().context("请指定骨架")?;
+        let mut all = self.dst.skeletons.iter().rev();
+        let skeleton = all.find(|s| s.record.name.eq_ignore_ascii_case(name));
+        let skeleton = &skeleton
+            .with_context(|| format!("找不到骨架 {name}"))?
+            .record;
+        let import = self.req.import.as_ref();
+        let wanted = import.map(|i| &i.bodies).filter(|b| !b.is_empty());
+        let mut changes = BTreeMap::new();
+        for (bone, capsule) in wanted.context("请提供要修改的受击范围")? {
+            let mut bones = skeleton.bones.iter();
+            let at = bones.position(|b| b.name.eq_ignore_ascii_case(bone));
+            changes.insert(
+                at.with_context(|| format!("骨架没有骨骼 {bone}"))?,
+                *capsule,
+            );
+        }
+        let (before, text) = self
+            .body_text()?
+            .context("找不到 Data/skeleton_bodies.xml")?;
+        let text = bodies::edit(&text, &skeleton.name, &changes)?;
+        self.job.add(
+            false,
+            BODIES.into(),
+            before.as_deref(),
+            Some(text.into_bytes()),
+        )?;
+        self.map("bodies", "", &skeleton.name, "update");
+        Ok(())
+    }
+
+    /// 模组自己的受击范围，没有时取本体的一份。
+    fn body_text(&self) -> Result<Option<(Option<String>, String)>> {
+        let own = self.dst.root.join(BODIES);
+        if own.is_file() {
+            let bytes = fs::read(own)?;
+            return Ok(Some((Some(digest(&bytes)), String::from_utf8(bytes)?)));
+        }
+        let game = self.dst.game.as_ref().map(|g| g.join(BODIES));
+        let Some(path) = game.filter(|p| p.is_file()) else {
+            return Ok(None);
+        };
+        Ok(Some((None, fs::read_to_string(path)?)))
     }
 
     fn advise(&mut self, report: &crate::import::Report) {
@@ -325,18 +581,26 @@ impl Work<'_> {
                 label = format!("{base}_{n}");
                 n += 1;
             }
+            let ours = self.previous.has("material", &label);
             let known = self.dst.materials.contains_key(&label);
-            ensure!(!known, "目标已有材质 {label}，请换一个名称");
-            let taken = self
-                .dst
-                .textures
-                .all()
-                .any(|p| key(&crate::filename(p)) == key(&label));
-            ensure!(!taken, "目标已有贴图 {label}.dds，请换一个名称");
+            ensure!(!known || ours, "目标已有材质 {label}，请换一个名称");
+            let mut files = self.dst.textures.all();
+            let file = files.find(|p| key(&crate::filename(p)) == key(&label));
+            let before = match file {
+                Some(path) => {
+                    ensure!(ours, "目标已有贴图 {label}.dds，请换一个名称");
+                    Some(digest(&fs::read(path)?))
+                }
+                None => None,
+            };
             let dds = crate::dds::encode(paint.image.as_deref(), paint.color, paint.cutout)
                 .with_context(|| format!("材质 {} 的贴图", paint.name))?;
-            self.job
-                .add(false, format!("Textures/{label}.dds"), None, Some(dds))?;
+            self.job.add(
+                false,
+                format!("Textures/{label}.dds"),
+                before.as_deref(),
+                Some(dds),
+            )?;
             let file = format!("{label}.dds");
             self.out.insert("texture", Record::new(&file, vec![0; 4]));
             self.map("texture", &paint.name, &file, "insert");
@@ -369,13 +633,25 @@ impl Work<'_> {
         let mut parts = vec![];
         for (i, material) in paints.iter().enumerate() {
             let Some(material) = material else { continue };
-            let pieces = model.pieces.iter().filter(|p| p.paint == i);
-            let far = |face: &&[Corner; 3]| {
-                let mut links = face.iter().flat_map(|c| &c.weights);
+            let pieces = || model.pieces.iter().filter(|p| p.paint == i);
+            let far = |face: &Face| {
+                let mut links = face.0.iter().flat_map(|c| &c.weights);
                 links.any(|(bone, _)| *bone >= PALETTE)
             };
-            let (slow, fast): (Vec<_>, Vec<_>) = pieces.flat_map(|p| &p.triangles).partition(far);
-            for (faces, slow) in [(fast, false), (slow, true)] {
+            // 有形变的部分单独成分件，其余顶点不必保存形变帧
+            let plain = pieces().filter(|p| p.shapes.is_empty());
+            let plain = plain
+                .flat_map(|p| &p.triangles)
+                .map(|f| (f, Default::default()));
+            let shaped = pieces().filter(|p| !p.shapes.is_empty()).flat_map(deformed);
+            let (slow, fast): (Vec<Face>, Vec<Face>) = plain.partition(far);
+            let (far_shaped, shaped): (Vec<Face>, Vec<Face>) = shaped.partition(far);
+            for (faces, slow) in [
+                (fast, false),
+                (slow, true),
+                (shaped, false),
+                (far_shaped, true),
+            ] {
                 if faces.is_empty() {
                     continue;
                 }
@@ -386,8 +662,8 @@ impl Work<'_> {
                 };
                 for chunk in faces.chunks(FACES) {
                     let mut shape = Shape::default();
-                    for corners in chunk {
-                        shape.triangle((*corners).clone());
+                    for (corners, moved) in chunk {
+                        shape.deformed((*corners).clone(), moved.clone());
                     }
                     parts.push((material.clone(), shape));
                 }
@@ -403,7 +679,8 @@ impl Work<'_> {
             };
             let mut meshes = self.dst.meshes.iter();
             ensure!(
-                !meshes.any(|m| m.record.name.eq_ignore_ascii_case(&part)),
+                !meshes.any(|m| m.record.name.eq_ignore_ascii_case(&part))
+                    || self.previous.has("mesh", &part),
                 "模型重名 {part}"
             );
             let bytes = shape.encode(&material, self.out.warband)?;
@@ -463,20 +740,22 @@ impl Work<'_> {
             let motion = motions.iter().find(|m| m.name == act.clip);
             let motion = motion
                 .with_context(|| format!("动作 {label} 引用了没有导入的动画 {}", act.clip))?;
-            out.push(row(
-                act,
-                label,
-                clips[&act.clip].clone(),
-                motion,
-                settings.options.fps,
-            )?);
+            let last = i32::try_from(motion.frames.len())? - 1;
+            let limits = Limits {
+                low: 0,
+                high: last,
+                step: motion.seconds / f64::from(last.max(1)),
+                looped: motion.looped,
+            };
+            out.push(row(act, label, clips[&act.clip].clone(), &limits)?);
         }
         Ok(out)
     }
 
-    fn table(&mut self, rows: &[Row]) -> Result<()> {
+    /// 写入动作表。上次导入过的动作在原位替换，已经不在模型里的保留编号，改播第一个动作。
+    fn table(&mut self, name: &str, blocks: Vec<ActionBlock>) -> Result<()> {
         let path = self.dst.root.join("actions.txt");
-        if rows.is_empty() {
+        if blocks.is_empty() {
             return Ok(());
         }
         if !path.is_file() {
@@ -487,14 +766,38 @@ impl Work<'_> {
         }
         let bytes = fs::read(path)?;
         let mut table = ActionTable::parse(&bytes)?;
-        for row in rows {
-            let known = table.blocks.iter().any(|b| b.name == row.name);
-            ensure!(!known, "目标已有动作 {}", row.name);
-            table.put(ActionBlock {
-                name: row.block.name.clone(),
-                lines: row.block.lines.clone(),
-            })?;
-            self.map("action", &row.clip, &row.name, "insert");
+        let first = blocks[0].clone();
+        for block in &blocks {
+            let known = table.blocks.iter().any(|b| b.name == block.name);
+            ensure!(
+                !known || self.previous.actions.contains(&block.name),
+                "目标已有动作 {}",
+                block.name
+            );
+        }
+        self.actions_written = blocks.iter().map(|b| b.name.clone()).collect();
+        for block in blocks {
+            let (label, clip) = (block.name.clone(), block.clip().to_owned());
+            let verb = if table.put(block)? {
+                "update"
+            } else {
+                "insert"
+            };
+            self.map("action", &clip, &label, verb);
+        }
+        for gone in std::mem::take(&mut self.previous.actions) {
+            if self.actions_written.contains(&gone) {
+                continue;
+            }
+            let mut block = first.clone();
+            block.lines[0] = block.lines[0].replacen(&first.name, &gone, 1);
+            block.name.clone_from(&gone);
+            table.put(block)?;
+            self.plan.warnings.insert(format!(
+                "动作 {gone} 已不在 {name} 里，保留它的编号并改播 {}",
+                first.name
+            ));
+            self.actions_written.push(gone);
         }
         self.job.add(
             false,
@@ -509,15 +812,83 @@ impl Work<'_> {
         Ok(())
     }
 
-    /// 头、手、小腿都由身体网格代替，各用一个看不见的小三角。返回种族编号。
-    fn race(&mut self, name: &str, skeleton: &str, paints: &[Option<String>]) -> Result<usize> {
+    /// 原版骑乘动画把骑手抬到马背的高度。给高矮不同的坐骑复制一套，整体上下平移。
+    /// 返回原动作到新动作的对应。
+    fn riders(
+        &mut self,
+        name: &str,
+        shift: f32,
+        blocks: &mut Vec<ActionBlock>,
+    ) -> Result<BTreeMap<String, String>> {
+        let mut out = BTreeMap::new();
+        let path = self.dst.root.join("actions.txt");
+        if shift.abs() < 0.02 || !path.is_file() {
+            return Ok(out);
+        }
+        let table = ActionTable::parse(&fs::read(path)?)?;
+        let rides = table
+            .blocks
+            .into_iter()
+            .filter(|b| b.name.starts_with("ride_") || b.name.starts_with("lancer_ride_"));
+        let rides: Vec<_> = rides.collect();
+        // 只复制用到的帧，有的骑乘动作取自几万帧的公用动画
+        let mut spans: BTreeMap<String, (i32, i32)> = BTreeMap::new();
+        for (clip, start, end) in rides.iter().flat_map(ActionBlock::spans) {
+            let (low, high) = (start.min(end), start.max(end));
+            let span = spans.entry(clip).or_insert((low, high));
+            *span = (span.0.min(low), span.1.max(high));
+        }
+        let mut names = BTreeMap::new();
+        for (clip, (low, high)) in spans {
+            let mut all = self.dst.animations.iter().enumerate().rev();
+            let Some((id, _)) = all.find(|(_, a)| a.record.name.eq_ignore_ascii_case(&clip)) else {
+                self.plan
+                    .warnings
+                    .insert(format!("找不到骑乘动画 {clip}，骑手的高度可能不对"));
+                continue;
+            };
+            let mut data = self.dst.clip(id)?;
+            for track in &mut data.rotations {
+                trim(track, low, high);
+            }
+            trim(&mut data.translation, low, high);
+            if data.translation.is_empty() {
+                data.translation.push((low, [0.; 3]));
+            }
+            for key in &mut data.translation {
+                key.1[2] += shift;
+            }
+            let label = format!("{name}_on_{}", clip.to_ascii_lowercase());
+            self.out
+                .insert("skeleton_anim", Record::new(&label, data.encode()));
+            self.map("animation", &clip, &label, "insert");
+            names.insert(clip.to_ascii_lowercase(), label);
+        }
+        for mut ride in rides {
+            ride.rename(|old| names.get(&old.to_ascii_lowercase()).cloned());
+            let label = format!("{name}_{}", ride.name);
+            ride.lines[0] = ride.lines[0].replacen(&ride.name, &label, 1);
+            out.insert(std::mem::replace(&mut ride.name, label.clone()), label);
+            blocks.push(ride);
+        }
+        Ok(out)
+    }
+
+    /// 头、手、小腿都由身体网格代替，各用一个看不见的小三角。返回种族编号和写入的原文。
+    fn race(
+        &mut self,
+        name: &str,
+        skeleton: &str,
+        paints: &[Option<String>],
+    ) -> Result<(usize, String)> {
         let path = self.dst.root.join("skins.txt");
         let bytes = fs::read(path).context("目标没有 skins.txt")?;
         let mut table = rows::Rows::parse(&bytes, 1)?;
         let skins = &self.dst.roster.skins;
         ensure!(skins.len() == table.len(), "无法读取目标的 skins.txt");
+        let known = skins.iter().position(|s| s.name.eq_ignore_ascii_case(name));
         ensure!(
-            !skins.iter().any(|s| s.name.eq_ignore_ascii_case(name)),
+            known.is_none() || self.previous.race.is_some(),
             "种族重名 {name}"
         );
         // 声音和血迹沿用第一个种族
@@ -545,9 +916,16 @@ impl Work<'_> {
             .collect();
         let [a, b] = base.blood;
         let count = base.voices.len();
-        let id = table.push(&format!(
+        let text = format!(
             "{name} 0\n {name} {name}_no_calf_l {name}_no_handL\n {name}_no_head 0 \n0\n\n0\n\n1  {material} \n1  {material} \n 1  {material} 4294967295 1 1  {material}  4294967295  \n {count} {voices}\n {skeleton} 1.000000 \n{a} {b}\n0\n\n"
-        ));
+        );
+        let id = match (known, &self.previous.race) {
+            (Some(id), Some(old)) => {
+                table.replace(old, &text)?;
+                id
+            }
+            _ => table.push(&text),
+        };
         self.job.add(
             false,
             "skins.txt".into(),
@@ -560,19 +938,17 @@ impl Work<'_> {
                 .warnings
                 .insert("种族超过 16 个，只能用于 WSE2".into());
         }
-        Ok(id)
+        Ok((id, text))
     }
 
     /// 复制一件坐骑的属性，换成新模型。骨架由游戏内脚本按说明文件设置。
-    fn mount(&mut self, name: &str, base: &str) -> Result<String> {
+    fn mount(&mut self, name: &str, base: &str) -> Result<(String, String)> {
         let path = self.dst.root.join("item_kinds1.txt");
         let bytes = fs::read(path).context("目标没有 item_kinds1.txt")?;
         let mut table = rows::Rows::parse(&bytes, 1)?;
         let id = format!("itm_{name}");
-        ensure!(
-            !self.dst.roster.items.iter().any(|i| i.id == id),
-            "物品重名 {id}"
-        );
+        let known = self.dst.roster.items.iter().any(|i| i.id == id);
+        ensure!(!known || self.previous.mount.is_some(), "物品重名 {id}");
         let mesh = if self.out.records("mesh").any(|r| r.name == name) {
             name.to_owned()
         } else {
@@ -583,7 +959,12 @@ impl Work<'_> {
             first.make_ascii_uppercase();
         }
         let new = rows::mount(table.record(base)?, &id, &label, &mesh)?;
-        table.push(&new);
+        match &self.previous.mount {
+            Some(old) if known => table.replace(old, &new)?,
+            _ => {
+                table.push(&new);
+            }
+        }
         self.job.add(
             false,
             "item_kinds1.txt".into(),
@@ -595,7 +976,7 @@ impl Work<'_> {
             "新物品加在表尾。按固定编号区间查找物品的脚本看不到它，由模块系统编译的 MOD 请同步修改 module_items.py"
                 .into(),
         );
-        Ok(id)
+        Ok((id, new))
     }
 
     fn bodies(
@@ -604,21 +985,11 @@ impl Work<'_> {
         skeleton: &Skeleton,
         capsules: &[Option<Capsule>],
     ) -> Result<()> {
-        let own = self.dst.root.join(BODIES);
-        let (before, text) = if own.is_file() {
-            let bytes = fs::read(own)?;
-            (Some(digest(&bytes)), String::from_utf8(bytes)?)
-        } else {
-            let game = self.dst.game.as_ref().map(|g| g.join(BODIES));
-            match game.filter(|p| p.is_file()) {
-                Some(path) => (None, fs::read_to_string(path)?),
-                None => {
-                    self.plan
-                        .warnings
-                        .insert("找不到本体的 Data/skeleton_bodies.xml，没有写入受击范围".into());
-                    return Ok(());
-                }
-            }
+        let Some((before, text)) = self.body_text()? else {
+            self.plan
+                .warnings
+                .insert("找不到本体的 Data/skeleton_bodies.xml，没有写入受击范围".into());
+            return Ok(());
         };
         let text = bodies::put(&text, name, &skeleton.bones, capsules)?;
         self.job.add(
@@ -633,67 +1004,146 @@ impl Work<'_> {
 }
 
 /// 供游戏内脚本使用的说明：骨骼编号、动作区间、事件和受击范围。
-fn card(
-    name: &str,
-    skeleton: &Skeleton,
-    rows: &[Row],
-    capsules: &[Option<Capsule>],
+struct Card<'a> {
+    name: &'a str,
+    skeleton: &'a Skeleton,
+    rows: &'a [Row],
+    capsules: &'a [Option<Capsule>],
     race: Option<usize>,
-    mount: Option<&str>,
-) -> Result<String> {
-    let mut out = String::from("return {\n\tformat = 1,\n");
-    writeln!(
-        out,
-        "\tname = \"{name}\",\n\tskeleton = \"{}\",",
-        skeleton.name
-    )?;
-    if let Some(race) = race {
-        writeln!(out, "\trace = {race},")?;
-    }
-    if let Some(mount) = mount {
-        writeln!(out, "\tmount = \"{mount}\",")?;
-    }
-    out.push_str("\tbones = {\n");
-    for (i, (bone, capsule)) in skeleton.bones.iter().zip(capsules).enumerate() {
-        write!(
+    mount: Option<&'a str>,
+    riders: &'a BTreeMap<String, String>,
+    uses: &'a BTreeMap<String, String>,
+    shapes: &'a [String],
+}
+
+impl Card<'_> {
+    fn text(&self) -> Result<String> {
+        let mut out = String::from("return {\n\tformat = 1,\n");
+        writeln!(
             out,
-            "\t\t[\"{}\"] = {{ id = {i}, parent = {}",
-            bone.name, bone.parent
+            "\tname = \"{}\",\n\tskeleton = \"{}\",",
+            self.name, self.skeleton.name
         )?;
-        if let Some(c) = capsule {
-            let [a, b, d] = c.from;
-            let [x, y, z] = c.to;
+        if let Some(race) = self.race {
+            writeln!(out, "\trace = {race},")?;
+        }
+        if let Some(mount) = self.mount {
+            writeln!(out, "\tmount = \"{mount}\",")?;
+        }
+        for (label, map) in [("uses", self.uses), ("riders", self.riders)] {
+            if map.is_empty() {
+                continue;
+            }
+            writeln!(out, "\t{label} = {{")?;
+            for (key, value) in map {
+                writeln!(out, "\t\t[\"{}\"] = \"{value}\",", quoted(key))?;
+            }
+            out.push_str("\t},\n");
+        }
+        if !self.shapes.is_empty() {
+            out.push_str("\tshapes = {\n");
+            for (i, shape) in self.shapes.iter().enumerate() {
+                writeln!(out, "\t\t[\"{}\"] = {},", quoted(shape), (i + 1) * 10)?;
+            }
+            out.push_str("\t},\n");
+        }
+        out.push_str("\tbones = {\n");
+        let bones = self.skeleton.bones.iter().zip(self.capsules);
+        for (i, (bone, capsule)) in bones.enumerate() {
             write!(
                 out,
-                ", from = {{ {a:.4}, {b:.4}, {d:.4} }}, to = {{ {x:.4}, {y:.4}, {z:.4} }}, radius = {:.4}",
-                c.radius
+                "\t\t[\"{}\"] = {{ id = {i}, parent = {}",
+                bone.name, bone.parent
             )?;
-        }
-        out.push_str(" },\n");
-    }
-    out.push_str("\t},\n\tactions = {\n");
-    for row in rows {
-        write!(
-            out,
-            "\t\t{} = {{ clip = \"{}\", first = {}, last = {}, seconds = {:.4}, cyclic = {}",
-            row.name, row.clip, row.start, row.end, row.seconds, row.cyclic
-        )?;
-        if !row.events.is_empty() {
-            out.push_str(", events = {");
-            let span = f64::from(row.end - row.start);
-            for (i, event) in row.events.iter().enumerate() {
-                let at = if span == 0. {
-                    0.
-                } else {
-                    f64::from(event.frame - row.start) / span
-                };
-                let comma = if i == 0 { "" } else { "," };
-                write!(out, "{comma} {{ {at:.4}, \"{}\" }}", event.name)?;
+            if let Some(c) = capsule {
+                let [a, b, d] = c.from;
+                let [x, y, z] = c.to;
+                write!(
+                    out,
+                    ", from = {{ {a:.4}, {b:.4}, {d:.4} }}, to = {{ {x:.4}, {y:.4}, {z:.4} }}, radius = {:.4}",
+                    c.radius
+                )?;
             }
-            out.push_str(" }");
+            out.push_str(" },\n");
         }
-        out.push_str(" },\n");
+        out.push_str("\t},\n\tactions = {\n");
+        for row in self.rows {
+            write!(
+                out,
+                "\t\t{} = {{ clip = \"{}\", first = {}, last = {}, seconds = {:.4}, cyclic = {}",
+                row.name, row.clip, row.start, row.end, row.seconds, row.cyclic
+            )?;
+            if !row.events.is_empty() {
+                out.push_str(", events = {");
+                let span = f64::from(row.end - row.start);
+                for (i, event) in row.events.iter().enumerate() {
+                    let at = if span == 0. {
+                        0.
+                    } else {
+                        f64::from(event.frame - row.start) / span
+                    };
+                    let comma = if i == 0 { "" } else { "," };
+                    write!(out, "{comma} {{ {at:.4}, \"{}\" }}", event.name)?;
+                }
+                out.push_str(" }");
+            }
+            out.push_str(" },\n");
+        }
+        out.push_str("\t},\n}\n");
+        Ok(out)
     }
-    out.push_str("\t},\n}\n");
-    Ok(out)
+}
+
+/// 放进 Lua 字符串。来源文件里的名称可以含有任意字符。
+fn quoted(text: &str) -> String {
+    let mut out = String::new();
+    for c in text.chars() {
+        match c {
+            '"' | '\\' => out.extend(['\\', c]),
+            c if c.is_control() => out.push(' '),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+impl Trace {
+    fn has(&self, kind: &str, name: &str) -> bool {
+        let names = self.records.get(kind).into_iter().flatten();
+        names.clone().any(|n| n.eq_ignore_ascii_case(name))
+    }
+}
+
+/// 模型中间一段的最高点，骑手坐在那里。
+fn back(model: &Model) -> f32 {
+    let points = || {
+        model
+            .pieces
+            .iter()
+            .flat_map(|p| p.triangles.iter().flatten())
+    };
+    let reach = |axis: usize| points().map(|c| c.position[axis].abs()).fold(0., f32::max);
+    let (wide, long) = (reach(0) * 0.5, reach(1) * 0.12);
+    let near = points().filter(|c| c.position[0].abs() <= wide && c.position[1].abs() <= long);
+    let top = near
+        .map(|c| c.position[2])
+        .fold(f32::NEG_INFINITY, f32::max);
+    if top.is_finite() { top } else { HORSE_BACK }
+}
+
+fn trim<T>(keys: &mut Vec<(i32, T)>, low: i32, high: i32) {
+    // 两端各留一个关键帧，区间边缘的插值不变
+    let first = keys.iter().rposition(|k| k.0 <= low).unwrap_or(0);
+    let last = keys.iter().position(|k| k.0 >= high);
+    let last = last.unwrap_or(keys.len().saturating_sub(1));
+    if first <= last && last < keys.len() {
+        keys.truncate(last + 1);
+        keys.drain(..first);
+    }
+}
+
+fn deformed(piece: &crate::import::Piece) -> impl Iterator<Item = Face<'_>> {
+    let corner = |i: usize| piece.shapes.iter().map(|s| s[i]).collect::<Vec<_>>();
+    let faces = piece.triangles.iter().enumerate();
+    faces.map(move |(i, face)| (face, [corner(i * 3), corner(i * 3 + 1), corner(i * 3 + 2)]))
 }

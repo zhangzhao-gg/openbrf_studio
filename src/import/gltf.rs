@@ -4,7 +4,7 @@
  * [POS]: glTF 读取层，坐标换算在 model.rs
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-use super::{Node, Offsets, Paint, Part, Scene, Skin, Take, samples, upright};
+use super::{Node, Offsets, Paint, Part, Scene, Skin, Take, beside, samples, upright};
 use anyhow::{Context, Result, bail, ensure};
 use glam::{DMat4, DQuat, DVec3, Mat4, Quat, Vec3};
 use gltf::{
@@ -43,12 +43,34 @@ fn embedded(uri: &str) -> Option<Result<Vec<u8>>> {
     Some(Ok(out))
 }
 
-fn fetch(uri: &str, base: &Path) -> Result<Vec<u8>> {
+/// 还原地址里的 `%XX`。
+fn decoded(uri: &str) -> String {
+    let mut out = vec![];
+    let mut rest = uri.as_bytes();
+    while let Some((&first, tail)) = rest.split_first() {
+        let hex = tail.get(..2).and_then(|h| std::str::from_utf8(h).ok());
+        match hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
+            Some(byte) if first == b'%' => {
+                out.push(byte);
+                rest = &tail[2..];
+            }
+            _ => {
+                out.push(first);
+                rest = tail;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn fetch(uri: &str, model: &Path) -> Result<Vec<u8>> {
     if let Some(bytes) = embedded(uri) {
         return bytes;
     }
-    let name = uri.replace("%20", " ");
-    std::fs::read(base.join(&name)).with_context(|| format!("缺少 glTF 引用的文件 {name}"))
+    let name = decoded(uri);
+    let path = beside(model, &name);
+    let path = path.with_context(|| format!("模型所在目录里没有它引用的文件 {name}"))?;
+    Ok(std::fs::read(path)?)
 }
 
 struct Data {
@@ -59,9 +81,9 @@ impl Data {
     fn bytes(&self, buffer: buffer::Buffer<'_>) -> Option<&[u8]> {
         self.buffers.get(buffer.index()).map(Vec::as_slice)
     }
-    fn image(&self, image: &image::Image<'_>, base: &Path) -> Result<Vec<u8>> {
+    fn image(&self, image: &image::Image<'_>, file: &Path) -> Result<Vec<u8>> {
         match image.source() {
-            image::Source::Uri { uri, .. } => fetch(uri, base),
+            image::Source::Uri { uri, .. } => fetch(uri, file),
             image::Source::View { view, .. } => {
                 let bytes = self.bytes(view.buffer()).context("贴图数据缺失")?;
                 let range = view.offset()..view.offset() + view.length();
@@ -72,14 +94,13 @@ impl Data {
 }
 
 pub(super) fn open(file: &Path, fps: f64) -> Result<Scene> {
-    let base = file.parent().unwrap_or(Path::new("."));
     let gltf::Gltf { document, blob } = gltf::Gltf::from_slice(&std::fs::read(file)?)?;
     let mut blob = blob;
     let mut buffers = vec![];
     for b in document.buffers() {
         let bytes = match b.source() {
             buffer::Source::Bin => blob.take().context("GLB 缺少数据块")?,
-            buffer::Source::Uri(uri) => fetch(uri, base)?,
+            buffer::Source::Uri(uri) => fetch(uri, file)?,
         };
         ensure!(bytes.len() >= b.length(), "glTF 数据不完整");
         buffers.push(bytes);
@@ -105,7 +126,7 @@ pub(super) fn open(file: &Path, fps: f64) -> Result<Scene> {
         scene.skins.push(Skin { joints });
     }
     for material in document.materials() {
-        scene.paints.push(paint(&material, &data, base)?);
+        scene.paints.push(paint(&material, &data, file)?);
     }
     for node in document.nodes() {
         if let Some(mesh) = node.mesh() {
@@ -140,10 +161,10 @@ fn nodes(document: &Document, scene: &mut Scene) {
     }
 }
 
-fn paint(material: &gltf::Material<'_>, data: &Data, base: &Path) -> Result<Paint> {
+fn paint(material: &gltf::Material<'_>, data: &Data, file: &Path) -> Result<Paint> {
     let pbr = material.pbr_metallic_roughness();
     let texture = pbr.base_color_texture();
-    let image = texture.map(|t| data.image(&t.texture().source(), base));
+    let image = texture.map(|t| data.image(&t.texture().source(), file));
     let name = material.name().map(str::to_owned);
     Ok(Paint {
         name: name.unwrap_or_else(|| format!("material_{}", material.index().unwrap_or(0))),
@@ -414,7 +435,8 @@ fn take(animation: &gltf::Animation<'_>, data: &Data, nodes: &[Node], fps: f64) 
     }
     let mix = |a: DVec3, b: DVec3, t: f64| a.lerp(b, t);
     let sum = |v: [DVec3; 4], k: [f64; 4]| v.iter().zip(k).map(|(v, k)| *v * k).sum();
-    let poses = samples(f64::from(end), fps)
+    let seconds = f64::from(end);
+    let poses = samples(seconds, fps, nodes.len())?
         .map(|time| {
             let mut pose = rest.clone();
             for c in &moves {
@@ -438,5 +460,9 @@ fn take(animation: &gltf::Animation<'_>, data: &Data, nodes: &[Node], fps: f64) 
                 .collect()
         })
         .collect();
-    Ok(Take { name, poses })
+    Ok(Take {
+        name,
+        seconds,
+        poses,
+    })
 }

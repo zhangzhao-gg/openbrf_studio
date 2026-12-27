@@ -54,6 +54,10 @@ pub enum Op {
     Smd,
     /// 带骨骼动画的外来模型，新建骨架
     Model,
+    /// 修改或新建动作表里的动作
+    Acts,
+    /// 修改骨架的受击范围
+    Bodies,
     Undo,
     Redo,
 }
@@ -161,6 +165,9 @@ struct Work<'a> {
     textures: BTreeMap<(String, u32, Vec<PathBuf>), String>,
     occupied: BTreeSet<String>,
     shaders: BTreeSet<String>,
+    /// 重新导入时，上次写下的记录
+    previous: model::Trace,
+    actions_written: Vec<String>,
 }
 
 fn safe_file(name: &str) -> Result<()> {
@@ -304,6 +311,8 @@ impl Work<'_> {
             Undo | Redo => return self.job.restore(self.req.op == Redo),
             Rename | Delete | Update => self.local()?,
             Action => self.actions()?,
+            Acts => self.acts()?,
+            Bodies => self.capsules()?,
             _ => {
                 self.open_output()?;
                 match self.req.op {
@@ -392,6 +401,8 @@ pub fn transfer(dst: &Catalog, request: &Request, token: Option<&str>) -> Result
         textures: BTreeMap::new(),
         occupied: BTreeSet::new(),
         shaders: BTreeSet::new(),
+        previous: model::Trace::default(),
+        actions_written: vec![],
     };
     w.build()?;
     let mut plan = w.plan;

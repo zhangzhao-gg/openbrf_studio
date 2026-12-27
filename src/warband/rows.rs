@@ -44,6 +44,17 @@ impl Rows {
         self.count - 1
     }
 
+    /// 原位换掉一条记录，编号不变。`old` 必须是当初写入的原文。
+    pub fn replace(&mut self, old: &str, new: &str) -> Result<()> {
+        let old = old.replace('\n', self.ending);
+        ensure!(
+            self.body.matches(&old).count() == 1,
+            "编译表里的这条记录在导入之后被改过，请手工核对"
+        );
+        self.body = self.body.replacen(&old, &new.replace('\n', self.ending), 1);
+        Ok(())
+    }
+
     /// 以 `id` 开头的记录，到下一条同前缀的记录为止。
     pub fn record(&self, id: &str) -> Result<&str> {
         let prefix = id.split_inclusive('_').next().unwrap_or(id);

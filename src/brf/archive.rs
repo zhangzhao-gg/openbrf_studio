@@ -112,6 +112,12 @@ impl Archive {
         }
         Ok(())
     }
+    /// 去掉同名记录，没有时不报错。
+    pub fn discard(&mut self, kind: &str, name: &str) {
+        for (_, list) in self.sections.iter_mut().filter(|s| s.0 == kind) {
+            list.retain(|r| !r.name.eq_ignore_ascii_case(name));
+        }
+    }
     pub fn insert(&mut self, kind: &str, r: Record) {
         if let Some(s) = self.sections.iter_mut().find(|s| s.0 == kind) {
             s.1.push(r);

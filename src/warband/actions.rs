@@ -55,6 +55,7 @@ fn parse(text: &str, lookup: &HashMap<String, usize>) -> Result<Vec<Action>> {
     Ok(result)
 }
 /// 一个动作在表中的行。首行是动作头，其余是变体。
+#[derive(Clone)]
 pub(crate) struct Block {
     pub name: String,
     pub lines: Vec<String>,
@@ -76,6 +77,34 @@ impl Block {
                 line.replace_range(start..end, &new);
             }
         }
+    }
+
+    /// 第一个变体引用的动画。
+    pub fn clip(&self) -> &str {
+        let line = self.lines.get(1).map_or("", String::as_str);
+        line.split_whitespace().nth(1).unwrap_or("")
+    }
+
+    /// 每个变体的动画名和起止帧。
+    pub fn spans(&self) -> Vec<(String, i32, i32)> {
+        let span = |line: &String| {
+            let mut words = line.split_whitespace().skip(1);
+            let clip = words.next()?.to_owned();
+            Some((
+                clip,
+                words.next()?.parse().ok()?,
+                words.next()?.parse().ok()?,
+            ))
+        };
+        self.lines[1..].iter().filter_map(span).collect()
+    }
+
+    /// 改写一个变体的整行。
+    pub fn edit(&mut self, variant: usize, new: impl Fn(&str) -> Result<String>) -> Result<()> {
+        let line = self.lines.get_mut(variant + 1);
+        let line = line.with_context(|| format!("动作 {} 没有第 {variant} 个变体", self.name))?;
+        *line = new(line)?;
+        Ok(())
     }
 
     /// 骑砍 1 的动作头是名称、标志、变体数，战团在标志后多一列主标志。

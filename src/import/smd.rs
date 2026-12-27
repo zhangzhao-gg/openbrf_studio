@@ -14,7 +14,7 @@ fn matrix(joint: &Joint) -> DMat4 {
     DMat4::from_rotation_translation(joint.turn, joint.position)
 }
 
-pub(super) fn open(file: &Path) -> Result<Scene> {
+pub(super) fn open(file: &Path, fps: f64) -> Result<Scene> {
     let smd = Smd::parse(&String::from_utf8_lossy(&std::fs::read(file)?))?;
     let ((_, rest), frames) = smd.poses.split_first().context("SMD 没有骨架姿势")?;
     let mut scene = Scene {
@@ -75,6 +75,8 @@ pub(super) fn open(file: &Path) -> Result<Scene> {
         let name = file.file_stem().and_then(|s| s.to_str());
         scene.takes.push(Take {
             name: name.unwrap_or("motion").to_owned(),
+            // SMD 只有帧号，没有时间
+            seconds: (frames.len() - 1) as f64 / fps,
             poses: frames
                 .iter()
                 .map(|(_, joints)| joints.iter().map(matrix).collect())

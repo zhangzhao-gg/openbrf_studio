@@ -8,7 +8,7 @@ use crate::Bone;
 use anyhow::{Context, Result, ensure};
 use glam::{Mat3, Mat4, Vec3};
 use serde::{Deserialize, Serialize};
-use std::fmt::Write;
+use std::{collections::BTreeMap, fmt::Write};
 
 /// 骨骼局部坐标里的胶囊，单位米。
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
@@ -97,6 +97,20 @@ fn escape(text: &str) -> String {
         .replace('"', "&quot;")
 }
 
+fn shape(c: &Capsule) -> Result<String> {
+    let numbers = c.from.iter().chain(&c.to).chain([&c.radius]);
+    ensure!(
+        numbers.clone().all(|v| v.is_finite()) && c.radius > 0.,
+        "受击范围需要有效的坐标和大于 0 的半径"
+    );
+    let mut out = format!("<body type=\"capsule\" radius=\"{:.4}\"", c.radius);
+    for (axis, (a, b)) in ["x", "y", "z"].iter().zip(c.from.iter().zip(c.to)) {
+        write!(out, " pos_{axis}=\"{a:.4}\" pos2_{axis}=\"{b:.4}\"")?;
+    }
+    out.push_str("/>");
+    Ok(out)
+}
+
 /// 一副骨架的 XML。关节方向取骨骼在模型空间的走向，倒地时按它限制摆动。
 fn element(name: &str, bones: &[Bone], capsules: &[Option<Capsule>]) -> Result<String> {
     let rest = rest(bones);
@@ -108,11 +122,6 @@ fn element(name: &str, bones: &[Bone], capsules: &[Option<Capsule>]) -> Result<S
             continue;
         };
         let (from, to) = (Vec3::from(c.from), Vec3::from(c.to));
-        ensure!(
-            from.is_finite() && to.is_finite() && c.radius.is_finite() && c.radius > 0.,
-            "骨骼 {} 的受击范围无效",
-            bone.name
-        );
         let length = from.distance(to);
         let volume = std::f32::consts::PI * c.radius.powi(2) * (length + c.radius * 4. / 3.);
         let mass = (volume * 1000.).max(1.);
@@ -133,12 +142,7 @@ fn element(name: &str, bones: &[Bone], capsules: &[Option<Capsule>]) -> Result<S
                 " bone_twist_limit_min=\"20\" bone_plane_min=\"-25\" bone_plane_max=\"25\" bone_cone_min=\"-30\" bone_cone_max=\"30\"",
             );
         }
-        out.push_str("><Bodies><body type=\"capsule\"");
-        write!(out, " radius=\"{:.4}\"", c.radius)?;
-        for (axis, (a, b)) in ["x", "y", "z"].iter().zip(c.from.iter().zip(c.to)) {
-            write!(out, " pos_{axis}=\"{a:.4}\" pos2_{axis}=\"{b:.4}\"")?;
-        }
-        out.push_str("/></Bodies></Bone>\n");
+        writeln!(out, "><Bodies>{}</Bodies></Bone>", shape(c)?)?;
     }
     out.push_str("    </Bones>\n  </Skeleton>\n");
     Ok(out)
@@ -217,6 +221,69 @@ pub(crate) fn read(text: &str, name: &str) -> Option<Vec<Option<Capsule>>> {
         at = end;
     }
     Some(out)
+}
+
+/// 只改一副骨架里指定骨骼的胶囊，倒地限制等其他属性保持原样。值为 None 时去掉受击范围。
+pub(crate) fn edit(
+    text: &str,
+    name: &str,
+    changes: &BTreeMap<usize, Option<Capsule>>,
+) -> Result<String> {
+    let range = find(text, name).with_context(|| format!("没有骨架 {name} 的受击范围"))?;
+    let mut out = text[..range.start].to_owned();
+    let body = &text[range.clone()];
+    let (mut at, mut kept, mut bone, mut done) = (0, 0, None::<usize>, false);
+    let mut seen = 0;
+    while let Some(offset) = body[at..].find('<') {
+        let start = at + offset;
+        if body[start..].starts_with("<!--") {
+            let end = body[start..].find("-->").context("注释没有结束")?;
+            at = start + end + 3;
+            continue;
+        }
+        let end = start + body[start..].find('>').context("标签没有结束")? + 1;
+        let tag = &body[start..end];
+        at = end;
+        if tag.starts_with("<Bone ") {
+            (bone, done) = (Some(bone.map_or(0, |b| b + 1)), false);
+        }
+        let Some(change) = bone.and_then(|b| changes.get(&b)) else {
+            continue;
+        };
+        let hit = tag.starts_with("<body ") && attribute(tag, "for_ragdoll_only") != Some("1");
+        if hit && !done {
+            out.push_str(&body[kept..start]);
+            if let Some(c) = change {
+                out.push_str(&shape(c)?);
+            }
+            // 省略写法 <body …/> 之外还有 <body …></body>
+            let tail = &body[end..];
+            let close = "</body>";
+            let paired = !tag.ends_with("/>") && tail.trim_start().starts_with(close);
+            kept = if paired {
+                end + tail.find(close).unwrap_or(0) + close.len()
+            } else {
+                end
+            };
+            (done, seen) = (true, seen + 1);
+        } else if (tag == "</Bone>" || tag.starts_with("<Bone ") && tag.ends_with("/>")) && !done {
+            if let Some(c) = change {
+                let closed = tag != "</Bone>";
+                out.push_str(&body[kept..if closed { end - 2 } else { start }]);
+                let open = if closed { ">" } else { "" };
+                write!(out, "{open}<Bodies>{}</Bodies></Bone>", shape(c)?)?;
+                kept = end;
+            }
+            (done, seen) = (true, seen + 1);
+        }
+    }
+    ensure!(
+        seen == changes.len(),
+        "骨架 {name} 的骨骼数与受击范围文件不同"
+    );
+    out.push_str(&body[kept..]);
+    out.push_str(&text[range.end..]);
+    Ok(out)
 }
 
 /// 替换同名骨架或加在末尾，其余内容逐字节不变。
