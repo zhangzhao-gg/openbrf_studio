@@ -30,8 +30,12 @@ pub struct Skin {
     pub hair_materials: Vec<String>,
     pub beard_materials: Vec<String>,
     pub faces: Vec<Face>,
+    /// 声音种类和声音名。
+    pub voices: Vec<(u32, String)>,
     pub skeleton: String,
     pub scale: f32,
+    /// 受伤时的两种血迹粒子编号。
+    pub blood: [i32; 2],
 }
 
 struct Tokens<'a>(SplitWhitespace<'a>);
@@ -99,12 +103,13 @@ impl<'a> Tokens<'a> {
         let (hair, beard, hair_materials, beard_materials) =
             (self.list()?, self.list()?, self.list()?, self.list()?);
         let faces = (0..self.n()?).map(|_| self.face()).collect::<Result<_>>()?;
-        let voices = self.n()?;
-        self.skip(voices * 2)?;
+        let voices = (0..self.n()?)
+            .map(|_| Ok((self.word()?.parse()?, self.text()?)))
+            .collect::<Result<_>>()?;
         let skeleton = self.text()?;
         let scale: f32 = self.word()?.parse()?;
         ensure!(scale.is_finite() && scale > 0.0, "皮肤比例异常");
-        self.skip(2)?;
+        let blood = [self.word()?.parse()?, self.word()?.parse()?];
         for _ in 0..self.n()? {
             self.skip(2)?;
             let pairs = self.n()?;
@@ -123,8 +128,10 @@ impl<'a> Tokens<'a> {
             hair_materials,
             beard_materials,
             faces,
+            voices,
             skeleton,
             scale,
+            blood,
         })
     }
 }
@@ -136,7 +143,8 @@ pub(super) fn load(root: &Path) -> Result<Vec<Skin>> {
         "需要 skins_file version 1"
     );
     let n = t.n()?;
-    ensure!(n <= 16, "超过 16 个皮肤定义");
+    // 原版最多 16 个，WSE2 取消了这个限制
+    ensure!(n <= 256, "超过 256 个皮肤定义");
     (0..n)
         .map(|i| t.skin().with_context(|| format!("第 {i} 号皮肤")))
         .collect()

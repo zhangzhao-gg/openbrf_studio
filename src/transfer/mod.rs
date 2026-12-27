@@ -10,6 +10,7 @@ mod clipboard;
 mod copy;
 mod journal;
 mod local;
+mod model;
 mod obj;
 mod shape;
 mod smd;
@@ -23,6 +24,7 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 pub use clipboard::Clipboard;
 use journal::Job;
+pub use model::{Act, Event, Import};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -50,6 +52,8 @@ pub enum Op {
     Obj,
     /// 蒙皮模型或骨骼动画
     Smd,
+    /// 带骨骼动画的外来模型，新建骨架
+    Model,
     Undo,
     Redo,
 }
@@ -87,6 +91,9 @@ pub struct Request {
     /// SMD 对应的骨架，省略时按骨骼名称判断。请求可以写成数组，新字段只加在末尾并带默认值
     #[serde(default)]
     pub skeleton: Option<String>,
+    /// 导入外来模型的选项、动作和受击范围
+    #[serde(default)]
+    pub import: Option<Import>,
 }
 impl Request {
     pub fn new(op: Op) -> Self {
@@ -107,6 +114,7 @@ impl Request {
             specular: None,
             warband: None,
             skeleton: None,
+            import: None,
         }
     }
 }
@@ -131,6 +139,9 @@ pub struct Plan {
     pub items: Vec<Value>,
     pub troop: Option<Value>,
     pub warnings: BTreeSet<String>,
+    /// 外来模型的骨骼数、误差等检查结果
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub report: Option<Value>,
     pub source: PathBuf,
     pub target: PathBuf,
 }
@@ -314,6 +325,7 @@ impl Work<'_> {
                     Dds => self.external_dds()?,
                     Obj => self.obj()?,
                     Smd => self.smd()?,
+                    Model => self.import()?,
                     Copy | Full | Duplicate | Cut => self.copy()?,
                     _ => unreachable!(),
                 }

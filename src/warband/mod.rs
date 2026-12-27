@@ -5,12 +5,15 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 mod actions;
+pub(crate) mod bodies;
 mod face;
-pub(crate) use actions::Table as ActionTable;
 pub use actions::{Action, Sequence};
+pub(crate) use actions::{Block as ActionBlock, Table as ActionTable};
+pub use bodies::Capsule;
 pub use face::Shape;
 mod outfit;
 pub use outfit::{Outfit, Part, Selection};
+pub(crate) mod rows;
 mod skins;
 mod tables;
 use crate::{Entry, Mesh, brf::group_key};

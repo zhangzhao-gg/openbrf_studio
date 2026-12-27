@@ -1,0 +1,108 @@
+/*
+ * [INPUT]: skins.txt、item_kinds1.txt 等编译表的原文
+ * [OUTPUT]: 按记录分开、只在末尾追加的表
+ * [POS]: 编译后的脚本按顺序号引用记录，所以已有记录逐字节不动
+ * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+ */
+use anyhow::{Context, Result, ensure};
+
+pub(crate) struct Rows {
+    /// 总数之前的内容。
+    head: String,
+    count: usize,
+    /// 总数之后的全部内容，含换行。
+    body: String,
+    ending: &'static str,
+}
+
+impl Rows {
+    /// `lines` 是总数前面有几行。
+    pub fn parse(bytes: &[u8], lines: usize) -> Result<Self> {
+        let text = std::str::from_utf8(bytes).context("编译表含有非 UTF-8 文字")?;
+        let start: usize = text.split_inclusive('\n').take(lines).map(str::len).sum();
+        let (line, _) = text[start..].split_once('\n').context("编译表不完整")?;
+        let count = line.trim().parse().context("编译表缺少总数")?;
+        Ok(Self {
+            head: text[..start].to_owned(),
+            count,
+            body: text[start + line.len() + 1..].to_owned(),
+            ending: if text.contains("\r\n") { "\r\n" } else { "\n" },
+        })
+    }
+
+    pub fn len(&self) -> usize {
+        self.count
+    }
+
+    /// 加在末尾，返回新记录的编号。
+    pub fn push(&mut self, record: &str) -> usize {
+        if !self.body.is_empty() && !self.body.ends_with('\n') {
+            self.body.push_str(self.ending);
+        }
+        self.body.push_str(&record.replace('\n', self.ending));
+        self.count += 1;
+        self.count - 1
+    }
+
+    /// 以 `id` 开头的记录，到下一条同前缀的记录为止。
+    pub fn record(&self, id: &str) -> Result<&str> {
+        let prefix = id.split_inclusive('_').next().unwrap_or(id);
+        let mut start = None;
+        let mut at = 0;
+        for line in self.body.split_inclusive('\n') {
+            let word = line.split_whitespace().next().unwrap_or("");
+            if let Some(start) = start
+                && word.starts_with(prefix)
+            {
+                return Ok(&self.body[start..at]);
+            }
+            if start.is_none() && word == id {
+                start = Some(at);
+            }
+            at += line.len();
+        }
+        let start = start.with_context(|| format!("编译表没有 {id}"))?;
+        Ok(&self.body[start..])
+    }
+
+    pub fn bytes(&self) -> Vec<u8> {
+        let count = self.count;
+        format!("{}{count}{}{}", self.head, self.ending, self.body).into_bytes()
+    }
+}
+
+/// 从一件现有坐骑复制出新物品，只换编号、名称和模型。
+pub(crate) fn mount(base: &str, id: &str, name: &str, mesh: &str) -> Result<String> {
+    let (first, rest) = base.split_once('\n').context("物品记录不完整")?;
+    let words: Vec<_> = first.split_whitespace().collect();
+    let models: usize = words.get(3).context("缺少模型数")?.parse()?;
+    let data = words.get(4 + models * 2..).context("物品数据缺失")?;
+    ensure!(
+        data.first()
+            .and_then(|f| f.parse::<u64>().ok())
+            .is_some_and(|f| f & 0xff == 1),
+        "被复制的物品不是坐骑"
+    );
+    let label = name.replace(' ', "_");
+    let data = data.join(" ");
+    Ok(format!(
+        " {id} {label} {label} 1  {mesh} 0  {data}\n{}",
+        rest.replace('\r', "")
+    ))
+}
+
+#[test]
+fn appends_without_touching_existing_rows() {
+    let text = "itemsfile version 3\r\n2\r\n itm_a A A 1 m 0 1 2\r\n 0\r\n0\r\n\r\n itm_b B B 1 n 0 7 2\r\n 0\r\n0\r\n";
+    let mut rows = Rows::parse(text.as_bytes(), 1).unwrap();
+    assert_eq!(
+        rows.record("itm_a").unwrap(),
+        " itm_a A A 1 m 0 1 2\r\n 0\r\n0\r\n\r\n"
+    );
+    let new = mount(rows.record("itm_a").unwrap(), "itm_c", "New One", "mesh").unwrap();
+    assert_eq!(rows.push(&new), 2);
+    let out = String::from_utf8(rows.bytes()).unwrap();
+    assert!(out.starts_with("itemsfile version 3\r\n3\r\n itm_a A A 1 m 0 1 2\r\n"));
+    assert!(out.ends_with(" itm_c New_One New_One 1  mesh 0  1 2\r\n 0\r\n0\r\n\r\n"));
+    assert!(mount(rows.record("itm_b").unwrap(), "itm_d", "D", "d").is_err());
+}

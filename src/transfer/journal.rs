@@ -65,7 +65,19 @@ fn hash(v: &Option<Vec<u8>>) -> Option<String> {
     v.as_deref().map(digest)
 }
 fn relative(name: &str) -> Result<()> {
-    if matches!(name, "module.ini" | "actions.txt") {
+    if matches!(
+        name,
+        "module.ini" | "actions.txt" | "skins.txt" | "item_kinds1.txt" | "Data/skeleton_bodies.xml"
+    ) {
+        return Ok(());
+    }
+    if let Some(file) = name.strip_prefix("lua/creatures/") {
+        ensure!(
+            file.strip_suffix(".lua").is_some_and(
+                |s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            ),
+            "无效资源路径"
+        );
         return Ok(());
     }
     let (dir, file) = name.split_once('/').context("无效路径")?;
@@ -108,7 +120,8 @@ impl<'a> Job<'a> {
             revision: hash(&existing).unwrap_or_default(),
         })
     }
-    fn path(&self, source: bool, name: &str) -> Result<PathBuf> {
+    /// 文件的完整路径。逐级确认所在目录不是链接，`create` 时补上缺少的目录。
+    fn path(&self, source: bool, name: &str, create: bool) -> Result<PathBuf> {
         relative(name)?;
         let root = if source {
             self.source
@@ -117,7 +130,11 @@ impl<'a> Job<'a> {
             self.root
         };
         let path = root.join(name);
-        folder(path.parent().unwrap(), false)?;
+        let mut dir = root.to_owned();
+        for part in Path::new(name).parent().into_iter().flatten() {
+            dir.push(part);
+            folder(&dir, create)?;
+        }
         Ok(path)
     }
     pub fn add(
@@ -127,7 +144,7 @@ impl<'a> Job<'a> {
         expected: Option<&str>,
         after: Option<Vec<u8>>,
     ) -> Result<()> {
-        let path = self.path(source, &name)?;
+        let path = self.path(source, &name, false)?;
         let before = read(&path)?;
         ensure!(
             hash(&before).as_deref() == expected,
@@ -213,13 +230,12 @@ impl<'a> Job<'a> {
     }
     fn write(&self, i: usize, rollback: bool) -> Result<()> {
         let c = &self.changes[i];
-        let path = self.path(c.source, &c.path)?;
+        let path = self.path(c.source, &c.path, true)?;
         let (a, b) = &self.data[i];
         let (old, new) = if rollback { (b, a) } else { (a, b) };
         ensure!(&read(&path)? == old, "写入前文件发生变化 {}", c.path);
         if let Some(bytes) = new {
-            let dir = path.parent().unwrap();
-            folder(dir, true)?;
+            let dir = path.parent().context("无效路径")?;
             let f = prepare(dir, bytes)?;
             if old.is_some() {
                 let mode = path.metadata()?.permissions();

@@ -5,6 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 mod edit;
+mod import;
 mod mesh;
 mod query;
 #[cfg(feature = "render")]
@@ -102,6 +103,8 @@ pub enum Action {
         #[arg(long)]
         apply: Option<String>,
     },
+    /// 导入带骨骼动画的 GLB、glTF、FBX 或 SMD，新建骨架、模型、动作和受击范围。默认只预览
+    Import(Box<import::Import>),
     /// 在标准输入输出上提供 MCP 服务，供 Agent 连续调用
     Serve {
         /// 除 --module 外允许操作的目录（本体只读），可重复
@@ -179,6 +182,7 @@ impl Action {
                 apply.as_deref()
             )?),
             Self::Edit(edit) => json!(edit.run(c)?),
+            Self::Import(import) => json!(import.run(c)?),
             Self::Smd(smd) => smd.run(c)?,
             Self::Scan => json!(c.summary),
             Self::Trace { mesh } => json!(c.lookup(mesh)?),

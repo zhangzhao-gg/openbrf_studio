@@ -149,6 +149,45 @@ impl Animation {
     }
 }
 
+fn floats(out: &mut Vec<u8>, values: &[f32]) {
+    out.extend(values.iter().flat_map(|v| v.to_le_bytes()));
+}
+
+impl Skeleton {
+    /// 写回 BRF 的骨架记录，不含名称。
+    pub(crate) fn encode(&self) -> Vec<u8> {
+        let mut out = (self.bones.len() as u32).to_le_bytes().to_vec();
+        for bone in &self.bones {
+            out.extend(bone.parent.to_le_bytes());
+            out.extend(super::encoded(&bone.name));
+            // 原版骨架这一项都是 0
+            out.extend([0; 4]);
+            floats(&mut out, &bone.axes);
+            floats(&mut out, &bone.position);
+        }
+        out
+    }
+}
+
+impl Clip {
+    /// 写回 BRF 的动画记录，不含名称。
+    pub(crate) fn encode(&self) -> Vec<u8> {
+        let mut out = (self.rotations.len() as u32).to_le_bytes().to_vec();
+        let mut table = |keys: &mut dyn ExactSizeIterator<Item = (i32, &[f32])>| {
+            out.extend((keys.len() as u32).to_le_bytes());
+            for (time, value) in keys {
+                out.extend(time.to_le_bytes());
+                floats(&mut out, value);
+            }
+        };
+        for track in &self.rotations {
+            table(&mut track.iter().map(|(t, v)| (*t, v.as_slice())));
+        }
+        table(&mut self.translation.iter().map(|(t, v)| (*t, v.as_slice())));
+        out
+    }
+}
+
 #[derive(Default, Clone)]
 pub(super) struct Weights {
     pub ids: [u16; 4],
