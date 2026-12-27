@@ -31,6 +31,7 @@ struct Loaded {
     /// 按编号排列的材质，列表逐行读取时不必重新排序。
     materials: Vec<Entry<Material>>,
     creatures: Vec<Creature>,
+    machines: Vec<Creature>,
 }
 
 /// 打开的 MOD，克隆只增加引用。
@@ -42,8 +43,10 @@ impl Library {
         let families = Families::new(catalog.mesh_families());
         let materials = catalog.materials().cloned().collect();
         let creatures = catalog.creatures();
+        let machines = catalog.machines();
         Self(Arc::new(Loaded {
             creatures,
+            machines,
             catalog,
             families,
             materials,
@@ -52,6 +55,10 @@ impl Library {
     /// 从外来模型导入过的生物。
     pub fn creatures(&self) -> &[Creature] {
         &self.0.creatures
+    }
+    /// 拆成零件导入过的机械。
+    pub fn machines(&self) -> &[Creature] {
+        &self.0.machines
     }
     pub fn families(&self) -> &Families {
         &self.0.families
@@ -450,6 +457,12 @@ impl Model {
 
     pub fn open(self, module: PathBuf, game: Option<PathBuf>, view: Option<Value>) {
         self.load(module, game, view, "", |_| {});
+    }
+
+    /// 换成另一个 MOD，本体不变，完成后显示操作回执。
+    pub fn switch(self, module: PathBuf, note: String) {
+        let game = untracked(|| self.folders.get()).1;
+        self.load(module, game, None, note, |_| {});
     }
 
     /// 换用另一个本体目录。

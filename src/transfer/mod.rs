@@ -26,7 +26,7 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 pub use clipboard::Clipboard;
 use journal::Job;
-pub use merge::{Merge, Pack, new_module, new_pack};
+pub use merge::{Merge, Pack, new_module};
 pub use model::{Act, Creature, Event, Import};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

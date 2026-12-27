@@ -6,7 +6,7 @@
  */
 use super::{
     Catalog, Copy, Headless, Path, PathBuf, Start, Value, chinese, confirm, json, more,
-    picture::Pictures, start, window,
+    picture::Pictures, required, start, window,
 };
 use glam::Vec3;
 use nsh_core::{
@@ -23,6 +23,10 @@ fn rig(name: &str) -> Option<PathBuf> {
         .join(".local/models")
         .join(name);
     if !file.is_file() {
+        assert!(
+            !required().contains("models"),
+            "缺少模型，先运行 scripts/models.sh"
+        );
         println!("跳过，缺少 .local/models/{name}");
         return None;
     }
@@ -181,6 +185,17 @@ pub(super) fn the_rig_screens_are_in_english(corpus: &Path) {
         .unwrap();
     english(&app);
     pictures.take(&mut app, "english-import");
+    app.press("text:Split into parts").unwrap();
+    app.wait_for("id:report >> text:/ parts/").unwrap();
+    english(&app);
+    pictures.take(&mut app, "english-machine");
+    app.press("text:Split into parts").unwrap();
+    app.press("text:Register as race").unwrap();
+    app.wait_for("id:grips").unwrap();
+    english(&app);
+    pictures.take(&mut app, "english-grips");
+    app.press("text:Register as race").unwrap();
+    app.wait_for("id:report >> text:/22 bones/").unwrap();
     app.press("text:Preview changes").unwrap();
     app.wait_for("id:review").unwrap();
     english(&app);
@@ -334,6 +349,126 @@ pub(super) fn a_model_becomes_a_race_and_a_mount(corpus: &Path) {
     let mount = mount.unwrap();
     assert_eq!((mount.kind, mount.price), (horse.kind, horse.price));
     assert_eq!(mount.index, after.roster.items.len() - 1, "新物品加在表尾");
+}
+
+/// 头和手用哪根骨骼可以看到、改选，朝向不对时一次转正。
+pub(super) fn a_race_shows_its_head_and_hands(corpus: &Path) {
+    let Some(file) = rig("Soldier.glb") else {
+        return;
+    };
+    let copy = Copy::new(corpus);
+    let original = copy.files();
+    let (mut app, pictures) = open(&copy.root, None);
+    choose(&mut app, &file);
+    assert!(
+        app.screen().id("id:grips").is_err(),
+        "没有登记成种族时不显示"
+    );
+    app.press("id:dialog >> text:登记成种族").unwrap();
+    for bone in ["Head", "LeftHand", "RightHand"] {
+        app.wait_for(&format!("id:grips >> text:/^自动 · .*{bone}$/"))
+            .unwrap();
+    }
+    pictures.take(&mut app, "grips");
+    // Soldier 面朝后方
+    app.press("id:grips >> text:再转 180 度").unwrap();
+    let turn = app.screen().input_text("id:dialog >> label:转动角度");
+    assert_eq!(turn.unwrap(), Some("180"));
+    app.wait_for("id:report").unwrap();
+    assert!(!app.shows("模型没有面朝前方。"));
+
+    app.press("id:grips >> label:头").unwrap();
+    app.press("role:option >> text:/Neck$/ >> nth=0").unwrap();
+    app.wait_for("id:grips >> text:/^(mixamorig:)?Neck$/")
+        .unwrap();
+    app.wait_for("id:report").unwrap();
+    app.press("text:预览变更").unwrap();
+    confirm(&mut app);
+    app.wait_for("label:动作").unwrap();
+    let saved = copy.open().creatures().remove(0).settings;
+    assert!(saved.race && saved.options.turn.abs() == 180.);
+    assert!(saved.grips.head.unwrap().ends_with("Neck"));
+    assert_eq!(saved.grips.left_hand, None, "没有改选的仍按名称判断");
+    let c = copy.open();
+    let rig = c.skeletons.iter().find(|s| s.record.name == "skel_soldier");
+    // 引擎把头盔挂在 9 号骨骼
+    assert!(rig.unwrap().record.bones[9].name.ends_with("Neck"));
+
+    // 重新导入时记得选过的骨骼，仍能换回自动
+    choose(&mut app, &file);
+    app.wait_for("id:grips >> text:/^(mixamorig:)?Neck$/")
+        .unwrap();
+    app.press("id:grips >> label:头").unwrap();
+    app.press("role:option >> text:/^自动/").unwrap();
+    app.wait_for("id:grips >> text:/^自动 · .*Head$/").unwrap();
+    app.press("text:关闭").unwrap();
+    more(&mut app, "编辑与迁移 > 撤销资源操作…");
+    confirm(&mut app);
+    assert!(copy.files() == original, "撤销后与原文件逐字节相同");
+}
+
+/// 硬模型拆成场景物件，重新导入时保持原来的零件和编号。
+pub(super) fn a_machine_is_split_into_parts(corpus: &Path) {
+    let Some(file) = rig("RobotExpressive.glb") else {
+        return;
+    };
+    let copy = Copy::new(corpus);
+    let original = copy.files();
+    let props = || -> Vec<String> {
+        let text = fs::read(copy.root.join("scene_props.txt")).unwrap();
+        let text = String::from_utf8_lossy(&text).into_owned();
+        let words = text.lines().filter_map(|l| l.split_whitespace().next());
+        let names = words.filter(|w| w.starts_with("spr_"));
+        names.map(str::to_owned).collect()
+    };
+    let old = props();
+    let (mut app, pictures) = open(&copy.root, None);
+    choose(&mut app, &file);
+    app.press("id:dialog >> text:登记成种族").unwrap();
+    app.press("id:dialog >> text:拆成零件").unwrap();
+    app.wait_for("id:report >> text:/个零件/").unwrap();
+    assert!(!app.shows("登记成种族"), "机械不能登记成种族");
+    assert!(!app.shows("动作名"), "机械没有动作表");
+    assert!(app.screen().id("id:dialog >> label:坐骑").is_err());
+    app.press("id:dialog >> text:高度").unwrap();
+    app.type_text("label:高度（米）", "2").unwrap();
+    app.wait_for("id:report >> text:/ 2.00 米/").unwrap();
+    app.press("label:导入动画 Dance").unwrap();
+    pictures.take(&mut app, "machine");
+    app.press("text:预览变更").unwrap();
+    app.wait_for("id:review >> text:场景物件 · 新增").unwrap();
+    app.wait_for("id:review >> text:碰撞体 · 新增 >> nth=0")
+        .unwrap();
+    assert!(copy.files() == original, "预览不能改动文件");
+    confirm(&mut app);
+    // 写入后打开第一个零件
+    app.wait_for("text:/robotexpressive_p0/ >> nth=0").unwrap();
+    let new = props();
+    assert_eq!(new[..old.len()], old[..], "原有场景物件的编号不能变");
+    assert!(new.len() > old.len() + 5);
+    let saved = copy.open().machines().remove(0).settings;
+    assert!(saved.machine && !saved.race);
+    assert!(!saved.options.clips.is_empty() && !saved.options.clips.contains(&"Dance".into()));
+
+    choose(&mut app, &file);
+    app.wait_for("text:替换 robotexpressive").unwrap();
+    app.wait_for("id:report >> text:/个零件.* 2.00 米/")
+        .unwrap();
+    assert!(!app.shows("拆成零件"), "已导入的机械不能改成别的种类");
+    app.clear("label:高度（米）").unwrap();
+    app.type_text("label:高度（米）", "3").unwrap();
+    app.wait_for("id:report >> text:/ 3.00 米/").unwrap();
+    app.press("text:预览变更").unwrap();
+    confirm(&mut app);
+    assert_eq!(props(), new);
+    let again = copy.open().machines().remove(0).settings;
+    assert!(!again.options.clips.contains(&"Dance".into()));
+
+    for _ in 0..2 {
+        more(&mut app, "编辑与迁移 > 撤销资源操作…");
+        confirm(&mut app);
+    }
+    assert!(copy.files() == original, "撤销后与原文件逐字节相同");
 }
 
 /// 拖进窗口的文件按类型打开对应的导入。

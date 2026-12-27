@@ -8,13 +8,14 @@ use super::{
     commands::choose_folder,
     dialogs::Dialog,
     filter::{self, Filter, Page, Scope},
+    merge,
     model::{Library, Model},
-    widgets::{action, choice, entry, field, muted, primary, rule, suggest},
+    widgets::{action, choice, entry, field, muted, primary, rule, segments, suggest},
     words::{explain, say, tr},
 };
 use crate::{
     Material,
-    transfer::{Op, Plan, Request, transfer_current},
+    transfer::{Merge, Op, Plan, Request, transfer_current},
 };
 use nsh_base::{SelectItem, theme};
 use nsh_core::prelude::*;
@@ -26,12 +27,31 @@ pub struct Form {
     request: Request,
     /// 预先选中的目标资源包。
     archive: Option<String>,
+    /// 内容包的名称、来源和数量。
+    about: String,
 }
 
 /// 打开表单，`archive` 是预先选中的目标资源包。
 pub fn open(model: Model, request: Request, archive: Option<String>) {
-    let form = Form { request, archive };
+    explained(model, request, archive, String::new());
+}
+
+/// 打开表单，并在最前面说明要写入的内容。
+pub fn explained(model: Model, request: Request, archive: Option<String>, about: String) {
+    let form = Form {
+        request,
+        archive,
+        about,
+    };
     model.dialog.set(Some(Dialog::Form(Box::new(form))));
+}
+
+/// 粘贴装备时把哪些定义一起带过去。
+#[derive(Clone, Copy, PartialEq)]
+enum Bring {
+    Assets,
+    Items,
+    Troops,
 }
 
 impl Form {
@@ -77,6 +97,8 @@ impl Form {
 }
 
 const NEW: &str = "\u{0}new";
+/// 新包的默认名称。
+const IMPORTED: &str = "studio_import.brf";
 
 /// 材质参数的文本框内容。
 #[derive(Clone, Copy)]
@@ -196,6 +218,8 @@ struct State {
     warband: Signal<bool>,
     material: Signal<String>,
     skeleton: Signal<String>,
+    bring: Signal<Bring>,
+    replace: Signal<bool>,
     steps: Steps,
 }
 
@@ -279,10 +303,24 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
             | Op::Dds
             | Op::Obj
             | Op::Smd
+            | Op::Merge
     );
+    let wanted = &form.request.pick;
+    let (gear, troop) = (!wanted.items.is_empty(), wanted.troop.is_some());
+    let from = form.request.source.as_deref();
+    let foreign = from.is_some_and(|s| s != c.directories().0);
+    // 同一个 MOD 里已经有这些定义
+    let definable = op == Op::Full && foreign && (gear || troop);
+    let folder = from.and_then(|s| s.file_name());
+    let label = folder.map_or(String::new(), |n| n.to_string_lossy().into_owned());
     let state = State {
         archive: signal(preferred.clone().unwrap_or(NEW.into())),
-        package: signal("studio_import.brf".to_owned()),
+        package: signal(match op {
+            Op::Merge => form.request.archive.clone(),
+            _ => IMPORTED.to_owned(),
+        }),
+        bring: signal(Bring::Assets),
+        replace: signal(false),
         from: signal(preferred.or(packages.first().cloned()).unwrap_or_default()),
         name: signal(match op {
             Op::Rename => selected.clone().unwrap_or_default(),
@@ -311,6 +349,8 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
     let picked = form.request.pick.meshes.len();
     let (source, file) = (form.request.source.clone(), form.request.file.clone());
     let library = c.clone();
+    let about = form.about.clone();
+    let merged = Merge::archive(&label);
     let names = stored(packages);
     // 填写的内容保存在 state 里，返回修改时重新摆出
     let fields = move || {
@@ -321,6 +361,17 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
         }
         if let Some(file) = &file {
             fields = fields.child(muted(file.display().to_string()));
+        }
+        if !about.is_empty() {
+            fields = fields.child(text(about.clone()).text_sm());
+        }
+        if definable {
+            fields = fields.child(definitions(state, (gear, troop), merged.clone(), names));
+        }
+        if op == Op::Merge {
+            fields = fields
+                .child(muted(tr().transfer.bring_hint))
+                .child(replacing(state));
         }
         if matches!(op, Op::Delete | Op::Rename) {
             let name = selected.clone().unwrap_or_default();
@@ -495,6 +546,23 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
                     archive
                 };
             }
+            let bring = untracked(|| state.bring.get());
+            if definable && bring != Bring::Assets {
+                let pick = &base.pick;
+                request.op = Op::Merge;
+                request.merge = Some(Merge {
+                    items: pick.items.iter().map(usize::to_string).collect(),
+                    troops: match bring {
+                        Bring::Troops => pick.troop.iter().map(usize::to_string).collect(),
+                        _ => vec![],
+                    },
+                    replace: false,
+                    label: Some(label.clone()),
+                });
+            }
+            if let Some(merge) = &mut request.merge {
+                merge.replace = untracked(|| state.replace.get());
+            }
             match op {
                 Op::SaveAs => request.name = Some(text(state.from)),
                 Op::Rename | Op::Material | Op::Dds | Op::Obj | Op::Smd => {
@@ -526,6 +594,80 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
     let shown = c.clone();
     let done = move |c: &Library, request: &Request, plan: &Plan| reveal(model, c, request, plan);
     shell(model, state.steps, shown, fields, build, || true, done)
+}
+
+/// 带上哪些定义。改成合并时，资源包换成按来源命名的一个。
+fn definitions(
+    state: State,
+    (gear, troop): (bool, bool),
+    merged: String,
+    names: Stored<Vec<String>>,
+) -> View {
+    let words = &tr().transfer;
+    let mut options = vec![(Bring::Assets, words.bring_none)];
+    if gear {
+        options.push((Bring::Items, words.bring_items));
+    }
+    if troop {
+        options.push((Bring::Troops, words.bring_troops));
+    }
+    let known = names.get().contains(&merged);
+    let choose = stored(merged);
+    let pick = move |next: Bring| {
+        batch(|| {
+            state.bring.set(next);
+            let merged = choose.get();
+            // 用户自己选过资源包时不再改动
+            let plain = state.archive.with(|a| a == NEW) && state.package.with(|p| p == IMPORTED);
+            if next != Bring::Assets && plain {
+                if known {
+                    state.archive.set(merged);
+                } else {
+                    state.package.set(merged);
+                }
+            }
+        });
+    };
+    nsh_core::prelude::view()
+        .gap(px(8.))
+        .child(field(
+            words.bring,
+            segments(
+                &options,
+                move || state.bring.get(),
+                move |next| {
+                    untracked(|| pick(next));
+                },
+            ),
+        ))
+        .child(when(
+            move || state.bring.get() != Bring::Assets,
+            move || {
+                nsh_core::prelude::view()
+                    .gap(px(8.))
+                    .child(muted(words.bring_hint))
+                    .child(when(
+                        move || state.bring.get() == Bring::Troops,
+                        move || muted(words.bring_whole),
+                    ))
+                    .child(replacing(state))
+            },
+        ))
+}
+
+fn replacing(state: State) -> View {
+    let words = &tr().transfer;
+    nsh_core::prelude::view()
+        .gap(px(4.))
+        .child(
+            action(
+                words.replace,
+                move || state.replace.get(),
+                move || state.replace.update(|v| *v = !*v),
+            )
+            .self_start(),
+        )
+        .child(muted(words.replace_hint))
 }
 
 /// 上面是填写的内容或核对结果，下面是当前能做的操作。`ready` 为假时还不能核对。
@@ -702,6 +844,9 @@ fn reveal(model: Model, c: &Library, request: &Request, plan: &Plan) {
         }
         return;
     }
+    if request.op == Op::Merge {
+        return merge::reveal(model, c, plan);
+    }
     for (page, kind) in [
         (Page::Mesh, "mesh"),
         (Page::Material, "material"),
@@ -755,7 +900,9 @@ fn review(plan: &Plan) -> View {
     body = body.child(muted((tr().transfer.target_line)(
         &plan.target.display().to_string(),
     )));
-    if !plan.items.is_empty() {
+    let defined = |m: &&serde_json::Value| matches!(m["kind"].as_str(), Some("item" | "troop"));
+    let defines = plan.mapping.iter().any(|m| defined(&m));
+    if !plan.items.is_empty() && !defines {
         let count = plan.items.len();
         body = body.child(muted((tr().transfer.items_line)(count)));
     }
@@ -793,7 +940,14 @@ fn review(plan: &Plan) -> View {
     if !plan.mapping.is_empty() {
         body = body.child(muted((tr().transfer.mapping)(plan.mapping.len())));
         let word = |v: &serde_json::Value| v.as_str().unwrap_or_default().to_owned();
-        for m in plan.mapping.iter().take(SHOWN) {
+        // 定义只有几条，排在大量模型和贴图前面
+        let rest = plan.mapping.iter().filter(|m| !defined(m));
+        let rows = plan.mapping.iter().filter(defined).chain(rest);
+        let called = |id: &str| {
+            let item = plan.items.iter().find(|i| i["id"] == id)?;
+            item["name"].as_str().map(str::to_owned)
+        };
+        for m in rows.take(SHOWN) {
             let kind = match m["kind"].as_str() {
                 Some("mesh") => tr().transfer.kind_mesh,
                 Some("material") => tr().transfer.kind_material,
@@ -805,6 +959,9 @@ fn review(plan: &Plan) -> View {
                 Some("race") => tr().transfer.kind_race,
                 Some("item") => tr().transfer.kind_item,
                 Some("bodies") => tr().transfer.kind_bodies,
+                Some("troop") => tr().transfer.kind_troop,
+                Some("body") => tr().transfer.kind_body,
+                Some("prop") => tr().transfer.kind_prop,
                 _ => tr().transfer.kind_other,
             };
             let verb = match m["action"].as_str() {
@@ -821,7 +978,11 @@ fn review(plan: &Plan) -> View {
             let names = match (from.is_empty(), to.is_empty()) {
                 (false, false) if from != to => format!("{from} → {to}"),
                 (_, false) => to,
-                _ => from,
+                _ => from.clone(),
+            };
+            let names = match called(&from) {
+                Some(name) => format!("{name}　{names}"),
+                None => names,
             };
             body = body.child(
                 row()

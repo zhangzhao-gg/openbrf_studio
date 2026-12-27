@@ -87,6 +87,10 @@ fn chinese(text: &str) -> bool {
     text.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c))
 }
 
+fn english(text: &str) -> String {
+    rewrite(&ENGLISH, text).replace('、', ", ")
+}
+
 fn rewrite(phrases: &[Phrase], text: &str) -> String {
     if !chinese(text) {
         return text.to_owned();
@@ -98,7 +102,7 @@ fn rewrite(phrases: &[Phrase], text: &str) -> String {
         }
     }
     // 名称、位置和原因连在一起时逐段处理
-    for mark in ["\n", "  ", " · ", ": "] {
+    for mark in ["\n", "  ", " · ", ": ", "、"] {
         if text.contains(mark) {
             let parts = text.split(mark).map(|part| rewrite(phrases, part));
             return parts.collect::<Vec<_>>().join(mark);
@@ -109,8 +113,10 @@ fn rewrite(phrases: &[Phrase], text: &str) -> String {
 
 /// 解析库的一条提示。
 pub fn say(text: &str) -> String {
-    let english = CURRENT.load(Ordering::Relaxed) == Language::English as u8;
-    rewrite(if english { &ENGLISH } else { &CHINESE }, text)
+    if CURRENT.load(Ordering::Relaxed) == Language::English as u8 {
+        return english(text);
+    }
+    rewrite(&CHINESE, text)
 }
 
 /// 错误和它的全部原因。
@@ -203,12 +209,12 @@ mod tests {
 
     #[test]
     fn values_and_nested_reasons_survive_the_translation() {
-        let read = |text: &str| rewrite(&ENGLISH, text);
+        let read = english;
         assert_eq!(
             read(
                 "模型有 67 根骨骼，上限是 64。打开 reduce 可以把影响最小的 3 根并入父骨骼：a、b、c"
             ),
-            "The model has 67 bones, the limit is 64. Turn on “Merge extra bones” to merge the 3 with the least effect into their parents: a、b、c"
+            "The model has 67 bones, the limit is 64. Turn on “Merge extra bones” to merge the 3 with the least effect into their parents: a, b, c"
         );
         assert_eq!(
             read("无法读取 D:\\模型\\fox.glb: GLB 缺少数据块"),
@@ -221,6 +227,20 @@ mod tests {
         assert_eq!(
             read("helmet_a · 缺少材质 steel"),
             "helmet_a · material steel is missing"
+        );
+        assert_eq!(
+            read("itm_pistol 的一个触发器用到目标没有的 snd_shot、psys_smoke，没有带上"),
+            "A trigger of itm_pistol was left out, the target has no snd_shot, psys_smoke"
+        );
+        assert_eq!(
+            read("trp_guard：目标没有种族 undead，改用第一个种族"),
+            "trp_guard: the target has no race undead, the first race is used"
+        );
+        assert_eq!(
+            read(
+                "没有认出左手、右手，挂在那里的头盔或武器会出现在身体中间。需要时请指定是哪根骨骼"
+            ),
+            "Not recognized: left hand, right hand. A helmet or weapon worn there would appear in the middle of the body. Choose the bone if needed"
         );
         // 名称本身是中文时保持原样
         assert_eq!(read("找不到模型 头盔"), "Cannot find model 头盔");

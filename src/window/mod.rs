@@ -17,6 +17,7 @@ mod export;
 mod filter;
 mod inspector;
 mod kit;
+mod merge;
 mod mesh;
 mod model;
 mod motions;
