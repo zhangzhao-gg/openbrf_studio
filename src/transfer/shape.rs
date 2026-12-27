@@ -50,7 +50,9 @@ impl Shape {
             count <= 65535,
             "模型有 {count} 个顶点，上限是 65535，请先拆分"
         );
-        let mut out = vec![0; 4];
+        // 引擎靠这个标志识别战团的顶点格式，缺少时按骑砍 1 读取，启动就报顶点编号无效
+        let flags: u32 = if warband { 0x20000 } else { 0 };
+        let mut out = flags.to_le_bytes().to_vec();
         out.extend(encoded(material));
         let mut put = |values: &[u32]| out.extend(values.iter().flat_map(|v| v.to_le_bytes()));
         put(&[self.points.len() as u32]);
