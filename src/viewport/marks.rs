@@ -135,8 +135,9 @@ impl Scene {
         rig.world.iter().map(|m| base * *m).collect()
     }
 
-    /// 选中的受击范围的三个拖动点，顺序是两端和半径。
-    fn grips(&self, sight: Vec3) -> Option<[(Grip, Vec3); 3]> {
+    /// 选中的受击范围的三个拖动点，世界坐标，顺序是两端和半径。
+    pub fn grips(&self, camera: &Camera) -> Option<[(Grip, Vec3); 3]> {
+        let sight = camera.sight();
         let bone = self.marks.selected?;
         let shape = self.marks.capsules.get(bone)?.as_ref()?;
         let (from, to, radius) = capsule(*self.places().get(bone)?, shape);
@@ -192,7 +193,7 @@ impl Scene {
                 }
             }
         }
-        for (_, p) in self.grips(sight).into_iter().flatten() {
+        for (_, p) in self.grips(camera).into_iter().flatten() {
             for (color, width) in [(SHADE, 13.), (CHOSEN, 10.), (SHADE, 5.)] {
                 out.push(Stroke {
                     from: p,
@@ -234,7 +235,7 @@ impl Scene {
     pub fn pick_grip(&self, camera: &Camera, x: f32, y: f32) -> Option<Grip> {
         let wide = Vec2::new(camera.aspect, 1.);
         let pointer = Vec2::new(x, y) * wide;
-        let grips = self.grips(camera.sight())?.into_iter();
+        let grips = self.grips(camera)?.into_iter();
         let near = grips.filter_map(|(grip, p)| {
             let away = (camera.project(p)? * wide).distance(pointer);
             (away < REACH).then_some((away, grip))
@@ -247,7 +248,7 @@ impl Scene {
         let bone = self.marks.selected?;
         let mut shape = *self.marks.capsules.get(bone)?.as_ref()?;
         let sight = camera.sight();
-        let (_, start) = self.grips(sight)?.into_iter().find(|g| g.0 == grip)?;
+        let (_, start) = self.grips(camera)?.into_iter().find(|g| g.0 == grip)?;
         let (eye, ray) = camera.ray(x, y);
         let target = eye + ray * ((start - eye).dot(sight) / ray.dot(sight));
         let place = *self.places().get(bone)?;
