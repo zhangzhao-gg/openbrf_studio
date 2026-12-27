@@ -396,7 +396,7 @@ pub fn transfer(dst: &Catalog, request: &Request, token: Option<&str>) -> Result
             .any(|(k, v)| k.trim() == "scan_module_textures" && v.trim() == "1")
         {
             plan.warnings.insert(
-                "请核对目标 module.ini 的 scan_module_textures 开关，Studio 预览始终扫描本地贴图"
+                "请核对目标 module.ini 的 scan_module_textures 开关，oh-my-openbrf 预览始终扫描本地贴图"
                     .into(),
             );
         }

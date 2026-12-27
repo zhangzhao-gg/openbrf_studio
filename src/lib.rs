@@ -4,7 +4,7 @@
  * [POS]: 桌面与 CLI 共享的资源库
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-//! OpenBRF Studio 资源索引。桌面和 CLI 使用相同的查询结果。
+//! oh-my-openbrf 资源索引。桌面和 CLI 使用相同的查询结果。
 mod brf;
 mod dds;
 pub mod edit;

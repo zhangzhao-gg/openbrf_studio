@@ -151,7 +151,7 @@ impl Work<'_> {
                 if self.protect(kind, name).is_err() {
                     self.plan
                         .warnings
-                        .insert("物品定义可能需要同步修改，Studio 不写物品表".into());
+                        .insert("物品定义可能需要同步修改，oh-my-openbrf 不写物品表".into());
                 }
             }
             "material" => {
