@@ -593,6 +593,24 @@ pub const WORDS: Words = Words {
         reduce_hint: "With more than 64 bones, merges those with the least effect into their parents.",
         race: "Register as race",
         race_hint: "Written to skins.txt so troops can use it.",
+        machine: "Split into parts",
+        machine_hint: "Each moving part becomes a scene prop with collision, placed by a script. For tanks, catapults and traps. It cannot be a race or a mount.",
+        parts: |parts, size| {
+            format!(
+                "{}  ·  {size} m wide × long × high",
+                count(parts, "part", "parts")
+            )
+        },
+        no_clips_machine: "The file has no animations, so the parts do not move.",
+        grips: "Helmets and weapons hang on these bones.",
+        head: "Head",
+        left_hand: "Left hand",
+        right_hand: "Right hand",
+        auto: |name| format!("Auto · {name}"),
+        unknown: "not recognized",
+        facing: "The model does not face forward.",
+        turn_more: |turn| format!("Turn {turn}° more"),
+        split: "The legs can play their own action, so it can attack while walking.",
         mount: "Mount",
         mount_none: "Not a mount",
         mount_hint: "Copies the stats of the chosen mount into item_kinds1.txt.",

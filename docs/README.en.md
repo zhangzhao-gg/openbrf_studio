@@ -32,7 +32,7 @@
 | **Meshes and textures** | Inspect BRF meshes, LODs, materials and DDS files, or trace a texture back to the materials, items and troops that use it |
 | **Transfer between mods** | Copy gear or actions along with their parts, LODs, materials, textures and animations, with their item and troop definitions if you want, or share them as a content pack |
 | **3D tool round trips** | Export skinned meshes and animations as SMD, edit them in Blender or 3ds Max and import them back |
-| **Rigged models** | Import GLB, glTF, FBX or SMD with their skeleton, see bones, weights and hit capsules in the view, cut actions on the timeline and import the model again later |
+| **Rigged models** | Import GLB, glTF, FBX or SMD with their skeleton, see bones, weights and hit capsules in the view, cut actions on the timeline and import the model again later. Split tanks and catapults into scene props |
 | **Resource checks** | Find missing materials and textures, damaged archives and helmets that would be misplaced in game |
 | **Safe edits** | Preview each change, back up on confirmation and undo later. Base game files stay read-only |
 
@@ -106,6 +106,8 @@ The same index links `outfit.parts`, `references` and `materials`. The reverse l
 3. Select a bone and change its hit capsule with numbers or by dragging the dots. Open **Actions → Edit action** to change the frame range, duration, blend and sound points of any action of the mod. Imported models can also have named events for scripts.
 
 Every change is previewed first and can be undone. Importing a file with the same name again replaces the model and keeps your settings and the action, race and item numbers.
+
+To use a model as a race, turn on **Register as race** and check which bones hold helmets and weapons. Tanks, catapults and traps can be split into scene props with **Split into parts**.
 
 ## Items, troops and content packs
 

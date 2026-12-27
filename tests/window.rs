@@ -806,6 +806,8 @@ fn main() {
         ("pack", a_pack_is_made_and_installed),
         ("merge_words", the_merge_screens_are_in_english),
         ("clone", a_module_is_copied_and_opened),
+        ("grips", a_race_shows_its_head_and_hands),
+        ("machine", a_machine_is_split_into_parts),
         ("creature", a_rigged_model_is_checked_imported_and_replaced),
         ("bones", bones_show_their_number_and_place),
         ("english", the_rig_screens_are_in_english),
