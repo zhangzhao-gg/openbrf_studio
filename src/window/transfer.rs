@@ -50,6 +50,9 @@ impl Form {
             Op::Dds => "导入 DDS",
             Op::Obj => "导入静态 OBJ",
             Op::Smd => "导入 SMD",
+            Op::Model => "导入模型",
+            Op::Acts => "修改动作",
+            Op::Bodies => "修改受击范围",
             Op::Undo => "撤销资源操作",
             Op::Redo => "重做资源操作",
         }
