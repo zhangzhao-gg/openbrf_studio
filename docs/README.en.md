@@ -129,3 +129,5 @@ scripts/check.sh
 The detailed [desktop guide](desktop.md), [CLI reference](cli.md) and [OpenBRF rendering notes](rendering.md) are currently in Chinese. Please include your OS, app version, reproduction steps and expected result when reporting an issue. Remove private paths first.
 
 Thanks to the contributors to OpenBRF and [OpenBRF Redux](https://github.com/Swyter/openbrf-redux). oh-my-openbrf is an independent community project with no affiliation to TaleWorlds.
+
+The code is released under the [MIT License](../LICENSE). Game and mod assets shown in screenshots belong to their authors and are not covered.
