@@ -115,7 +115,7 @@ glTF 数据不完整	The glTF data is incomplete
 节点层级成环	The node hierarchy has a loop
 蒙皮引用了不存在的节点	The skin refers to a missing node
 动画的时长无效	The animation has an invalid length
-动画过长，请降低 fps 或拆成几段	The animation is too long. Lower the frame rate or split it
+动画总长过长，请降低 fps 或拆成几个文件	The animations are too long together. Lower the frame rate or split the file
 文件里没有骨架，也没有会动的零件。静态模型请用 OBJ 导入	The file has no skeleton and no moving parts. Import static models as OBJ
 骨架没有根骨骼	The skeleton has no root bone
 没有动画 {name}，文件里有 {}	There is no animation {name}. The file has {}
@@ -292,7 +292,7 @@ SMD 没有骨骼	The SMD has no bones
 骨架没有骨骼 {bone}	The skeleton has no bone {bone}
 请提供要修改的动作	Choose the action to change
 目标没有 actions.txt	The target has no actions.txt
-找不到动画 {}	Cannot find animation {}
+找不到动画 {clip}	Cannot find animation {clip}
 动作名只用小写英文、数字和下划线	Action names use lowercase letters, digits and underscores only
 由模块系统编译的 MOD 请同步修改 module_animations.py，否则下次编译会覆盖	If the mod is compiled with the module system, change module_animations.py too, or the next build overwrites this
 请指定骨架	Choose a skeleton
@@ -459,3 +459,44 @@ skeleton_bodies.xml 缺少 </Skeletons>	skeleton_bodies.xml lacks </Skeletons>
 兵种记录应为 {n} 组，每组 6 行，实际 {} 行	{n} troop records of 6 lines expected, {1} lines found
 第 {i} 号兵种	Troop {i}
 阵营总数与声明不符	The number of factions differs from the stated one
+骨架没有骨骼 {name}	The skeleton has no bone {name}
+从根到头或手的骨骼太多，引擎用不了这副骨架当人	There are too many bones between the root and the head or a hand, so the engine cannot use this skeleton as a person
+骨骼重复编号	Two bones share a number
+目标的效果文件不支持着色器 {old}，换成原版的 {new}，外观会略有不同	The effect files of the target do not support shader {old}. The original {new} is used and looks slightly different
+着色器记录不完整	A shader record is incomplete
+模型重名 {label}	Model {label} already exists. Choose another name
+目标没有 scene_props.txt	The target has no scene_props.txt
+零件数量和上次不同，场景物件的编号会错位，请换一个名称导入	The number of parts differs from last time and would shift the scene prop numbers. Import it under another name
+场景物件重名 {mark}	Scene prop {mark} already exists. Choose another name
+新场景物件加在表尾。由模块系统编译的 MOD 请同步修改 module_scene_props.py，否则下次编译会覆盖	New scene props go to the end of the table. If the mod is compiled with the module system, change module_scene_props.py too, or the next build overwrites this
+请选择要合并的物品或兵种	Choose the items or troops to merge
+新内容加在表尾，按固定编号区间查找的脚本看不到它。由模块系统编译的 MOD 重新编译后会丢失	New content goes to the end of the tables. Scripts that search a fixed range do not see it. A mod compiled with the module system loses it in the next build
+目标没有 {file}	The target has no {file}
+{to} 原来由 {who} 加入，现在换成 {label} 的版本	{to} was added by {who} and now becomes the version of {label}
+目标已有不同的 {from}，新加入的改名为 {to}	The target has a different {from}, so the new one is named {to}
+模型数据不完整	The model data is incomplete
+缺少阵营	A faction is missing
+{name}：目标没有阵营 {}	{name}: the target has no faction {1}
+{name} 的一个触发器用到目标没有的 {}，没有带上	A trigger of {name} was left out, the target has no {1}
+兵种记录不完整	The troop record is incomplete
+{name}：目标没有种族 {}，改用第一个种族	{name}: the target has no race {1}, the first race is used
+{name}：目标没有原来的阵营，改为第一个阵营	{name}: the target lacks its faction, the first faction is used
+兵种引用了不存在的物品	The troop refers to an item that does not exist
+缺少兵种的物品	An item of the troop is missing
+{} 已存在	{} already exists
+来源不是模组文件夹	The source is not a mod folder
+新模组所在的文件夹不存在	The folder for the new mod does not exist
+不能放在原模组里面	The copy cannot be inside the original mod
+拆成零件的机械不能同时登记成种族或坐骑	A machine split into parts cannot be a race or a mount
+头	head
+左手	left hand
+右手	right hand
+没有认出{}，挂在那里的头盔或武器会出现在身体中间。需要时请指定是哪根骨骼	Not recognized: {}. A helmet or weapon worn there would appear in the middle of the body. Choose the bone if needed
+模型没有面朝前方，请在现在的朝向上再转 {turn:.0} 度	The model does not face forward. Turn it by another {turn} degrees
+骨骼已满，武器和头盔的朝向可能不对。请减少骨骼	There is no room for more bones, so weapons and helmets may point the wrong way. Use fewer bones
+ids.json 格式不对	ids.json has the wrong format
+{file} 第 {id} 项	entry {id} of {file}
+记录位置无效	Invalid record position
+pack.json 格式不对	pack.json has the wrong format
+不认识的内容包版本 {}	Unknown pack version {}
+请选择内容	Choose the content

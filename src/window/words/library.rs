@@ -98,7 +98,7 @@ fn rewrite(phrases: &[Phrase], text: &str) -> String {
         }
     }
     // 名称、位置和原因连在一起时逐段处理
-    for mark in ["\n", "  ", " · ", ": "] {
+    for mark in ["\n", "  ", " · ", ": ", "、"] {
         if text.contains(mark) {
             let parts = text.split(mark).map(|part| rewrite(phrases, part));
             return parts.collect::<Vec<_>>().join(mark);
@@ -109,8 +109,10 @@ fn rewrite(phrases: &[Phrase], text: &str) -> String {
 
 /// 解析库的一条提示。
 pub fn say(text: &str) -> String {
-    let english = CURRENT.load(Ordering::Relaxed) == Language::English as u8;
-    rewrite(if english { &ENGLISH } else { &CHINESE }, text)
+    if CURRENT.load(Ordering::Relaxed) == Language::English as u8 {
+        return rewrite(&ENGLISH, text).replace('、', ", ");
+    }
+    rewrite(&CHINESE, text)
 }
 
 /// 错误和它的全部原因。
