@@ -385,7 +385,7 @@ pub(super) fn an_action_is_cut_on_the_timeline(corpus: &Path) {
     let shown = app.screen().input_text("id:cut >> label:起始帧");
     assert_eq!(shown.unwrap(), Some("3"));
     pictures.take(&mut app, "timeline");
-    let original = copy.files();
+    let (original, before) = (copy.files(), copy.open());
     app.press("id:cut >> text:预览变更").unwrap();
     app.wait_for("id:review").unwrap();
     assert!(copy.files() == original, "预览不能改动文件");
@@ -403,13 +403,28 @@ pub(super) fn an_action_is_cut_on_the_timeline(corpus: &Path) {
         card.contains(r#"events = { { 0.0000, "footstep" } }"#),
         "{card}"
     );
+    // 没有改动的循环和过渡保持原样
+    assert!(row.cyclic());
+    assert_eq!(row.blend(), action(&before, "fox_walk").blend());
     // 其他动作没有变
     assert_eq!(action(&after, "fox_run").start, 0);
     // 写入后仍停在这个动作，事件已经读回来
     app.wait_for("id:cut >> text:footstep · 3").unwrap();
 
-    more(&mut app, "编辑与迁移 > 撤销资源操作…");
+    // 只改结束帧时，时长和声音点也不变
+    app.clear("id:cut >> label:结束帧").unwrap();
+    app.type_text("id:cut >> label:结束帧", "12").unwrap();
+    app.press("id:cut >> text:预览变更").unwrap();
     confirm(&mut app);
+    let again = copy.open();
+    let again = action(&again, "fox_walk");
+    assert_eq!((again.start, again.end, again.seconds), (3, 12, 0.5));
+    assert_eq!((again.flags, again.sounds), (row.flags, row.sounds));
+
+    for _ in 0..2 {
+        more(&mut app, "编辑与迁移 > 撤销资源操作…");
+        confirm(&mut app);
+    }
     assert!(copy.files() == original, "撤销后与原文件逐字节相同");
 }
 

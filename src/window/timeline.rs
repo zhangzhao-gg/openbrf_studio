@@ -114,6 +114,18 @@ impl Cut {
         act
     }
 
+    /// 写出全部内容。重新导入时没有原来的一行可以沿用。
+    fn whole(&self, act: Act) -> Act {
+        let edit = &self.edit;
+        Act {
+            seconds: Some(edit.seconds),
+            cyclic: Some(edit.cyclic),
+            blend: edit.blend,
+            sounds: Some(edit.sounds.into_iter().flatten().collect()),
+            ..self.act(act)
+        }
+    }
+
     /// 播放到 `phase` 时的帧号。
     fn frame(&self, phase: f32) -> i32 {
         let span = (self.edit.end - self.edit.start) as f32;
@@ -171,7 +183,7 @@ fn propose(model: Model) {
         let label = |a: &Act| creature::full_name(&name, &a.name) == cut.action;
         let mut acts = settings.actions.iter_mut().flatten();
         if let Some(act) = acts.find(|a| label(a)) {
-            *act = cut.act(act.clone());
+            *act = cut.whole(act.clone());
         }
     });
 }
