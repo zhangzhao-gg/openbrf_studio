@@ -6,6 +6,7 @@
  */
 mod edit;
 mod import;
+mod merge;
 mod mesh;
 mod query;
 #[cfg(feature = "render")]
@@ -105,6 +106,12 @@ pub enum Action {
     },
     /// 导入带骨骼动画的 GLB、glTF、FBX 或 SMD，新建骨架、模型、动作和受击范围。默认只预览
     Import(Box<import::Import>),
+    /// 把物品和兵种连同定义、模型和贴图合并进当前模组。默认只预览
+    Merge(merge::Merge),
+    /// 把选中的物品和兵种做成可以分享的内容包
+    Pack(merge::Pack),
+    /// 复制出一个新模组，在新模组里合并，原模组不动
+    Clone(merge::Clone),
     /// 在标准输入输出上提供 MCP 服务，供 Agent 连续调用
     Serve {
         /// 除 --module 外允许操作的目录（本体只读），可重复
@@ -183,6 +190,9 @@ impl Action {
             )?),
             Self::Edit(edit) => json!(edit.run(c)?),
             Self::Import(import) => json!(import.run(c)?),
+            Self::Merge(merge) => json!(merge.run(c)?),
+            Self::Pack(pack) => pack.run(c)?,
+            Self::Clone(clone) => clone.run(c)?,
             Self::Smd(smd) => smd.run(c)?,
             Self::Scan => json!(c.summary),
             Self::Trace { mesh } => json!(c.lookup(mesh)?),

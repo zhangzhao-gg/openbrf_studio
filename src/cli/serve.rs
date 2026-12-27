@@ -162,6 +162,11 @@ impl Server {
                     self.allowed(path)?;
                 }
             }
+            Action::Merge(merge) => {
+                self.allowed(&merge.from)?;
+            }
+            Action::Pack(pack) => self.creatable(&pack.out)?,
+            Action::Clone(clone) => self.creatable(&clone.out)?,
             Action::Texture { out, .. } => {
                 if let Some(out) = out {
                     self.creatable(out)?;
@@ -240,6 +245,8 @@ impl Server {
         let writes = match &action {
             Action::Edit(edit) => edit.apply.is_some(),
             Action::Import(import) => import.apply.is_some(),
+            Action::Merge(merge) => merge.apply.is_some(),
+            Action::Pack(_) | Action::Clone(_) => true,
             Action::Transfer { apply, .. } => apply.is_some(),
             Action::Texture { out, .. } => out.is_some(),
             Action::Smd(_) => true,

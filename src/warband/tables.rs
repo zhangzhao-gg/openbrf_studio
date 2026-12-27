@@ -9,7 +9,7 @@ use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 use std::{collections::HashMap, path::Path, str::FromStr};
 
-pub(super) fn read(path: &Path) -> Result<String> {
+pub(crate) fn read(path: &Path) -> Result<String> {
     let bytes = std::fs::read(path)?;
     let text = match std::str::from_utf8(&bytes) {
         Ok(s) => s.trim_start_matches('\u{feff}').to_owned(),

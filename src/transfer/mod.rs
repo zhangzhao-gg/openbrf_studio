@@ -11,6 +11,7 @@ mod copy;
 mod journal;
 mod local;
 mod machine;
+mod merge;
 mod model;
 mod obj;
 mod shape;
@@ -25,6 +26,7 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 pub use clipboard::Clipboard;
 use journal::Job;
+pub use merge::{Merge, Pack, new_module, new_pack};
 pub use model::{Act, Event, Import};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -59,6 +61,8 @@ pub enum Op {
     Acts,
     /// 修改骨架的受击范围
     Bodies,
+    /// 把物品和兵种连同定义合并进来
+    Merge,
     Undo,
     Redo,
 }
@@ -99,6 +103,9 @@ pub struct Request {
     /// 导入外来模型的选项、动作和受击范围
     #[serde(default)]
     pub import: Option<Import>,
+    /// 要合并的物品和兵种
+    #[serde(default)]
+    pub merge: Option<Merge>,
 }
 impl Request {
     pub fn new(op: Op) -> Self {
@@ -120,6 +127,7 @@ impl Request {
             warband: None,
             skeleton: None,
             import: None,
+            merge: None,
         }
     }
 }
@@ -169,6 +177,8 @@ struct Work<'a> {
     /// 重新导入时，上次写下的记录
     previous: model::Trace,
     actions_written: Vec<String>,
+    /// 目标的效果文件，第一次用到时读取
+    effects: Option<std::rc::Rc<Vec<Vec<u8>>>>,
 }
 
 fn safe_file(name: &str) -> Result<()> {
@@ -337,6 +347,7 @@ impl Work<'_> {
                     Smd => self.smd()?,
                     Model => self.import()?,
                     Copy | Full | Duplicate | Cut => self.copy()?,
+                    Merge => self.merge()?,
                     _ => unreachable!(),
                 }
                 self.store_output()?;
@@ -377,7 +388,7 @@ pub fn transfer(dst: &Catalog, request: &Request, token: Option<&str>) -> Result
     if cross
         && !matches!(
             request.op,
-            Op::Full | Op::Copy | Op::Cut | Op::Action | Op::Undo | Op::Redo
+            Op::Full | Op::Copy | Op::Cut | Op::Action | Op::Merge | Op::Undo | Op::Redo
         )
     {
         bail!("此操作仅支持当前 MOD")
@@ -404,6 +415,7 @@ pub fn transfer(dst: &Catalog, request: &Request, token: Option<&str>) -> Result
         shaders: BTreeSet::new(),
         previous: model::Trace::default(),
         actions_written: vec![],
+        effects: None,
     };
     w.build()?;
     let mut plan = w.plan;

@@ -72,6 +72,9 @@ fn relative(name: &str) -> Result<()> {
             | "skins.txt"
             | "item_kinds1.txt"
             | "scene_props.txt"
+            | "troops.txt"
+            | "ids.json"
+            | "Resource/merges.json"
             | "Data/skeleton_bodies.xml"
     ) {
         return Ok(());
@@ -84,6 +87,20 @@ fn relative(name: &str) -> Result<()> {
                 .is_some_and(
                     |s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
                 ),
+            "无效资源路径"
+        );
+        return Ok(());
+    }
+    if let Some((language, table)) = name
+        .strip_prefix("languages/")
+        .and_then(|rest| rest.split_once('/'))
+    {
+        ensure!(
+            matches!(table, "item_kinds.csv" | "troops.csv")
+                && !language.is_empty()
+                && language
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_'),
             "无效资源路径"
         );
         return Ok(());

@@ -64,6 +64,27 @@ impl Rows {
         Ok(())
     }
 
+    /// 一条记录的编号。
+    pub fn position(&self, id: &str) -> Option<usize> {
+        let prefix = id.split_inclusive('_').next().unwrap_or(id);
+        let names = self
+            .body
+            .lines()
+            .filter_map(|l| l.split_whitespace().next());
+        names
+            .filter(|w| w.starts_with(prefix))
+            .position(|w| w == id)
+    }
+
+    /// 原位换掉同名记录，编号不变。
+    pub fn overwrite(&mut self, id: &str, record: &str) -> Result<()> {
+        let old = self.record(id)?.to_owned();
+        let at = self.body.find(&old).context("记录位置无效")?;
+        let new = record.replace('\n', self.ending);
+        self.body.replace_range(at..at + old.len(), &new);
+        Ok(())
+    }
+
     /// 以 `id` 开头的记录，到下一条同前缀的记录为止。
     pub fn record(&self, id: &str) -> Result<&str> {
         let prefix = id.split_inclusive('_').next().unwrap_or(id);

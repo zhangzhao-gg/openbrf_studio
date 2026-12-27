@@ -13,6 +13,7 @@ pub use bodies::Capsule;
 pub use face::Shape;
 mod outfit;
 pub use outfit::{Outfit, Part, Selection};
+pub(crate) mod ids;
 pub(crate) mod rows;
 mod skins;
 mod tables;
