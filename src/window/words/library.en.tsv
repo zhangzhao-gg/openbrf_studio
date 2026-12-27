@@ -108,14 +108,14 @@ glTF 数据不完整	The glTF data is incomplete
 动画的时间无效	The animation has invalid times
 动画缺少数值	The animation has no values
 动画 {name} 没有节点的动作	Animation {name} moves no node
-帧率需要在 1 到 120 之间	Frames per second must be between 1 and 120
+帧率需要在 1 到 120 之间	The frame rate must be between 1 and 120
 支持 .glb、.gltf、.fbx 和 .smd，不支持 {}	.glb, .gltf, .fbx and .smd are supported, {} is not
 无法读取 {}	Cannot read {}
 父节点不存在	A parent node does not exist
 节点层级成环	The node hierarchy has a loop
 蒙皮引用了不存在的节点	The skin refers to a missing node
 动画的时长无效	The animation has an invalid length
-动画过长，请降低 fps 或拆成几段	The animation is too long. Lower the frames per second or split it
+动画过长，请降低 fps 或拆成几段	The animation is too long. Lower the frame rate or split it
 文件里没有骨架，也没有会动的零件。静态模型请用 OBJ 导入	The file has no skeleton and no moving parts. Import static models as OBJ
 骨架没有根骨骼	The skeleton has no root bone
 没有动画 {name}，文件里有 {}	There is no animation {name}. The file has {}

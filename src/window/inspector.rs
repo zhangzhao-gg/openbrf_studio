@@ -523,7 +523,7 @@ fn equipment(model: Model, c: &Library, plan: &crate::warband::Outfit) -> View {
         let items = stored(items);
         let label = text(slot_name(slot))
             .text_xs()
-            .w(px(30.))
+            .w(px(tr().common.slot_width))
             .text_color(move || {
                 if required {
                     theme().primary

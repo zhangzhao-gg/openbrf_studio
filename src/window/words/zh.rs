@@ -8,6 +8,9 @@ use super::*;
 
 pub const WORDS: Words = Words {
     common: Common {
+        label_width: 76.,
+        slot_width: 30.,
+        kind_width: 86.,
         mesh: "网格",
         material: "材质",
         texture: "贴图",

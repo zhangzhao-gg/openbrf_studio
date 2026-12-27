@@ -126,6 +126,18 @@ impl Cut {
         }
     }
 
+    /// 标尺显示的帧范围。原版的动画常有几万帧，只显示动作附近的一段。
+    fn window(&self) -> (i32, i32) {
+        let (a, b) = (self.known.start, self.known.end);
+        let (first, last) = (a.min(b), a.max(b));
+        let margin = (last - first).max(20);
+        let (first, last) = (first - margin, last + margin);
+        let (a, b) = (self.edit.start, self.edit.end);
+        let first = first.max(self.low).min(a.min(b));
+        let last = last.min(self.high).max(a.max(b));
+        (first, last.max(first + 1))
+    }
+
     /// 播放到 `phase` 时的帧号。
     fn frame(&self, phase: f32) -> i32 {
         let span = (self.edit.end - self.edit.start) as f32;
@@ -229,8 +241,10 @@ fn transport(model: Model, editing: Signal<bool>) -> View {
     nsh_core::prelude::view()
         .flex_row()
         .items_center()
+        .flex_wrap()
         .gap(px(10.))
-        .h(px(52.))
+        .min_h(px(52.))
+        .py(px(8.))
         .px(px(12.))
         .child(
             action(
@@ -292,6 +306,7 @@ fn transport(model: Model, editing: Signal<bool>) -> View {
                     seek.update(|s| s.phase = phase);
                 })
                 .flex_1()
+                .min_w(px(150.))
                 .track_style(|s| s.h(px(4.)).rounded_full().bg(move || theme().accent))
                 .range_style(|s| s.rounded_full().bg(move || theme().primary))
                 .thumb_style(|s| s.size(px(14.)).rounded_full().bg(move || theme().primary)),
@@ -303,7 +318,7 @@ fn transport(model: Model, editing: Signal<bool>) -> View {
                 (tr().timeline.now)(frame, phase * seconds, seconds)
             })
             .tabular_nums()
-            .w(px(150.)),
+            .w(px(140.)),
         )
         .child(when(
             move || model.cut.with(Option::is_some),
@@ -373,14 +388,14 @@ fn tick(at: f32, name: String, color: AdaptiveColor) -> View {
         .child(text(name).text_xs().number_of_lines(1).text_color(color))
 }
 
-/// 整段动画，两端的圆点是动作的起止帧，竖线是播放位置、声音点和事件。
+/// 动作附近的一段动画，两端的圆点是动作的起止帧，竖线是播放位置、声音点和事件。
 fn ruler(model: Model) -> View {
     let row = nsh_core::prelude::view;
     let look = move |read: fn(&Cut) -> f64| model.cut.with(|c| c.as_ref().map_or(0., read));
     let ticks = move || {
         let cut = model.cut.get()?;
-        let span = (cut.high - cut.low).max(1) as f32;
-        let place = |frame: f32| (frame - cut.low as f32) / span;
+        let (first, last) = cut.window();
+        let place = |frame: f32| (frame - first as f32) / (last - first) as f32;
         let inside = |part: f64| {
             let (start, end) = (cut.edit.start as f32, cut.edit.end as f32);
             place(start + (end - start) * part as f32)
@@ -400,20 +415,19 @@ fn ruler(model: Model) -> View {
     let now = move || {
         let phase = model.phase.get();
         let cut = model.cut.get()?;
-        let span = (cut.high - cut.low).max(1) as f32;
+        let (first, last) = cut.window();
         let (start, end) = (cut.edit.start as f32, cut.edit.end as f32);
-        let at = (start + (end - start) * phase - cut.low as f32) / span;
+        let at = (start + (end - start) * phase - first as f32) / (last - first) as f32;
         Some(tick(at, String::new(), theme().foreground))
     };
     row()
         .h(px(40.))
-        // 圆点的半径，刻度与滑块对齐
         .child(
             row()
                 .absolute()
                 .top(px(0.))
-                .left(px(7.))
-                .right(px(7.))
+                .left(px(0.))
+                .right(px(0.))
                 .h(px(24.))
                 .pointer_events(PointerEvents::None)
                 .child(dynamic(ticks))
@@ -425,8 +439,8 @@ fn ruler(model: Model) -> View {
                     let (a, b) = (look(|c| c.edit.start.into()), look(|c| c.edit.end.into()));
                     SliderValue::from((a.min(b), a.max(b)))
                 })
-                .min(move || look(|c| c.low.into()))
-                .max(move || look(|c| c.high.max(c.low + 1).into()))
+                .min(move || look(|c| c.window().0.into()))
+                .max(move || look(|c| c.window().1.into()))
                 .step(1.)
                 .accessibility_label(tr().timeline.range)
                 .on_change(move |next: &SliderValue| {

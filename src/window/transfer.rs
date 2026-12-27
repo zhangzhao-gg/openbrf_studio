@@ -826,7 +826,7 @@ fn review(plan: &Plan) -> View {
                 row()
                     .flex_row()
                     .gap(px(10.))
-                    .child(muted(format!("{kind} · {verb}")).w(px(86.)))
+                    .child(muted(format!("{kind} · {verb}")).w(px(tr().common.kind_width)))
                     .child(text(names).text_xs().flex_1()),
             );
         }

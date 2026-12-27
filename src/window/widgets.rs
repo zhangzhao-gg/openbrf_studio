@@ -178,7 +178,7 @@ pub fn field(label: &str, control: impl IntoElement) -> View {
         .flex_row()
         .items_center()
         .gap(px(12.))
-        .child(muted(label.to_owned()).w(px(76.)))
+        .child(muted(label.to_owned()).w(px(tr().common.label_width)))
         .child(view().flex_1().child(control))
 }
 

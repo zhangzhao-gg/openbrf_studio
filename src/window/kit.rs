@@ -93,7 +93,7 @@ pub fn view(model: Model, kit: Kit) -> View {
                     });
                 })
                 .child(muted(move || if on() { "✓" } else { "＋" }.to_owned()).w(px(14.)))
-                .child(muted(slot_name(item.slot).to_owned()).w(px(32.)))
+                .child(muted(slot_name(item.slot).to_owned()).w(px(tr().common.slot_width)))
                 .child(
                     row()
                         .flex_1()

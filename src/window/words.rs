@@ -100,6 +100,9 @@ pub struct Words {
 
 /// 多处共用的文字。
 pub struct Common {
+    pub label_width: f32,
+    pub slot_width: f32,
+    pub kind_width: f32,
     pub mesh: &'static str,
     pub material: &'static str,
     pub texture: &'static str,
