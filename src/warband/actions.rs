@@ -22,6 +22,28 @@ pub struct Sequence {
     pub start: i32,
     pub end: i32,
     pub seconds: f32,
+    /// arf 标志，低 8 位是过渡，其余见模块系统 header_animations.py。
+    pub flags: u32,
+    /// 两个声音点，各占 8 位，0 表示没有。
+    pub sounds: u32,
+}
+
+impl Sequence {
+    pub fn cyclic(&self) -> bool {
+        self.flags & 0x1000_0000 != 0
+    }
+    /// 从上一个动作过渡的帧数，没有指定时为空。
+    pub fn blend(&self) -> Option<u8> {
+        ((self.flags & 0xff) as u8).checked_sub(1)
+    }
+    /// 声音点在动作中的位置，0 到 1。
+    pub fn sounds(&self) -> impl Iterator<Item = f64> {
+        let parts = [self.sounds & 0xff, self.sounds >> 8 & 0xff];
+        parts
+            .into_iter()
+            .filter(|&v| v > 0)
+            .map(|v| f64::from(v) / 255.)
+    }
 }
 
 fn parse(text: &str, lookup: &HashMap<String, usize>) -> Result<Vec<Action>> {
@@ -42,12 +64,15 @@ fn parse(text: &str, lookup: &HashMap<String, usize>) -> Result<Vec<Action>> {
             let start = row.next().context("缺少起始帧")?.parse()?;
             let end = row.next().context("缺少结束帧")?.parse()?;
             let clip = lookup.get(&animation.to_ascii_lowercase()).copied();
+            let mut number = || row.next().and_then(|v| v.parse::<i64>().ok()).unwrap_or(0) as u32;
             variants.push(Sequence {
                 animation,
                 clip,
                 start,
                 end,
                 seconds,
+                flags: number(),
+                sounds: number(),
             });
         }
         result.push(Action { name, variants });
@@ -213,4 +238,16 @@ fn respects_reversed_ranges_and_missing_animation() {
     let actions = parse("1\n draw 0 0 1\n 1.5 clip 50 12 0", &HashMap::new()).unwrap();
     let v = &actions[0].variants[0];
     assert_eq!((v.start, v.end, v.clip), (50, 12, None));
+}
+
+/// 数值取自战团 Native 的 actions.txt。
+#[test]
+fn reads_loops_blends_and_sound_points() {
+    let text = "1\n walk_forward 256 17825792  1\n  1.000000 man_walk 0 32 805306628 58726 0.0 0.0 0.0  0.0";
+    let actions = parse(text, &HashMap::new()).unwrap();
+    let v = &actions[0].variants[0];
+    assert!(v.cyclic());
+    assert_eq!(v.blend(), Some(3));
+    let points: Vec<_> = v.sounds().map(|p| (p * 100.).round()).collect();
+    assert_eq!(points, [40., 90.]);
 }
