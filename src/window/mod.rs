@@ -63,12 +63,15 @@ pub struct Start {
     pub update: Option<fn() -> anyhow::Result<Value>>,
 }
 
+/// 应用标识，也是本机设置所在目录的名称。
+const APP: &str = "studio.openbrf.desktop";
+
 static START: Mutex<Option<Start>> = Mutex::new(None);
 
 /// 无界面测试与真实窗口使用同一个根组件。
 pub fn root(start: Start) -> platform::Root {
     *START.lock().unwrap_or_else(PoisonError::into_inner) = Some(start);
-    platform::Root::of::<App>()
+    platform::Root::of::<App>().app_id(APP)
 }
 
 /// 双击启动时系统会附带一个控制台窗口，此时程序是其中唯一的进程，将它关闭。
@@ -112,7 +115,7 @@ pub fn launch(start: Start) -> anyhow::Result<()> {
     detach_console();
     let options = platform::AppOptions {
         title: "oh-my-openbrf".to_owned(),
-        app_id: "studio.openbrf.desktop".to_owned(),
+        app_id: APP.to_owned(),
         size: (1280, 820),
         limits: platform::Limits::standalone(),
         appearance: platform::Appearance::Dark,
