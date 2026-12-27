@@ -6,7 +6,7 @@
  */
 use super::{
     Catalog, Copy, Headless, Path, PathBuf, Start, Value, chinese, confirm, json, more,
-    picture::Pictures, start, window,
+    picture::Pictures, required, start, window,
 };
 use glam::Vec3;
 use nsh_core::{
@@ -23,6 +23,10 @@ fn rig(name: &str) -> Option<PathBuf> {
         .join(".local/models")
         .join(name);
     if !file.is_file() {
+        assert!(
+            !required().contains("models"),
+            "缺少模型，先运行 scripts/models.sh"
+        );
         println!("跳过，缺少 .local/models/{name}");
         return None;
     }

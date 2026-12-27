@@ -6,7 +6,7 @@
  */
 use super::{
     Catalog, Copy, Headless, Path, PathBuf, Start, Value, chinese, confirm, contents, json, more,
-    picture::Pictures, start, window,
+    picture::Pictures, required, start, window,
 };
 use openbrf_studio::{
     transfer::{Merge, Op, Request, transfer},
@@ -18,6 +18,10 @@ use std::fs;
 fn neighbour(corpus: &Path) -> Option<PathBuf> {
     let source = corpus.with_file_name("undead-calradia");
     if !source.join("module.ini").is_file() {
+        assert!(
+            !required().contains("undead-calradia"),
+            "缺少语料，先运行 scripts/corpus.sh undead-calradia"
+        );
         println!("跳过，运行 scripts/corpus.sh undead-calradia 后再测");
         return None;
     }
