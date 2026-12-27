@@ -133,3 +133,5 @@ OPENBRF_STUDIO_CACHE=target/index WARBAND_DIR="/path/to/MountBlade Warband" carg
 欢迎通过 [Issues](https://github.com/zhangzhao-gg/openbrf_studio/issues) 反馈问题。请附系统与版本、复现步骤和预期结果，提交前隐去本机路径。参与开发可先阅读 [协作规范](AGENTS.md)。
 
 感谢 OpenBRF 和 [OpenBRF Redux](https://github.com/Swyter/openbrf-redux) 的贡献者为战团 MOD 开发和格式研究打下基础。oh-my-openbrf 是独立的社区项目，与 TaleWorlds 无隶属关系。
+
+代码按 [MIT 许可证](LICENSE)发布，可以自由使用、修改和分发。截图里的游戏与 MOD 资源属于各自作者，不在许可范围内。

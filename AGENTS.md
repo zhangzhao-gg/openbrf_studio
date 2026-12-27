@@ -8,6 +8,7 @@
 openbrf-studio/
 ├── AGENTS.md           协作规范和全局导航
 ├── CLAUDE.md           让 Claude Code 读取本文件
+├── LICENSE             MIT 许可证
 ├── README.md           兵种预览、Agent 调用、下载和开发入口
 ├── docs/               英文介绍、操作指南、命令行参考和预览约定
 │   ├── badges/         本地版本、平台、技术栈和 Agent 标签
