@@ -5,11 +5,12 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 use super::{
-    editor,
+    bones, editor,
     filter::{Page, exists, kind_name, slot_name},
     mesh,
     model::{Library, Model},
     widgets::{action, choice, heading, hint, muted, rule},
+    words::{explain, tr},
 };
 use crate::{
     Material, Source,
@@ -21,7 +22,6 @@ use nsh_core::{element::ImageSrc, prelude::*};
 const SLOTS: [&str; 9] = [
     "head", "body", "hands", "feet", "melee", "ranged", "ammo", "shield", "horse",
 ];
-const CHANNELS: [&str; 5] = ["底色 A", "底色 B", "法线", "环境", "高光"];
 
 pub fn fact(label: &str, value: String) -> View {
     view()
@@ -63,13 +63,13 @@ pub fn section(title: &str) -> View {
 
 pub fn origin(source: &Source) -> String {
     let from = if source.origin == "base" {
-        "本体"
+        tr().common.base
     } else {
-        "模组"
+        tr().common.module
     };
     match source.line {
         Some(line) => format!("{from} · module.ini L{line}"),
-        None => format!("{from} · 核心包"),
+        None => (tr().inspector.core)(from),
     }
 }
 
@@ -116,9 +116,9 @@ fn thumbnail(c: &Library, id: usize) -> View {
 
 /// 材质的各个贴图通道。材质页点击换看，其他页点击跳转。
 pub fn channels(model: Model, c: &Library, source: usize, material: &Material) -> View {
-    let mut list = section("贴图通道");
+    let mut list = section(tr().inspector.channels);
     let browsing = model.page.get() == Page::Material;
-    for (layer, (label, name)) in CHANNELS.iter().zip(&material.maps).enumerate() {
+    for (layer, (label, name)) in tr().common.slots.iter().zip(&material.maps).enumerate() {
         if name.is_empty() || name.eq_ignore_ascii_case("none") {
             continue;
         }
@@ -154,7 +154,7 @@ pub fn channels(model: Model, c: &Library, source: usize, material: &Material) -
                 }),
             ),
             None => caption.child(
-                text(format!("{name} 未匹配"))
+                text((tr().common.not_found)(name))
                     .text_sm()
                     .text_color(move || theme().destructive),
             ),
@@ -168,8 +168,8 @@ pub fn channels(model: Model, c: &Library, source: usize, material: &Material) -
                         model.go(Page::Texture, Some(id));
                     },
                 )
-                .label("打开贴图与引用")
-                .tooltip(hint("打开贴图与引用")),
+                .label(tr().inspector.open_texture)
+                .tooltip(hint(tr().inspector.open_texture)),
             );
         }
         list = list.child(row);
@@ -229,9 +229,9 @@ fn tags(rows: Vec<(String, usize)>, model: Model, page: Page) -> View {
                     .child(
                         text(move || {
                             if shown.get() >= count {
-                                "收起".into()
+                                tr().inspector.less.into()
                             } else {
-                                format!("+{} 更多", count - shown.get())
+                                (tr().inspector.extra)(count - shown.get())
                             }
                         })
                         .text_xs()
@@ -283,17 +283,17 @@ pub fn disclosure(
 
 /// 反查得到的材质、网格、物品与兵种。
 pub fn usage(model: Model, c: &Library, kind: Reference, name: &str) -> View {
-    let mut list = section("使用位置");
+    let mut list = section(tr().inspector.usage);
     let found = match users(c, kind, name) {
         Ok(found) => found,
-        Err(e) => return list.child(muted(format!("{e:#}"))),
+        Err(e) => return list.child(muted(explain(&e))),
     };
     let mut none = true;
     for (key, title, page) in [
-        ("materials", "材质", Page::Material),
-        ("meshes", "网格", Page::Mesh),
-        ("items", "装备", Page::Item),
-        ("troops", "兵种", Page::Troop),
+        ("materials", tr().common.material, Page::Material),
+        ("meshes", tr().common.mesh, Page::Mesh),
+        ("items", tr().common.item, Page::Item),
+        ("troops", tr().common.troop, Page::Troop),
     ] {
         let rows = found[key].as_array().map_or(&[][..], Vec::as_slice);
         // 反查的结果包含记录自己
@@ -314,9 +314,9 @@ pub fn usage(model: Model, c: &Library, kind: Reference, name: &str) -> View {
     }
     list.child(muted(
         if none {
-            "未找到静态引用"
+            tr().inspector.unused
         } else {
-            "按名称反查，包含同名候选。"
+            tr().inspector.by_name
         }
         .to_owned(),
     ))
@@ -328,7 +328,7 @@ fn troop(model: Model, c: &Library, id: usize) -> View {
     let faces = t.face[0] != t.face[1] && !t.face[1].chars().all(|d| d == '0');
     let mut tools = view().flex_row().gap(px(6.)).child(
         action(
-            "换一套".to_owned(),
+            tr().inspector.reroll.to_owned(),
             || false,
             move || {
                 model.dress(|s| {
@@ -337,15 +337,15 @@ fn troop(model: Model, c: &Library, id: usize) -> View {
                 });
             },
         )
-        .tooltip(hint("按库存中的可选装备生成另一套预览")),
+        .tooltip(hint(tr().inspector.reroll_hint)),
     );
     if faces {
         tools = tools.child(action(
             move || {
                 if model.outfit.with(|s| s.face == 1) {
-                    "脸型 B"
+                    tr().inspector.face_b
                 } else {
-                    "脸型 A"
+                    tr().inspector.face_a
                 }
                 .to_owned()
             },
@@ -360,14 +360,14 @@ fn troop(model: Model, c: &Library, id: usize) -> View {
         .child(
             text(format!(
                 "{}  ·  Lv.{}  ·  {}",
-                faction.map_or("无阵营", |f| f.name.as_str()),
+                faction.map_or(tr().common.no_faction, |f| f.name.as_str()),
                 t.level,
-                skin.as_deref().unwrap_or("未知体型")
+                skin.as_deref().unwrap_or(tr().inspector.unknown_body)
             ))
             .text_sm(),
         )
         .child(tools.child(action(
-            "还原".to_owned(),
+            tr().inspector.reset.to_owned(),
             || false,
             move || {
                 model.dress(|s| {
@@ -381,8 +381,8 @@ fn troop(model: Model, c: &Library, id: usize) -> View {
 
 fn body_name(name: &str) -> String {
     match name {
-        "man" => "男性".into(),
-        "woman" => "女性".into(),
+        "man" => tr().inspector.man.into(),
+        "woman" => tr().inspector.woman.into(),
         other => other.into(),
     }
 }
@@ -391,8 +391,8 @@ fn item(model: Model, c: &Library, id: usize) -> View {
     let it = &c.roster.items[id];
     let wearers = c.roster.wearers(id);
     let names: Vec<_> = [
-        SelectItem::new("none", "无试穿"),
-        SelectItem::new("base", "基础体型"),
+        SelectItem::new("none", tr().inspector.bare),
+        SelectItem::new("base", tr().inspector.base_body),
     ]
     .into_iter()
     .chain(
@@ -411,23 +411,23 @@ fn item(model: Model, c: &Library, id: usize) -> View {
         .collect();
     let mut body = view().gap(px(6.)).child(muted(it.id.clone())).child(
         text(format!(
-            "{}  ·  {:.2} kg  ·  {} 第纳尔",
+            "{}  ·  {:.2} kg  ·  {}",
             kind_name(it.kind),
             it.weight,
-            it.price
+            (tr().inspector.denars)(it.price)
         ))
         .text_sm(),
     );
     if it.armor != [0; 3] {
         body = body.child(fact(
-            "护甲  头 / 身 / 腿",
+            tr().inspector.protection,
             it.armor.map(|v| v.to_string()).join(" / "),
         ));
     }
     body = body.child(super::widgets::field(
-        "试穿",
+        tr().inspector.wearer,
         choice(
-            "试穿",
+            tr().inspector.wearer,
             move || names.get(),
             move || {
                 model.outfit.with(|s| match (s.bare, s.wearer) {
@@ -444,9 +444,9 @@ fn item(model: Model, c: &Library, id: usize) -> View {
         let current = c.outfit(&model.outfit.get()).map_or(0, |o| o.skin);
         let bodies = stored(bodies);
         body = body.child(super::widgets::field(
-            "体型",
+            tr().inspector.body,
             choice(
-                "体型",
+                tr().inspector.body,
                 move || bodies.get(),
                 move || current.to_string(),
                 false,
@@ -459,16 +459,16 @@ fn item(model: Model, c: &Library, id: usize) -> View {
     }
     for m in &it.models {
         let role = match m.role {
-            "default" => "默认模型",
-            "inventory" => "库存模型",
-            "projectile" => "飞行模型",
-            "carry" => "背负模型",
-            _ => "其他模型",
+            "default" => tr().inspector.model_default,
+            "inventory" => tr().inspector.model_inventory,
+            "projectile" => tr().inspector.model_projectile,
+            "carry" => tr().inspector.model_carry,
+            _ => tr().inspector.model_other,
         };
         let mut parts = section(role);
         if m.parts.is_empty() {
             parts = parts.child(
-                text(format!("{} 未匹配", m.name))
+                text((tr().common.not_found)(&m.name))
                     .text_sm()
                     .text_color(move || theme().destructive),
             );
@@ -488,7 +488,7 @@ fn item(model: Model, c: &Library, id: usize) -> View {
             .map(|i| (c.roster.troops[i].name.clone(), i))
             .collect();
         body = body.child(records(
-            "库存含此物品的兵种".into(),
+            tr().inspector.stocked_by.into(),
             users,
             model,
             Page::Troop,
@@ -516,14 +516,14 @@ fn equipment(model: Model, c: &Library, plan: &crate::warband::Outfit) -> View {
         };
         let others = c.roster.items.iter();
         let others = others.filter(|it| it.slot == slot && !own.contains(&it.index));
-        let items: Vec<_> = std::iter::once(SelectItem::new("none", "未装备"))
-            .chain(own.iter().map(|&i| entry(i, "库存")))
-            .chain(others.map(|it| entry(it.index, "全部物品")))
+        let items: Vec<_> = std::iter::once(SelectItem::new("none", tr().inspector.empty))
+            .chain(own.iter().map(|&i| entry(i, tr().inspector.stock)))
+            .chain(others.map(|it| entry(it.index, tr().inspector.all_items)))
             .collect();
         let items = stored(items);
         let label = text(slot_name(slot))
             .text_xs()
-            .w(px(30.))
+            .w(px(tr().common.slot_width))
             .text_color(move || {
                 if required {
                     theme().primary
@@ -558,8 +558,8 @@ fn equipment(model: Model, c: &Library, plan: &crate::warband::Outfit) -> View {
                 )
                 .w(px(30.))
                 .px(px(0.))
-                .label(format!("打开{}详情", slot_name(slot)))
-                .tooltip(hint("打开装备详情")),
+                .label((tr().inspector.open_slot)(slot_name(slot)))
+                .tooltip(hint(tr().inspector.open_item)),
             );
         } else {
             row = row.child(view().w(px(30.)));
@@ -567,7 +567,7 @@ fn equipment(model: Model, c: &Library, plan: &crate::warband::Outfit) -> View {
         worn = worn.child(row);
     }
     if !sure.is_empty() {
-        worn = worn.child(muted("金色标记为必带类型。试穿仅影响预览。".to_owned()));
+        worn = worn.child(muted(tr().inspector.sure_hint.to_owned()));
     }
     worn
 }
@@ -584,7 +584,12 @@ fn outfit(model: Model, c: &Library, kit_open: Signal<bool>, meshes_open: Signal
         let next = next.filter_map(|&i| Some((c.roster.troops.get(i)?.name.clone(), i)));
         let next: Vec<_> = next.collect();
         if !next.is_empty() {
-            body = body.child(records("可升级为".into(), next, model, Page::Troop));
+            body = body.child(records(
+                tr().inspector.upgrades.into(),
+                next,
+                model,
+                Page::Troop,
+            ));
         }
     }
     if let Some(id) = selection.item {
@@ -609,9 +614,9 @@ fn outfit(model: Model, c: &Library, kit_open: Signal<bool>, meshes_open: Signal
     }
     if !plan.bare {
         let title = if selection.overrides.is_empty() {
-            "穿戴清单"
+            tr().inspector.kit
         } else {
-            "穿戴清单 · 临时试穿"
+            tr().inspector.kit_changed
         };
         let c = c.clone();
         body = body.child(disclosure(
@@ -623,7 +628,7 @@ fn outfit(model: Model, c: &Library, kit_open: Signal<bool>, meshes_open: Signal
     }
     if !parts.is_empty() {
         body = body.child(disclosure(
-            "预览中的网格",
+            tr().inspector.shown_meshes,
             Some(parts.len()),
             meshes_open,
             move || tags(parts.clone(), model, Page::Mesh),
@@ -638,20 +643,20 @@ fn texture(model: Model, c: &Library, id: usize) -> View {
     body = match t.source {
         Some(source) => {
             let a = &c.summary.archives[source];
-            body.child(fact("资源包", a.file.clone()))
+            body.child(fact(tr().common.package, a.file.clone()))
                 .child(muted(origin(a)))
         }
-        None => body.child(fact("资源包", "独立 DDS 文件".into())),
+        None => body.child(fact(tr().common.package, tr().common.loose_file.into())),
     };
     if let Some(flags) = t.flags {
-        body = body.child(fact("标志位", format!("{flags:#010X}")));
+        body = body.child(fact(tr().common.flags, format!("{flags:#010X}")));
     }
     if t.frames.is_empty() {
         let place = |file: &String| {
             let from = if t.provider == Some("mod") {
-                "模组"
+                tr().common.module
             } else {
-                "本体"
+                tr().common.base
             };
             format!(
                 "{from} / {} / {file}",
@@ -659,13 +664,15 @@ fn texture(model: Model, c: &Library, id: usize) -> View {
             )
         };
         body = body.child(fact(
-            "实际文件",
-            t.file.as_ref().map_or("未匹配".into(), place),
+            tr().inspector.actual_file,
+            t.file
+                .as_ref()
+                .map_or(tr().inspector.unmatched.into(), place),
         ));
     } else {
         body = body.child(fact(
-            "贴图序列",
-            format!("{} 帧，编号从 0 开始", t.frames.len()),
+            tr().inspector.sequence,
+            (tr().inspector.frames)(t.frames.len()),
         ));
         let missing = t.frames.iter().enumerate();
         let missing: Vec<_> = missing
@@ -674,7 +681,7 @@ fn texture(model: Model, c: &Library, id: usize) -> View {
             .collect();
         if !missing.is_empty() {
             body = body.child(
-                text(format!("缺少帧 {}", missing.join("、")))
+                text((tr().inspector.missing_frames)(&missing.join(", ")))
                     .text_sm()
                     .text_color(move || theme().destructive),
             );
@@ -690,12 +697,12 @@ fn material(model: Model, c: &Library, id: usize) -> View {
     let (r, a) = (&m.record, &c.summary.archives[m.source]);
     view()
         .gap(px(6.))
-        .child(fact("资源包", a.file.clone()))
+        .child(fact(tr().common.package, a.file.clone()))
         .child(muted(origin(a)))
-        .child(fact("着色器", r.shader.clone()))
-        .child(fact("标志位", format!("{:#010X}", r.flags)))
+        .child(fact(tr().common.shader, r.shader.clone()))
+        .child(fact(tr().common.flags, format!("{:#010X}", r.flags)))
         .child(fact(
-            "高光",
+            tr().common.specular,
             r.specular.map(|v| format!("{v:.2}")).join(" "),
         ))
         .child(channels(model, c, m.source, r))
@@ -711,6 +718,9 @@ pub fn inspector(model: Model) -> View {
     let content = move || {
         if model.editing.get() {
             return editor::view(model);
+        }
+        if model.rigged.get() && !matches!(model.page.get(), Page::Material | Page::Texture) {
+            return bones::view(model);
         }
         let chosen = model.selection.get();
         let page = model.page.get();

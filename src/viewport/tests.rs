@@ -4,9 +4,13 @@
  * [POS]: 不需要显卡的三维预览测试
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-use super::{Camera, Scene};
+use super::{Camera, Grip, Motion, Scene};
 use crate::brf::bracket;
-use crate::{Catalog, warband::Selection};
+use crate::{
+    Catalog,
+    transfer::{Op, Request, transfer},
+    warband::{Capsule, Selection},
+};
 use glam::Vec3;
 use std::path::Path;
 
@@ -157,4 +161,132 @@ fn motions_fit_the_skeleton() {
             }
         }
     }
+}
+
+/// 导入到临时 MOD 的真实狐狸模型，来自 Khronos 的 glTF 示例。
+fn fox() -> Option<(tempfile::TempDir, Catalog)> {
+    let local = Path::new(env!("CARGO_MANIFEST_DIR")).join(".local");
+    let (file, module) = (
+        local.join("rigs/Fox.glb"),
+        local.join("corpus/gekokujo/module.ini"),
+    );
+    if !file.is_file() || !module.is_file() {
+        eprintln!("跳过，缺少 Fox.glb 或 gekokujo");
+        return None;
+    }
+    let folder = tempfile::tempdir().unwrap();
+    // 只需要一个能加载的空 MOD
+    std::fs::create_dir(folder.path().join("Resource")).unwrap();
+    std::fs::create_dir(folder.path().join("Textures")).unwrap();
+    std::fs::write(folder.path().join("module.ini"), "module_name = fox\n").unwrap();
+    let mut request = Request::new(Op::Model);
+    (request.create, request.archive) = (true, "fox.brf".into());
+    (request.file, request.name) = (Some(file), Some("fox".into()));
+    let c = Catalog::open_explicit(folder.path(), None).unwrap();
+    let plan = transfer(&c, &request, None).unwrap();
+    transfer(&c, &request, Some(&plan.token)).unwrap();
+    let c = Catalog::open_explicit(folder.path(), None).unwrap();
+    Some((folder, c))
+}
+
+fn walking(c: &Catalog, phase: f32) -> Scene {
+    let ids: Vec<_> = (0..c.meshes.len()).collect();
+    let mut scene = c.rig_scene(&ids, None).unwrap();
+    let clips = c.animations.iter();
+    let walk = clips
+        .map(|a| &a.record.name)
+        .position(|n| n == "fox_walk")
+        .unwrap();
+    let motion = Motion {
+        clip: c.clip(walk).unwrap(),
+        start: 0,
+        end: 21,
+        seconds: 0.708,
+    };
+    scene.pose(Some(&motion), None, phase).unwrap();
+    scene
+}
+
+#[test]
+fn a_rigged_model_keeps_its_shape_until_it_moves() {
+    let Some((_folder, c)) = fox() else { return };
+    let ids: Vec<_> = (0..c.meshes.len()).collect();
+    let points = |scene: &Scene| {
+        let mut out = vec![];
+        scene.vertices(|p| out.push(p));
+        out
+    };
+    let still = points(&c.mesh_scene(&ids).unwrap());
+    let mut rigged = c.rig_scene(&ids, None).unwrap();
+    // 文件里的 24 个关节有两个空的根，不带动皮肤
+    assert_eq!(rigged.joints().len(), 22);
+    let pairs = still.iter().zip(points(&rigged));
+    let worst = pairs.map(|(a, b)| a.distance(b)).fold(0., f32::max);
+    assert!(worst < 1e-3, "绑定姿势下偏离 {worst}");
+    rigged = walking(&c, 0.5);
+    // 直接从 GLB 的关键帧算出的头部位置
+    let head = rigged.joints().into_iter().find(|j| j.name == "b_Head_05");
+    let head = head.unwrap().position;
+    let known = Vec3::new(0.139, 39.528, 56.071);
+    assert!(head.distance(known) < 0.8, "行走到一半时头在 {head}");
+    let pairs = still.iter().zip(points(&rigged));
+    let moved = pairs.map(|(a, b)| a.distance(b)).fold(0., f32::max);
+    assert!(moved > 0.1 * still.iter().map(|p| p.y).fold(0., f32::max));
+}
+
+#[test]
+fn a_bone_is_picked_where_it_is_drawn() {
+    let Some((_folder, c)) = fox() else { return };
+    for phase in [0., 0.4] {
+        let mut scene = walking(&c, phase);
+        scene.marks.bones = true;
+        let base = scene.orientation.matrix();
+        for angle in [35., 90.] {
+            let mut camera = Camera::new(1.4);
+            camera.frame(&[&scene], angle, false);
+            let joints = scene.joints();
+            let at: Vec<_> = joints
+                .iter()
+                .map(|j| camera.project(base.transform_point3(j.position)).unwrap())
+                .collect();
+            for (bone, p) in at.iter().enumerate() {
+                let hit = scene.pick_bone(&camera, p.x, p.y).expect("点在骨骼上");
+                // 从侧面看左右两根重合时，任选其一
+                assert!(at[hit].distance(*p) < 1e-3, "{} {angle}", joints[bone].name);
+            }
+            assert_eq!(scene.pick_bone(&camera, 0.01, 0.01), None);
+        }
+    }
+}
+
+#[test]
+fn a_dragged_end_follows_the_pointer() {
+    let Some((_folder, c)) = fox() else { return };
+    let mut scene = walking(&c, 0.3);
+    let head = scene.joints().iter().position(|j| j.name == "b_Head_05");
+    let head = head.unwrap();
+    let mut camera = Camera::new(1.4);
+    camera.frame(&[&scene], 60., false);
+    scene.marks.selected = Some(head);
+    scene.marks.capsules = vec![None; 22];
+    let size = scene.joints()[head].position.length();
+    scene.marks.capsules[head] = Some(Capsule {
+        from: [0.; 3],
+        to: [0., size * 0.4, 0.],
+        radius: size * 0.1,
+    });
+    // 拖过之后，指针所在的位置仍然是同一个点
+    for (grip, (x, y)) in [
+        (Grip::From, (0.4, 0.6)),
+        (Grip::To, (0.55, 0.3)),
+        (Grip::From, (0.7, 0.7)),
+    ] {
+        let next = scene.drag_grip(&camera, grip, x, y).unwrap();
+        scene.marks.capsules[head] = Some(next);
+        assert_eq!(scene.pick_grip(&camera, x, y), Some(grip));
+    }
+    let before = scene.marks.capsules[head].unwrap();
+    let wide = scene.drag_grip(&camera, Grip::Radius, 0.2, 0.2).unwrap();
+    assert_eq!((wide.from, wide.to), (before.from, before.to));
+    assert!(wide.radius > before.radius);
 }

@@ -17,7 +17,7 @@ use glam::Vec3;
 use std::fmt::Write;
 
 /// 受击范围文件，模组没有时从本体复制一份再加。
-const BODIES: &str = "Data/skeleton_bodies.xml";
+const BODIES: &str = bodies::FILE;
 
 /// 动画里的一个时刻，用帧号表示。
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -51,8 +51,8 @@ pub struct Act {
     pub master: Option<u32>,
     /// 其余 arf 标志，与过渡和循环合并。
     pub sequence: u32,
-    /// 最多两个声音点，0 到 1。配合 arf_make_walk_sound 等标志使用。
-    pub sounds: Vec<f64>,
+    /// 最多两个声音点，0 到 1。配合 arf_make_walk_sound 等标志使用。不写时沿用原来的，写空列表去掉。
+    pub sounds: Option<Vec<f64>>,
     /// 供 Lua 触发的事件。
     pub events: Vec<Event>,
 }
@@ -94,6 +94,43 @@ pub(super) struct Trace {
     mount: Option<String>,
     #[serde(default)]
     props: Option<String>,
+}
+
+/// 从外来模型导入过的生物，内容来自上次导入的记录。
+pub struct Creature {
+    pub name: String,
+    /// 来源文件名，不含所在目录。
+    pub source: String,
+    pub settings: Import,
+    /// 写进动作表的动作，编号在重新导入后不变。
+    pub actions: Vec<String>,
+    /// 资源种类到名称。
+    pub records: BTreeMap<String, Vec<String>>,
+}
+
+impl Creature {
+    pub fn skeleton(&self) -> String {
+        format!("skel_{}", self.name)
+    }
+}
+
+impl Catalog {
+    /// 导入过的生物，按名称排列。记录已损坏的不列出。
+    pub fn creatures(&self) -> Vec<Creature> {
+        let folder = self.root.join("lua/creatures");
+        let files = crate::project::files(&folder, "json").unwrap_or_default();
+        let read = |(name, path): (String, PathBuf)| {
+            let trace: Trace = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+            Some(Creature {
+                name,
+                source: trace.source,
+                settings: trace.settings,
+                actions: trace.actions,
+                records: trace.records,
+            })
+        };
+        files.into_iter().filter_map(read).collect()
+    }
 }
 
 /// 原版马背和骑手骨盆的位置按这个高度制作。
@@ -205,10 +242,9 @@ fn line(act: &Act, name: &str, clip: &str, limits: &Limits, old: Option<&str>) -
         act.sequence
     };
     let sequence = rest & !0xff & !CYCLIC | blend | if cyclic { CYCLIC } else { 0 };
-    let sounds = if act.sounds.is_empty() {
-        number(5).map_or(0, |v| v as u32)
-    } else {
-        pack(&act.sounds)?
+    let sounds = match &act.sounds {
+        Some(sounds) => pack(sounds)?,
+        None => number(5).map_or(0, |v| v as u32),
     };
     let tail = if old.len() > 6 {
         old[6..].join(" ")

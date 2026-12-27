@@ -10,6 +10,7 @@ use super::{
     filter::{self, Filter, Page, Scope},
     model::{Library, Model},
     widgets::{action, choice, entry, field, muted, primary, rule, suggest},
+    words::{explain, say, tr},
 };
 use crate::{
     Material,
@@ -36,22 +37,26 @@ pub fn open(model: Model, request: Request, archive: Option<String>) {
 impl Form {
     pub fn title(&self) -> String {
         match self.request.op {
-            Op::New => "新建 BRF",
-            Op::SaveAs => "另存 BRF",
-            Op::Copy => "粘贴到资源包",
-            Op::Full => "完整粘贴到资源包",
-            Op::Cut => "剪切到资源包",
-            Op::Action => "粘贴动作",
-            Op::Duplicate => "创建副本",
-            Op::Rename => "重命名",
-            Op::Delete => "删除记录",
-            Op::Material => "新建材质",
-            Op::Update => "编辑材质参数",
-            Op::Dds => "导入 DDS",
-            Op::Obj => "导入静态 OBJ",
-            Op::Smd => "导入 SMD",
-            Op::Undo => "撤销资源操作",
-            Op::Redo => "重做资源操作",
+            Op::New => tr().transfer.new,
+            Op::SaveAs => tr().transfer.save_as,
+            Op::Copy => tr().transfer.copy,
+            Op::Full => tr().transfer.full,
+            Op::Cut => tr().transfer.cut,
+            Op::Action => tr().transfer.action,
+            Op::Duplicate => tr().transfer.duplicate,
+            Op::Rename => tr().transfer.rename,
+            Op::Delete => tr().transfer.delete,
+            Op::Material => tr().transfer.material,
+            Op::Update => tr().transfer.update,
+            Op::Dds => tr().transfer.dds,
+            Op::Obj => tr().transfer.obj,
+            Op::Smd => tr().transfer.smd,
+            Op::Model => tr().transfer.model,
+            Op::Acts => tr().transfer.acts,
+            Op::Bodies => tr().transfer.bodies,
+            Op::Merge => tr().transfer.merge,
+            Op::Undo => tr().transfer.undo,
+            Op::Redo => tr().transfer.redo,
         }
         .to_owned()
     }
@@ -72,7 +77,6 @@ impl Form {
 }
 
 const NEW: &str = "\u{0}new";
-const SLOTS: [&str; 5] = ["底色 A", "底色 B", "法线", "环境", "高光"];
 
 /// 材质参数的文本框内容。
 #[derive(Clone, Copy)]
@@ -105,14 +109,18 @@ impl Parameters {
             Some(hex) => u32::from_str_radix(hex, 16),
             None => flags.parse(),
         };
-        request.flags = Some(parsed.map_err(|_| "标志位需要十六进制或十进制整数")?);
+        request.flags = Some(parsed.map_err(|_| tr().transfer.bad_flags)?);
         let specular: Vec<f32> = text(self.specular)
             .split([' ', ',', '\t'])
             .filter(|v| !v.is_empty())
             .map(|v| v.parse::<f32>().ok().filter(|v| v.is_finite()))
             .collect::<Option<_>>()
-            .ok_or("高光参数需要四个数值")?;
-        request.specular = Some(specular.try_into().map_err(|_| "高光参数需要四个数值")?);
+            .ok_or(tr().transfer.bad_specular)?;
+        request.specular = Some(
+            specular
+                .try_into()
+                .map_err(|_| tr().transfer.bad_specular)?,
+        );
         request.shader = Some(text(self.shader));
         request.maps = Some(self.maps.map(|m| match text(m) {
             name if name.is_empty() => "none".to_owned(),
@@ -148,19 +156,28 @@ impl Parameters {
         let mut form = view()
             .gap(px(8.))
             .child(field(
-                "着色器",
-                suggest("着色器", self.shader, "", move || shaders.get(), active),
+                tr().common.shader,
+                suggest(
+                    tr().common.shader,
+                    self.shader,
+                    "",
+                    move || shaders.get(),
+                    active,
+                ),
             ))
-            .child(field("标志位", entry("标志位", self.flags, "0x0")));
-        for (label, map) in SLOTS.into_iter().zip(self.maps) {
+            .child(field(
+                tr().common.flags,
+                entry(tr().common.flags, self.flags, "0x0"),
+            ));
+        for (label, map) in tr().common.slots.into_iter().zip(self.maps) {
             form = form.child(field(
                 label,
                 suggest(label, map, "none", move || textures.get(), active),
             ));
         }
         form.child(field(
-            "光泽度 / RGB",
-            entry("光泽度 / RGB", self.specular, "0  0  0  0"),
+            tr().transfer.gloss,
+            entry(tr().transfer.gloss, self.specular, "0  0  0  0"),
         ))
     }
 }
@@ -179,12 +196,41 @@ struct State {
     warband: Signal<bool>,
     material: Signal<String>,
     skeleton: Signal<String>,
-    note: Signal<String>,
+    steps: Steps,
+}
+
+/// 填写、核对到写入的进度，各表单共用。
+#[derive(Clone, Copy)]
+pub struct Steps {
+    pub note: Signal<String>,
     busy: Signal<bool>,
+    /// 核对之后可以返回修改。
+    back: bool,
     /// 跨 MOD 剪切的历史需要用户指出原来源。
     source: Signal<Option<PathBuf>>,
     lost: Signal<bool>,
     preview: Signal<Option<Arc<Preview>>>,
+}
+
+impl Steps {
+    pub fn new(busy: Signal<bool>) -> Self {
+        Self {
+            note: signal(String::new()),
+            busy,
+            back: true,
+            source: signal(None),
+            lost: signal(false),
+            preview: signal(None),
+        }
+    }
+
+    /// 核对填写的内容，填错时说明原因。
+    fn propose(self, c: &Library, request: Result<Request, String>) {
+        match request {
+            Ok(request) => calculate(self, c.clone(), request),
+            Err(e) => self.note.set(e),
+        }
+    }
 }
 
 impl PartialEq for Preview {
@@ -219,6 +265,21 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
         .map(|a| a.file.clone())
         .collect();
     let preferred = form.archive.clone().filter(|a| packages.contains(a));
+    // 目标已经由请求决定，不再选择资源包
+    let in_place = !matches!(
+        op,
+        Op::New
+            | Op::SaveAs
+            | Op::Copy
+            | Op::Full
+            | Op::Cut
+            | Op::Action
+            | Op::Duplicate
+            | Op::Material
+            | Op::Dds
+            | Op::Obj
+            | Op::Smd
+    );
     let state = State {
         archive: signal(preferred.clone().unwrap_or(NEW.into())),
         package: signal("studio_import.brf".to_owned()),
@@ -237,19 +298,14 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
                 .next()
                 .map_or(String::new(), |m| m.record.name.clone()),
         }),
-        note: signal(String::new()),
-        busy,
-        source: signal(None),
-        lost: signal(false),
-        preview: signal(None),
+        steps: Steps {
+            back: !in_place || matches!(op, Op::Rename | Op::Update),
+            ..Steps::new(busy)
+        },
     };
     let parameters = matches!(op, Op::Material | Op::Update)
         .then(|| Parameters::new(old.filter(|_| op == Op::Update)));
     let active = signal(None);
-    let in_place = matches!(
-        op,
-        Op::Delete | Op::Rename | Op::Update | Op::Undo | Op::Redo
-    );
     let fresh = matches!(op, Op::New | Op::SaveAs);
 
     let picked = form.request.pick.meshes.len();
@@ -261,7 +317,7 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
         let c = &library;
         let mut fields = nsh_core::prelude::view().gap(px(8.));
         if let Some(source) = &source {
-            fields = fields.child(muted(format!("来自 {}", source.display())));
+            fields = fields.child(muted((tr().transfer.from)(&source.display().to_string())));
         }
         if let Some(file) = &file {
             fields = fields.child(muted(file.display().to_string()));
@@ -269,23 +325,17 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
         if matches!(op, Op::Delete | Op::Rename) {
             let name = selected.clone().unwrap_or_default();
             let what = if picked > 1 {
-                format!("{name} 等 {picked} 条记录")
+                (tr().transfer.many)(&name, picked)
             } else {
                 name
             };
-            fields = fields.child(muted(format!(
-                "{what}　仅修改资源，物品和兵种定义保持原样。"
-            )));
+            fields = fields.child(muted((tr().transfer.records_only)(&what)));
         }
         if op == Op::Action {
-            fields = fields.child(muted(
-                "动作写入 actions.txt，目标缺少的动画写入下面的资源包。".to_owned(),
-            ));
+            fields = fields.child(muted(tr().transfer.action_hint.to_owned()));
         }
         if op == Op::Cut {
-            fields = fields.child(muted(
-                "确认后移除源包内的选中记录。共享依赖与磁盘 DDS 保留。".to_owned(),
-            ));
+            fields = fields.child(muted(tr().transfer.cut_hint.to_owned()));
         }
         if op == Op::Update {
             fields = fields.child(
@@ -295,11 +345,11 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
         if !in_place {
             if !fresh {
                 fields = fields.child(field(
-                    "目标资源包",
+                    tr().transfer.target,
                     choice(
-                        "目标资源包",
+                        tr().transfer.target,
                         move || {
-                            std::iter::once(SelectItem::new(NEW, "＋ 新建 BRF"))
+                            std::iter::once(SelectItem::new(NEW, tr().transfer.new_package))
                                 .chain(
                                     names
                                         .get()
@@ -320,14 +370,18 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
                     nsh_core::prelude::view()
                         .gap(px(6.))
                         .child(field(
-                            "新包名",
-                            entry("新包名", state.package, "studio_import.brf"),
+                            tr().transfer.package_name,
+                            entry(
+                                tr().transfer.package_name,
+                                state.package,
+                                "studio_import.brf",
+                            ),
                         ))
                         .child(muted(
                             if op == Op::SaveAs {
-                                "另存到 Resource 目录，保留现有加载顺序。"
+                                tr().transfer.save_as_hint
                             } else {
-                                "新包保存到 Resource 并注册到 module.ini。"
+                                tr().transfer.new_hint
                             }
                             .to_owned(),
                         ))
@@ -335,9 +389,9 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
             ));
             if op == Op::SaveAs {
                 fields = fields.child(field(
-                    "另存来源",
+                    tr().transfer.save_from,
                     choice(
-                        "另存来源",
+                        tr().transfer.save_from,
                         move || {
                             let names = names.get().into_iter();
                             names.map(|n| SelectItem::new(n.clone(), n)).collect()
@@ -350,13 +404,16 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
             }
         }
         if matches!(op, Op::Rename | Op::Material | Op::Dds | Op::Obj | Op::Smd) {
-            fields = fields.child(field("名称", entry("名称", state.name, "资源名称")));
+            fields = fields.child(field(
+                tr().common.name,
+                entry(tr().common.name, state.name, tr().transfer.name_hint),
+            ));
         }
         if op == Op::New {
             fields = fields.child(field(
-                "格式",
+                tr().transfer.format,
                 choice(
-                    "格式",
+                    tr().transfer.format,
                     || {
                         vec![
                             SelectItem::new("1", "Warband v1"),
@@ -375,10 +432,16 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
             let names = stored(Arc::new(names));
             fields = fields
                 .child(field(
-                    "使用材质",
-                    suggest("使用材质", state.material, "", move || names.get(), active),
+                    tr().transfer.use_material,
+                    suggest(
+                        tr().transfer.use_material,
+                        state.material,
+                        "",
+                        move || names.get(),
+                        active,
+                    ),
                 ))
-                .child(muted("单材质静态 OBJ，使用三角面或四边面。".to_owned()));
+                .child(muted(tr().transfer.obj_hint.to_owned()));
         }
         if op == Op::Smd {
             let mut names: Vec<_> = c.materials().map(|m| m.record.name.clone()).collect();
@@ -389,15 +452,21 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
             let list = move || names.get();
             fields = fields
                 .child(field(
-                    "使用材质",
-                    suggest("使用材质", state.material, "沿用文件中的名称", list, active),
+                    tr().transfer.use_material,
+                    suggest(
+                        tr().transfer.use_material,
+                        state.material,
+                        tr().transfer.keep_material,
+                        list,
+                        active,
+                    ),
                 ))
                 .child(field(
-                    "骨架",
+                    tr().common.skeleton,
                     suggest(
-                        "骨架",
+                        tr().common.skeleton,
                         state.skeleton,
-                        "按骨骼名称判断",
+                        tr().transfer.by_bones,
                         move || rigs.get(),
                         active,
                     ),
@@ -414,7 +483,7 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
         move || -> Result<Request, String> {
             let text = |s: Signal<String>| untracked(|| s.get()).trim().to_owned();
             let mut request = base.clone();
-            if let Some(source) = untracked(|| state.source.get()) {
+            if let Some(source) = untracked(|| state.steps.source.get()) {
                 request.source = Some(source);
             }
             if !in_place {
@@ -448,18 +517,34 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
             Ok(request)
         }
     };
-    let plan = {
-        let c = c.clone();
-        move || match build() {
-            Ok(request) => calculate(state, c.clone(), request),
-            Err(e) => state.note.set(e),
-        }
-    };
-    if matches!(op, Op::Undo | Op::Redo | Op::Delete) {
-        plan();
+    if matches!(
+        op,
+        Op::Undo | Op::Redo | Op::Delete | Op::Model | Op::Acts | Op::Bodies
+    ) {
+        state.steps.propose(&c, build());
     }
-    let retry = plan.clone();
-    let editing = move || state.preview.with(Option::is_none);
+    let shown = c.clone();
+    let done = move |c: &Library, request: &Request, plan: &Plan| reveal(model, c, request, plan);
+    shell(model, state.steps, shown, fields, build, || true, done)
+}
+
+/// 上面是填写的内容或核对结果，下面是当前能做的操作。`ready` 为假时还不能核对。
+pub fn shell(
+    model: Model,
+    steps: Steps,
+    c: Library,
+    fields: impl Fn() -> View + 'static,
+    build: impl Fn() -> Result<Request, String> + Clone + 'static,
+    ready: impl Fn() -> bool + Copy + 'static,
+    done: impl Fn(&Library, &Request, &Plan) + Clone + 'static,
+) -> View {
+    let row = nsh_core::prelude::view;
+    let editing = move || steps.preview.with(Option::is_none);
+    let check = {
+        let c = c.clone();
+        move || steps.propose(&c, build())
+    };
+    let retry = check.clone();
     row()
         .flex_shrink(1.)
         .child(
@@ -470,12 +555,12 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
                     .py(px(14.))
                     .child(when(editing, fields))
                     .child(dynamic(move || {
-                        state.preview.get().map(|shown| review(&shown.plan))
+                        steps.preview.get().map(|shown| review(&shown.plan))
                     }))
                     .child(when(
-                        move || state.note.with(|n| !n.is_empty()),
+                        move || steps.note.with(|n| !n.is_empty()),
                         move || {
-                            text(move || state.note.get())
+                            text(move || steps.note.get())
                                 .text_sm()
                                 .text_color(move || theme().primary)
                         },
@@ -491,17 +576,17 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
                 .px(px(14.))
                 .py(px(10.))
                 .child(when(
-                    move || state.lost.get(),
+                    move || steps.lost.get(),
                     move || {
                         let retry = retry.clone();
                         action(
-                            "选择剪切的来源 MOD…".to_owned(),
+                            tr().transfer.pick_source,
                             || false,
                             move || {
                                 let retry = retry.clone();
-                                choose_folder("选择剪切的来源 MOD 目录", move |path| {
-                                    state.source.set(Some(path));
-                                    state.lost.set(false);
+                                choose_folder(tr().transfer.pick_source_title, move |path| {
+                                    steps.source.set(Some(path));
+                                    steps.lost.set(false);
                                     retry();
                                 });
                             },
@@ -509,96 +594,99 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
                     },
                 ))
                 .child(when(
-                    move || {
-                        !editing() && !in_place
-                            || !editing() && matches!(op, Op::Rename | Op::Update)
-                    },
+                    move || !editing() && steps.back,
                     move || {
                         action(
-                            "返回修改".to_owned(),
+                            tr().transfer.back,
                             || false,
                             move || {
-                                if !untracked(|| state.busy.get()) {
-                                    state.preview.set(None);
-                                    state.note.set(String::new());
+                                if !untracked(|| steps.busy.get()) {
+                                    steps.preview.set(None);
+                                    steps.note.set(String::new());
                                 }
                             },
                         )
                     },
                 ))
                 .child(when(editing, move || {
-                    let plan = plan.clone();
-                    primary(|| "预览变更".to_owned(), move || !state.busy.get(), plan)
+                    primary(
+                        || tr().common.preview_changes.to_owned(),
+                        move || !steps.busy.get() && ready(),
+                        check.clone(),
+                    )
                 }))
                 .child(when(
                     move || {
-                        state
-                            .preview
-                            .with(|p| p.as_ref().is_some_and(|p| !p.plan.files.is_empty()))
+                        let writes = |p: &Arc<Preview>| !p.plan.files.is_empty();
+                        steps.preview.with(|p| p.as_ref().is_some_and(writes))
                     },
                     move || {
-                        let c = c.clone();
+                        let (c, done) = (c.clone(), done.clone());
                         primary(
-                            || "确认并保存".to_owned(),
-                            move || !state.busy.get(),
-                            move || save(model, state, c.clone()),
+                            || tr().transfer.confirm.to_owned(),
+                            move || !steps.busy.get(),
+                            move || save(model, steps, c.clone(), done.clone()),
                         )
                     },
                 )),
         )
 }
 
-fn calculate(state: State, c: Library, request: Request) {
-    if untracked(|| state.busy.get()) {
+fn calculate(steps: Steps, c: Library, request: Request) {
+    if untracked(|| steps.busy.get()) {
         return;
     }
-    state.busy.set(true);
-    state.note.set("正在检查资源与文件…".into());
+    steps.busy.set(true);
+    steps.note.set(tr().common.checking.into());
     spawn(async move {
         let result = blocking(move || {
             let plan = transfer_current(&c, &request, None)?;
             Ok::<_, anyhow::Error>(Preview { request, plan })
         })
         .await;
-        state.busy.set(false);
+        steps.busy.set(false);
         match result.map_err(anyhow::Error::from).flatten() {
             Ok(preview) => {
-                state.note.set(String::new());
-                state.preview.set(Some(Arc::new(preview)));
+                steps.note.set(String::new());
+                steps.preview.set(Some(Arc::new(preview)));
             }
             Err(e) => {
-                let message = format!("{e:#}");
-                state.lost.set(message.contains("原来源目录"));
-                state.note.set(message);
+                steps.lost.set(format!("{e:#}").contains("原来源目录"));
+                steps.note.set(explain(&e));
             }
         }
     });
 }
 
-fn save(model: Model, state: State, c: Library) {
-    let Some(preview) = untracked(|| state.preview.get()) else {
+fn save(
+    model: Model,
+    steps: Steps,
+    c: Library,
+    done: impl FnOnce(&Library, &Request, &Plan) + 'static,
+) {
+    let Some(preview) = untracked(|| steps.preview.get()) else {
         return;
     };
-    if untracked(|| state.busy.get()) {
+    if untracked(|| steps.busy.get()) {
         return;
     }
-    state.busy.set(true);
-    state.note.set("正在写入并校验…".into());
+    steps.busy.set(true);
+    steps.note.set(tr().transfer.writing.into());
     // 写入开始后不随对话框结束
     model.task(async move {
         let shown = preview.clone();
         let result =
             blocking(move || transfer_current(&c, &shown.request, Some(&shown.plan.token))).await;
-        state.busy.set(false);
+        steps.busy.set(false);
         match result.map_err(anyhow::Error::from).flatten() {
-            Ok(done) => {
+            Ok(plan) => {
                 model.dialog.set(None);
-                let note = format!("已保存 {} 个文件　·　可在编辑菜单中撤销", done.files.len());
-                model.reload(note, move |c| reveal(model, c, &preview.request, &done));
+                let note = (tr().transfer.saved)(plan.files.len());
+                model.reload(note, move |c| done(c, &preview.request, &plan));
             }
             Err(e) => {
-                state.preview.set(None);
-                state.note.set(format!("{e:#}"));
+                steps.preview.set(None);
+                steps.note.set(explain(&e));
             }
         }
     });
@@ -606,6 +694,14 @@ fn save(model: Model, state: State, c: Library) {
 
 /// 重新扫描后定位到新增或改名的记录。
 fn reveal(model: Model, c: &Library, request: &Request, plan: &Plan) {
+    if matches!(request.op, Op::Model | Op::Acts | Op::Bodies) {
+        // 留在正在看的动作上，核对写入后的样子
+        let playing = untracked(|| model.playback.get());
+        if playing.actor {
+            model.act(playing.action, Some(playing.variant));
+        }
+        return;
+    }
     for (page, kind) in [
         (Page::Mesh, "mesh"),
         (Page::Material, "material"),
@@ -646,18 +742,22 @@ fn review(plan: &Plan) -> View {
     let row = nsh_core::prelude::view;
     let mut body = row().test_id("review").gap(px(8.)).child(
         text(match plan.files.len() {
-            0 => "无需写入，目标已具备这些资源".to_owned(),
-            count => format!("将变更 {count} 个文件"),
+            0 => tr().transfer.nothing.to_owned(),
+            count => (tr().transfer.changes)(count),
         })
         .font_weight(FontWeight::SEMIBOLD),
     );
     if plan.source != plan.target {
-        body = body.child(muted(format!("来源　{}", plan.source.display())));
+        body = body.child(muted((tr().transfer.source_line)(
+            &plan.source.display().to_string(),
+        )));
     }
-    body = body.child(muted(format!("目标　{}", plan.target.display())));
+    body = body.child(muted((tr().transfer.target_line)(
+        &plan.target.display().to_string(),
+    )));
     if !plan.items.is_empty() {
         let count = plan.items.len();
-        body = body.child(muted(format!("{count} 项装备资源 · 保留物品和兵种定义")));
+        body = body.child(muted((tr().transfer.items_line)(count)));
     }
     let mut files = row()
         .gap(px(3.))
@@ -670,44 +770,52 @@ fn review(plan: &Plan) -> View {
             (_, None) => "−",
             _ => "↻",
         };
-        let from = if f.source { "来源　" } else { "" };
+        let from = if f.source {
+            tr().transfer.source_mark
+        } else {
+            ""
+        };
         files = files.child(text(format!("{from}{mark} {}", f.path)).text_xs());
     }
     if plan.files.len() > SHOWN {
-        files = files.child(muted(format!("另有 {} 个文件", plan.files.len() - SHOWN)));
+        files = files.child(muted((tr().transfer.more_files)(plan.files.len() - SHOWN)));
     }
     if !plan.files.is_empty() {
         body = body.child(files);
     }
     for warning in &plan.warnings {
         body = body.child(
-            text(warning.clone())
+            text(say(warning))
                 .text_sm()
                 .text_color(move || theme().primary),
         );
     }
     if !plan.mapping.is_empty() {
-        body = body.child(muted(format!("资源映射 · {}", plan.mapping.len())));
+        body = body.child(muted((tr().transfer.mapping)(plan.mapping.len())));
         let word = |v: &serde_json::Value| v.as_str().unwrap_or_default().to_owned();
         for m in plan.mapping.iter().take(SHOWN) {
             let kind = match m["kind"].as_str() {
-                Some("mesh") => "模型",
-                Some("material") => "材质",
-                Some("texture") => "贴图",
-                Some("shader") => "着色器",
-                Some("animation") => "动画",
-                Some("action") => "动作",
-                _ => "资源",
+                Some("mesh") => tr().transfer.kind_mesh,
+                Some("material") => tr().transfer.kind_material,
+                Some("texture") => tr().transfer.kind_texture,
+                Some("shader") => tr().transfer.kind_shader,
+                Some("animation") => tr().transfer.kind_animation,
+                Some("action") => tr().transfer.kind_action,
+                Some("skeleton") => tr().transfer.kind_skeleton,
+                Some("race") => tr().transfer.kind_race,
+                Some("item") => tr().transfer.kind_item,
+                Some("bodies") => tr().transfer.kind_bodies,
+                _ => tr().transfer.kind_other,
             };
             let verb = match m["action"].as_str() {
-                Some("reuse") => "复用",
-                Some("insert") => "新增",
-                Some("cut") => "移出",
-                Some("delete") => "删除",
-                Some("reference") => "引用",
-                Some("update") => "修改",
-                Some("rename") => "改名",
-                _ => "处理",
+                Some("reuse") => tr().transfer.verb_reuse,
+                Some("insert") => tr().transfer.verb_insert,
+                Some("cut") => tr().transfer.verb_cut,
+                Some("delete") => tr().transfer.verb_delete,
+                Some("reference") => tr().transfer.verb_reference,
+                Some("update") => tr().transfer.verb_update,
+                Some("rename") => tr().transfer.verb_rename,
+                _ => tr().transfer.verb_other,
             };
             let (from, to) = (word(&m["from"]), word(&m["to"]));
             let names = match (from.is_empty(), to.is_empty()) {
@@ -719,12 +827,12 @@ fn review(plan: &Plan) -> View {
                 row()
                     .flex_row()
                     .gap(px(10.))
-                    .child(muted(format!("{kind} · {verb}")).w(px(86.)))
+                    .child(muted(format!("{kind} · {verb}")).w(px(tr().common.kind_width)))
                     .child(text(names).text_xs().flex_1()),
             );
         }
         if plan.mapping.len() > SHOWN {
-            body = body.child(muted(format!("另有 {} 项", plan.mapping.len() - SHOWN)));
+            body = body.child(muted((tr().transfer.more_rows)(plan.mapping.len() - SHOWN)));
         }
     }
     body

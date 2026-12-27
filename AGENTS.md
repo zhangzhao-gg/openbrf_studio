@@ -30,11 +30,13 @@ openbrf-studio/
 │   ├── cli/            检索、检查、交互预览和 PNG 出图参数
 │   ├── transfer/       BRF 记录编辑、装备迁移、跨文件确认与撤销重做
 │   ├── edit/           MOD 修改计划、校验、备份与回退
+│   ├── import/         GLB、glTF、FBX 和 SMD 骨骼模型的读取与换算
 │   ├── resources/      材质、贴图、引用和并行检查
 │   ├── update/         版本检查、签名验证与安装
 │   ├── viewport/       场景装配、骨骼、镜头与 wgpu 渲染
 │   ├── window/         桌面预览、按需展开的详情、菜单、编辑和迁移表单
-│   │   └── model/      页面切换、筛选与选择
+│   │   ├── model/      页面切换、筛选与选择
+│   │   └── words/      各语言的界面文字
 │   └── warband/        编译表、装备组合与兵种面部参数
 ├── skills/             可复制、可安装的本地调用说明
 │   └── openbrf-studio/ 单文件 Skill 和可选的 Codex 元数据

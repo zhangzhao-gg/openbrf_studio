@@ -9,7 +9,7 @@ pub(crate) mod bodies;
 mod face;
 pub use actions::{Action, Sequence};
 pub(crate) use actions::{Block as ActionBlock, Table as ActionTable};
-pub use bodies::Capsule;
+pub use bodies::{Bodies, Capsule};
 pub use face::Shape;
 mod outfit;
 pub use outfit::{Outfit, Part, Selection};

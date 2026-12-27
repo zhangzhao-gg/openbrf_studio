@@ -7,11 +7,13 @@
 use super::{
     agent::{self, Brief},
     checks,
+    creature::{self, Draft},
     kit::{self, Kit},
     model::Model,
     motions,
     transfer::{self, Form},
     widgets::{action, muted, rule},
+    words::tr,
 };
 use nsh_base::{dialog, theme};
 use nsh_core::prelude::*;
@@ -20,6 +22,7 @@ use nsh_core::prelude::*;
 pub enum Dialog {
     Notice(String, String),
     Form(Box<Form>),
+    Creature(Draft),
     Kit(Kit),
     Motions,
     Checks,
@@ -35,10 +38,11 @@ impl Dialog {
         match self {
             Self::Notice(title, _) => title.clone(),
             Self::Form(form) => form.title(),
-            Self::Kit(kit) => format!("选择要复制的装备 · {}", kit.name),
-            Self::Motions => "选择要复制的动作".into(),
-            Self::Checks => "资源检查".into(),
-            Self::Agent(_) => "交给 Agent".into(),
+            Self::Creature(_) => tr().creature.title.into(),
+            Self::Kit(kit) => (tr().kit.title)(&kit.name),
+            Self::Motions => tr().motions.title.into(),
+            Self::Checks => tr().command.check.into(),
+            Self::Agent(_) => tr().agent.title.into(),
         }
     }
 }
@@ -57,6 +61,7 @@ pub fn host(model: Model) -> impl IntoElement {
             let body = match shown {
                 Dialog::Notice(_, body) => notice(&body),
                 Dialog::Form(form) => transfer::form(model, &form, busy),
+                Dialog::Creature(draft) => creature::view(model, &draft, busy),
                 Dialog::Kit(kit) => kit::view(model, kit),
                 Dialog::Motions => motions::view(model),
                 Dialog::Checks => checks::view(model),
@@ -102,7 +107,7 @@ pub fn host(model: Model) -> impl IntoElement {
                                         .number_of_lines(1)
                                         .flex_shrink(1.),
                                 )
-                                .child(action("关闭".to_owned(), || false, close)),
+                                .child(action(tr().common.close.to_owned(), || false, close)),
                         )
                         .child(rule())
                         .child(body),

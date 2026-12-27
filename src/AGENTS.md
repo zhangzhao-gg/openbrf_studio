@@ -19,6 +19,7 @@
 - `main.rs` 分发交互启动和 CLI 命令，窗口打开期间持有更新锁，处理网格与角色启动参数，管理 JSON 输出和退出码。
 - [cli/](cli/AGENTS.md) 面向用户和 Agent 的命令行查询。
 - [window/](window/AGENTS.md) 桌面窗口，用 nsh 的原生控件浏览、试穿、编辑和迁移资源。
+- [import/](import/AGENTS.md) 读取 GLB、glTF、FBX 和 SMD 的骨骼模型，换算成 BRF 约定并报告损失。
 - [warband/](warband/AGENTS.md) 读取编译表，关联兵种、物品、皮肤、面部参数和模型。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md

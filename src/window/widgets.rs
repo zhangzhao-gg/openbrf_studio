@@ -4,6 +4,7 @@
  * [POS]: 各面板共用的控件外观
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
+use super::words::tr;
 use nsh_base::{SelectEntry, SelectItem, input, select, theme};
 use nsh_core::prelude::*;
 use std::sync::Arc;
@@ -129,13 +130,55 @@ pub fn text_entry(label: &'static str, placeholder: &'static str) -> Input {
         .placeholder_color(rgb(0x7f8a97))
 }
 
+/// 最多保留 `digits` 位小数，去掉末尾的零。
+fn plain(value: Option<f64>, digits: usize) -> String {
+    let Some(value) = value else {
+        return String::new();
+    };
+    let text = format!("{value:.digits$}");
+    if text.contains('.') {
+        return text.trim_end_matches('0').trim_end_matches('.').to_owned();
+    }
+    text
+}
+
+/// 数字框，清空表示不指定。输入时保留原样，数值从别处改变时跟着更新，离开时还原无效的内容。
+pub fn number(
+    label: &'static str,
+    placeholder: &'static str,
+    digits: usize,
+    value: impl Fn() -> Option<f64> + Copy + 'static,
+    set: impl Fn(Option<f64>) + Copy + 'static,
+) -> Input {
+    let typed = signal(plain(untracked(value), digits));
+    let read = |text: &str| text.trim().parse::<f64>().ok().filter(|v| v.is_finite());
+    effect(move || {
+        let now = value();
+        let same = untracked(|| typed.with(|t| plain(read(t), digits))) == plain(now, digits);
+        if !same {
+            typed.set(plain(now, digits));
+        }
+    });
+    text_entry(label, placeholder)
+        .value(typed)
+        .on_change(move |next: &str| {
+            typed.set(next.to_owned());
+            match read(next) {
+                Some(next) => set(Some(next)),
+                None if next.trim().is_empty() => set(None),
+                None => {}
+            }
+        })
+        .on_blur(move || typed.set(plain(untracked(value), digits)))
+}
+
 /// 带标签的一行。
 pub fn field(label: &str, control: impl IntoElement) -> View {
     view()
         .flex_row()
         .items_center()
         .gap(px(12.))
-        .child(muted(label.to_owned()).w(px(76.)))
+        .child(muted(label.to_owned()).w(px(tr().common.label_width)))
         .child(view().flex_1().child(control))
 }
 
@@ -252,7 +295,7 @@ pub fn choice(
         })
         .accessibility_label(label)
         .searchable(searchable)
-        .search_placeholder("搜索")
+        .search_placeholder(tr().common.search)
         .offset(px(4.))
         .popup_style(|s| {
             s.p_1()

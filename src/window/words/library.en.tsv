@@ -1,0 +1,461 @@
+找不到 {kind} {name}	Cannot find {kind} {name}
+同包内 {kind} {name} 重名	Several {kind} records named {name} in the same archive
+输出 BRF 校验失败	The written BRF failed verification
+形变数据长度不一致	Morph data lengths differ
+形变结果超出范围	Morph result is out of range
+超出面部预览上限	Beyond the limit of the face preview
+形变权重无效	Invalid morph weight
+骨架包含非有限值	The skeleton has invalid numbers
+骨架过大	The skeleton is too large
+骨骼层级成环	The bone hierarchy has a loop
+父骨骼超出范围	A parent bone is out of range
+关键帧数量过大	Too many keyframes
+动画数据过大	The animation is too large
+动画数据已改变	The animation changed on disk
+蒙皮位置过多	Too many skin points
+骨骼编号过大	A bone number is too large
+蒙皮位置越界	A skin point is out of range
+向量表过大	The vector table is too large
+形变帧越界	The morph frame is out of range
+缩放必须为有限正数	The scale must be a positive number
+位移和角度必须为有限值	Offsets and angles must be valid numbers
+变换会产生非有限坐标	The transform would produce invalid coordinates
+顶点数不一致	Vertex counts differ
+BRF 记录截断	The BRF record is cut short
+BRF 名称长度异常	A BRF name has an invalid length
+记录过长	The record is too long
+碰撞体嵌套过深	Collision bodies are nested too deeply
+未知碰撞体 {other}	Unknown collision body {other}
+位置表过长	The position table is too long
+未知 BRF 区段 {kind}	Unknown BRF section {kind}
+BRF 末尾有额外字节	The BRF has extra bytes at the end
+未知 BRF 版本	Unknown BRF version
+不能修改混合版本的资源包	Archives with mixed versions cannot be changed
+非有限坐标	Invalid coordinates
+资源包已截断，请重新载入	The archive was cut short. Rescan the mod
+位置表已改变，请重新载入	The position table changed. Rescan the mod
+形变帧与网格不匹配	The morph frame does not match the mesh
+网格已改变，请重新载入	The mesh changed. Rescan the mod
+顶点表过长	The vertex table is too long
+位置索引越界	A position index is out of range
+面数已改变，请重新载入	The face count changed. Rescan the mod
+面表过长	The face table is too long
+三角面索引越界	A triangle index is out of range
+PNG 过大	The PNG is too large
+PNG 调色板没有展开	The PNG palette was not expanded
+DDS 不完整	The DDS is incomplete
+贴图需要是 PNG、JPEG 或 DDS	Textures must be PNG, JPEG or DDS
+JPEG 文件过大	The JPEG is too large
+JPEG 缺少尺寸	The JPEG has no size
+JPEG 输出格式不匹配	Unexpected JPEG output format
+未支持的 DDS 像素格式	Unsupported DDS pixel format
+未支持的 DDS 位深	Unsupported DDS bit depth
+缺少 DDS 颜色掩码	The DDS has no color masks
+无效 DDS 通道掩码	Invalid DDS channel mask
+无效 DDS 文件头	Invalid DDS header
+贴图边长超过 8192 或为空	A texture side is over 8192 or zero
+DDS 像素数据截断	The DDS pixel data is cut short
+{} 位未压缩	{}-bit uncompressed
+贴图尺寸超限	The texture is too large
+无此网格	No such mesh
+网格来源无效	The mesh has no valid source
+只能修改 MOD 的 Resource 目录中已加载的 BRF	Only loaded BRFs in the mod's Resource folder can be changed
+BRF 文件名不唯一	Several BRFs have this file name
+文件已被修改，请重新扫描	The file was changed. Rescan the mod
+该修改不会改变文件	This change would leave the file as it is
+修改后 BRF 复查失败	The changed BRF failed verification
+确认令牌不匹配，请重新预览修改	The preview is out of date. Preview again
+包内没有 {name}	The archive has no {name}
+同包内 {name} 重名，不能唯一定位	Several records named {name} in the archive, cannot tell which one
+新资源名必须是 1 到 255 字节的可打印 ASCII 名称，不能含路径	A new name needs 1 to 255 printable ASCII characters and no path
+贴图序列存在缺帧	The texture sequence has missing frames
+未找到目标 DDS	The target DDS was not found
+无效贴图名	Invalid texture name
+贴图名不一致	Texture names differ
+找不到目标材质	The target material was not found
+目标材质大小写不匹配，应为 {}	The material name differs in case, it should be {}
+无效的贴图槽	Invalid texture slot
+修改后缺少网格	The mesh is missing after the change
+回退必须从备份读取	A revert must read from a backup
+文件类型已变化，拒绝操作	The file type changed, nothing was done
+不能通过链接操作目录	Folders cannot be changed through a link
+其他窗口正在修改此资源包	Another window is changing this archive
+不允许修改本体或外部资源包	Archives of the base game or outside the mod cannot be changed
+读取资源包失败	Cannot read the archive
+历史记录过大	The history is too large
+历史记录损坏	The history is damaged
+备份摘要无效	The backup checksum is invalid
+备份已损坏，不能继续	The backup is damaged, cannot continue
+该资源包还没有可用的备份	This archive has no backup yet
+没有匹配当前文件的回退记录	No backup matches the current file
+文件已在其他地方修改，不能回退	The file was changed elsewhere and cannot be reverted
+文件已改变，取消写入	The file changed, nothing was written
+目标文件只读	The target file is read-only
+回退历史已改变	The revert history changed
+写入前检测到文件已改变，取消写入	The file changed just before writing, nothing was written
+不是有效的 FBX：{}	Not a valid FBX: {}
+蒙皮引用了缺失的骨骼	The skin refers to a missing bone
+内嵌数据不是 base64	Embedded data is not base64
+模型所在目录里没有它引用的文件 {name}	The file {name} used by the model is not in its folder
+贴图数据缺失	Texture data is missing
+贴图数据越界	Texture data is out of range
+GLB 缺少数据块	The GLB has no data chunk
+glTF 数据不完整	The glTF data is incomplete
+网格	mesh
+{name} 没有顶点，或使用了不支持的压缩	{name} has no vertices or uses an unsupported compression
+{name} 的三角面指向不存在的顶点	Triangles of {name} point to missing vertices
+动画缺少时间	The animation has no times
+动画的时间无效	The animation has invalid times
+动画缺少数值	The animation has no values
+动画 {name} 没有节点的动作	Animation {name} moves no node
+帧率需要在 1 到 120 之间	The frame rate must be between 1 and 120
+支持 .glb、.gltf、.fbx 和 .smd，不支持 {}	.glb, .gltf, .fbx and .smd are supported, {} is not
+无法读取 {}	Cannot read {}
+父节点不存在	A parent node does not exist
+节点层级成环	The node hierarchy has a loop
+蒙皮引用了不存在的节点	The skin refers to a missing node
+动画的时长无效	The animation has an invalid length
+动画过长，请降低 fps 或拆成几段	The animation is too long. Lower the frame rate or split it
+文件里没有骨架，也没有会动的零件。静态模型请用 OBJ 导入	The file has no skeleton and no moving parts. Import static models as OBJ
+骨架没有根骨骼	The skeleton has no root bone
+没有动画 {name}，文件里有 {}	There is no animation {name}. The file has {}
+模型含有无效坐标	The model has invalid coordinates
+模型没有高度，请改用 scale	The model has no height. Use Scale instead
+大小倍率必须大于 0	The scale must be above 0
+动画含有无效数值	The animation has invalid numbers
+模型有 {} 根骨骼，上限是 {BONES}。打开 reduce 可以把影响最小的 {} 根并入父骨骼：{}	The model has {0} bones, the limit is {BONES}. Turn on “Merge extra bones” to merge the {2} with the least effect into their parents: {3}
+骨架层级不完整	The bone hierarchy is incomplete
+动画没有帧	The animation has no frames
+SMD 没有骨架姿势	The SMD has no skeleton pose
+SMD 的动画帧不连续，请逐帧导出	The SMD skips animation frames. Export every frame
+资源已改变，请重新扫描	Assets changed. Rescan the mod
+BRF 缺少父目录	The BRF has no parent folder
+{}  无法解析，已跳过  {}	{}  cannot be read and was skipped  {}
+无此动作	No such animation
+仅允许混合头部网格的基础帧	Only the base frame of head meshes can be blended
+找不到贴图	Texture not found
+找不到网格 {name}	Cannot find mesh {name}
+目录内存在仅大小写不同的同名资源 {}	The folder has files whose names differ only in case: {}
+找不到 MOD 目录	Cannot find the mod folder
+本体目录中未找到 CommonRes	The base game folder has no CommonRes
+请选择含 module.ini 的 MOD 根目录	Choose the mod folder that contains module.ini
+检查已取消	The check was stopped
+正在深度检查	A deep check is already running
+请使用 .{extension} 扩展名	Use the .{extension} extension
+文件已存在，请使用新文件名	The file exists. Use a new file name
+输出目录无效	The output folder is invalid
+无效贴图编号	Invalid texture number
+贴图编号越界	The texture number is out of range
+找不到该贴图的 DDS 文件	No DDS file for this texture
+存在多个同名 DDS，用 list textures 查找后以 #编号 选择	Several DDS files share this name. Select one in the texture list
+贴图编号无效	Invalid texture number
+未匹配 DDS 文件	No matching DDS file
+模型绑定了骨骼，物品却没有 itp_attach_armature，进游戏会偏到身前约 1.6 米。给物品加上这个标志	The model is skinned but the item lacks itp_attach_armature, so in game it floats about 1.6 m in front of the body. Add the flag to the item
+模型画在身高处，却固定在头部骨骼上，进游戏会偏到身前约 1.6 米。把模型换到头骨坐标	The model is drawn at head height but fixed to the head bone, so in game it floats about 1.6 m in front of the body. Move the model to head bone coordinates
+物品带 itp_attach_armature，模型却没有绑定骨骼，会落在脚下。去掉物品的这个标志	The item has itp_attach_armature but the model is not skinned, so it lands at the feet. Remove the flag from the item
+物品带 itp_attach_armature，模型却没有绑定骨骼，不会跟着头转动。绑定骨骼，或去掉标志并把模型换到头骨坐标	The item has itp_attach_armature but the model is not skinned, so it does not turn with the head. Skin the model, or remove the flag and move the model to head bone coordinates
+模型绑定了骨骼，却画在原点附近，会落在脚下。去掉物品的 itp_attach_armature	The model is skinned but drawn near the origin, so it lands at the feet. Remove itp_attach_armature from the item
+序列缺少来源	The sequence has no source
+无效包路径	Invalid archive path
+贴图序列不能引用自身	A texture sequence cannot refer to itself
+静态贴图只有第 0 帧	A static texture only has frame 0
+贴图帧号越界	The texture frame is out of range
+缺少 {}_{frame}.dds	{}_{frame}.dds is missing
+骨骼名 {name} 含有引号或换行	Bone name {name} has quotes or line breaks
+SMD 不完整，缺少 end	The SMD is incomplete, an end is missing
+不是 SMD 第 1 版的文件	Not an SMD version 1 file
+SMD 没有骨骼	The SMD has no bones
+第 {at} 行的骨骼无效	Invalid bone in line {at}
+第 {at} 行的骨骼编号不连续	The bone numbers skip in line {at}
+骨骼过多	Too many bones
+第 {at} 行的时间无效	Invalid time in line {at}
+第 {at} 行的时间没有递增	The time does not increase in line {at}
+第 {at} 行的骨骼姿势应有 7 个数	The bone pose in line {at} needs 7 numbers
+姿势缺少 time	A pose has no time
+第 {at} 行的骨骼编号越界	The bone number in line {at} is out of range
+第 {at} 行的顶点应有 9 个以上的数	The vertex in line {at} needs at least 9 numbers
+第 {at} 行的权重不完整	The weights in line {at} are incomplete
+第 {at} 行含有无效数字	Line {at} has an invalid number
+找不到骨架 {name}	Cannot find skeleton {name}
+没有骨骼数量相符的骨架，请指定含 CommonRes 的本体目录	No skeleton has this number of bones. Choose the base game folder that contains CommonRes
+请指定骨架，可选 {}	Choose a skeleton: {}
+请选择网格	Select a mesh
+网格用到第 {} 根骨骼，骨架 {} 只有 {} 根	The mesh uses bone {}, skeleton {} has only {}
+动画有 {count} 根骨骼，骨架 {} 有 {} 根	The animation has {count} bones, skeleton {1} has {2}
+{} 没有 actions.txt	{} has no actions.txt
+找不到动画 {name}	Cannot find animation {name}
+请选择动作	Choose an action
+动作编号无效	Invalid action number
+动作已改变，请重新扫描	The actions changed. Rescan the mod
+一边是骑砍 1 格式的动作表，另一边是战团格式。动作头已按目标的列数改写，标志含义可能不同，请进游戏核对	One side uses the action format of the original Mount & Blade, the other that of Warband. The action heads were rewritten for the target. Flags may mean something else, so check them in game
+已有动作保留顺序号，新动作加在表尾。由模块系统编译的 MOD 请同步修改 module_animations.py，否则下次编译会覆盖	Existing actions keep their numbers and new ones go to the end. If the mod is compiled with the module system, change module_animations.py too, or the next build overwrites this
+来源没有动画 {name}，沿用目标的同名动画	The source has no animation {name}, the one in the target is used
+目标没有 {bones} 根骨骼的骨架，{name} 可能无法播放	The target has no skeleton with {bones} bones, {name} may not play
+两边 {bones} 根骨骼的骨架名称或层级不同，{name} 播放后姿势可能不对	The {bones}-bone skeletons differ in names or hierarchy, {name} may look wrong
+无法分配动画名	Cannot find a free animation name
+找不到本机缓存目录	Cannot find the cache folder
+剪贴板缺少所在目录	The clipboard file has no folder
+请先在 oh-my-openbrf 窗口复制资源	Copy assets in an oh-my-openbrf window first
+剪贴板无效	The clipboard is invalid
+兵种编号无效	Invalid troop number
+物品编号无效	Invalid item number
+{} 未声明模型	{} has no model
+{} 缺少模型 {}	{} is missing model {}
+缺少成对模型 {right}	The matching model {right} is missing
+网格编号无效 {id}	Invalid mesh number {id}
+装备和兵种请使用 full	Copy gear and troops with their assets
+请选择资源	Select an asset
+材质编号无效	Invalid material number
+{} 缺少材质 {}	{} is missing material {}
+材质 {} 有 {} 个候选，按预览选用 {}	Material {} has {} candidates. {}, the one in the preview, is used
+目标未找到材质 {}，可改用完整复制	The target has no material {}. Use “Copy with assets” instead
+目标或其他包存在同名模型组，不能直接剪切	A model group with this name exists in the target or another archive, so it cannot be cut
+无法分配模型名称	Cannot find a free model name
+模型 {} 与目标 BRF 版本不同，请分开新建资源包	Model {} has another BRF version than the target. Put it in a new archive
+未找到着色器 {name}，请检查目标游戏着色器	Shader {name} was not found. Check the shaders of the target game
+着色器 {name} 同名但定义不同，请核实目标着色器	Shader {name} is defined differently in the target. Check it there
+已带上 BRF 着色器定义，外部效果文件需在目标游戏中核实	The BRF shader definitions were copied. Check the external effect files in the target game
+缺少材质记录	The material record is missing
+无法分配资源名	Cannot find a free asset name
+无效资源路径	Invalid asset path
+无效路径	Invalid path
+非法文件名	Invalid file name
+跨 MOD 剪切历史需要显式提供原来源目录	This cut came from another mod. Choose the folder of that mod
+文件已变化或目标已存在 {name}	{name} changed or already exists
+重复写入 {name}	{name} would be written twice
+无效快照编号	Invalid snapshot number
+没有可用快照	No snapshot available
+快照已损坏	The snapshot is damaged
+没有可用的资源操作历史	There is no asset change to undo or redo
+来源目录与剪切记录不符，请显式提供原来源目录	This is not the mod the assets were cut from. Choose the folder of that mod
+写入前文件发生变化 {}	The file changed before writing: {}
+文件只读 {}	The file is read-only: {}
+需要来源	A source is needed
+历史已改变，请重新预览	The history changed. Preview again
+{error:#}，恢复失败 {failures:?}，快照位于 {}	{error}. Restoring failed for {failures}, the snapshot is in {}
+资源操作失败，已回滚	The change failed and was rolled back
+不能修改本体或外部包 {}	Archives of the base game or outside the mod cannot be changed: {}
+未找到贴图 {map}	Cannot find texture {map}
+材质参数必须是有限数值	Material values must be valid numbers
+请提供材质名称	Enter a material name
+已有同名材质	A material with this name exists
+网格编号无效	Invalid mesh number
+独立 DDS 不能当作 BRF 记录修改	A loose DDS file is not a BRF record and cannot be changed as one
+{name} 仍有引用，请先处理引用或改用复制	{name} is still in use. Remove the references first, or copy it instead
+目标包存在同名记录	The target archive has a record with this name
+剪切需要另一个目标 BRF	Cutting needs another target BRF
+剪切未产生新记录，已保留来源	Cutting added nothing new, the source was kept
+模型重名	A model with this name exists
+物品定义可能需要同步修改，oh-my-openbrf 不写物品表	Item definitions may need the same change. oh-my-openbrf does not write the item table here
+材质重名	A material with this name exists
+同名材质不唯一，不能自动改引用	Several materials share this name, so references cannot be updated
+贴图定义不唯一	Several texture records share this name
+贴图重名	A texture with this name exists
+只能改名单帧 .dds 贴图	Only single-frame .dds textures can be renamed
+找不到 DDS	Cannot find the DDS
+原始 DDS 保留在磁盘，仅改名定义并复制图像	The original DDS stays on disk. The record is renamed and the image is copied
+请单选一个资源	Select a single asset
+需要新名称	Enter a new name
+请选中一个材质	Select a material
+更新材质须提供所有参数	Changing a material needs all its values
+{users} 个网格引用此材质名	{users} meshes use this material name
+资源目录已变化，请先重新扫描	The mod folder changed. Rescan it first
+不安全的文件名 {name}	Unsafe file name {name}
+资源名称无效	Invalid asset name
+资源包编号无效	Invalid archive number
+目标需要 .brf 扩展名	The target needs the .brf extension
+新包名请使用英文、数字、点、横线和下划线，避开 core_	Use letters, digits, dots, hyphens and underscores for a new archive, and do not start with core_
+目标 BRF 已存在	The target BRF already exists
+目标必须是已加载的 MOD 资源包	The target must be a loaded archive of the mod
+请选择要另存的 MOD BRF	Choose the BRF of the mod to copy
+另存为独立文件，避免在 module.ini 中重复加载同名资源	Saved as a separate file. Loading it in module.ini as well would load the same assets twice
+复制后来源已变化，请重新复制	The source changed after copying. Copy again
+此操作仅支持当前 MOD	This works in the current mod only
+请核对目标 module.ini 的 scan_module_textures 开关，oh-my-openbrf 预览始终扫描本地贴图	Check scan_module_textures in the target module.ini. The preview always reads the textures of the mod
+计划或资源已改变，请重新预览	The preview is out of date. Preview again
+注册新 BRF 失败	Cannot register the new BRF
+动作最多有两个声音点，更多请用事件	An action has at most two sound points. Use events for more
+声音点需要在 0 到 1 之间	Sound points must be between 0 and 1
+动作 {name} 的帧区间 {start}～{end} 超出 {low}～{high}	Frames {start} to {end} of action {name} are outside {low} to {high}
+动作 {name} 的时长需要大于 0	Action {name} needs a duration above 0
+动作 {name} 的事件 {} 不在帧区间里	Event {1} of action {name} is outside its frame range
+事件名只用英文、数字和下划线：{}	Event names use letters, digits and underscores only: {}
+过渡最多 254 帧	The blend is at most 254 frames
+请提供模型文件	Choose a model file
+需要资源名称	Enter a name
+名称只用小写英文、数字和下划线，例如 fox	Use lowercase letters, digits and underscores for the name, for example fox
+没有上次导入的记录，请去掉 replace	There is no earlier import to replace. Import it as a new model
+上次导入的记录已损坏	The record of the last import is damaged
+骨架重名 {skeleton}	Skeleton {skeleton} already exists. Choose another name
+动画重名 {label}	Animation {label} already exists. Choose another name
+用途 {use_} 指向不存在的动作 {action}	Use {use_} refers to the missing action {action}
+骨架没有骨骼 {bone}	The skeleton has no bone {bone}
+请提供要修改的动作	Choose the action to change
+目标没有 actions.txt	The target has no actions.txt
+找不到动画 {}	Cannot find animation {}
+动作名只用小写英文、数字和下划线	Action names use lowercase letters, digits and underscores only
+由模块系统编译的 MOD 请同步修改 module_animations.py，否则下次编译会覆盖	If the mod is compiled with the module system, change module_animations.py too, or the next build overwrites this
+请指定骨架	Choose a skeleton
+请提供要修改的受击范围	Choose the hit capsules to change
+找不到 Data/skeleton_bodies.xml	Cannot find Data/skeleton_bodies.xml
+骨架有 {} 根骨骼，只能用于 WSE2，原版战团上限是 32 根	The skeleton has {} bones and needs WSE2. The original Warband allows 32
+并入父骨骼：{}	Merged into their parents: {}
+{} 个顶点受 4 根以上骨骼影响，只保留最大的 4 个权重，最多丢掉 {:.0}%	{} vertices follow more than 4 bones. Only the 4 largest weights are kept, losing at most {}%
+{}：骨骼只能转动，皮肤最多偏离原动画 {:.1} 厘米，在 {} 附近	{}: bones can only turn, so the skin is up to {} cm off the original animation, near {}
+{}：骨骼不能缩放，{} 在原动画里缩放了 {:.0}%	{}: bones cannot scale, but {} scales by {}% in the original animation
+模型高 {height:.2} 米，请用 height 指定合适的高度	The model is {height} m high. Set a fitting height
+未找到材质 {known}	Cannot find material {known}
+目标已有材质 {label}，请换一个名称	The target has a material {label}. Choose another name
+目标已有贴图 {label}.dds，请换一个名称	The target has a texture {label}.dds. Choose another name
+材质 {} 的贴图	Texture of material {}
+文件里没有三角面	The file has no triangles
+模型重名 {part}	Model {part} already exists. Choose another name
+材质 {material} 不在新资源包里，超过 32 根骨骼的模型需要新建材质	Material {material} is not in the new archive. Models with more than 32 bones need their own materials
+编号 {PALETTE} 以后的骨骼由 CPU 计算蒙皮，同屏数量多时会变慢	Bones numbered {PALETTE} and up are skinned by the CPU, which is slow with many on screen
+动作名只用小写英文、数字和下划线：{}	Action names use lowercase letters, digits and underscores only: {}
+动作重名 {label}	Two actions are named {label}
+动作 {label} 引用了没有导入的动画 {}	Action {label} uses animation {1}, which is not imported
+目标没有 actions.txt，只写入动画	The target has no actions.txt, only the animations are written
+目标已有动作 {}	The target already has an action {}
+动作 {gone} 已不在 {name} 里，保留它的编号并改播 {}	Action {gone} is no longer in {name}. It keeps its number and plays {2}
+新动作加在表尾。由模块系统编译的 MOD 请同步修改 module_animations.py，否则下次编译会覆盖	New actions go to the end of the table. If the mod is compiled with the module system, change module_animations.py too, or the next build overwrites this
+找不到骑乘动画 {clip}，骑手的高度可能不对	Cannot find riding animation {clip}, the rider may sit at the wrong height
+目标没有 skins.txt	The target has no skins.txt
+无法读取目标的 skins.txt	Cannot read skins.txt of the target
+种族重名 {name}	Race {name} already exists. Choose another name
+skins.txt 是空的	skins.txt is empty
+缺少材质	A material is missing
+种族超过 16 个，只能用于 WSE2	More than 16 races need WSE2
+目标没有 item_kinds1.txt	The target has no item_kinds1.txt
+物品重名 {id}	Item {id} already exists. Choose another name
+新物品加在表尾。按固定编号区间查找物品的脚本看不到它，由模块系统编译的 MOD 请同步修改 module_items.py	The new item goes to the end of the table. Scripts that search a fixed range of items do not see it. If the mod is compiled with the module system, change module_items.py too
+找不到本体的 Data/skeleton_bodies.xml，没有写入受击范围	Data/skeleton_bodies.xml of the base game was not found, no hit capsules are written
+OBJ 索引越界	An OBJ index is out of range
+OBJ 缺少坐标	The OBJ has no coordinates
+无效坐标	Invalid coordinates
+OBJ 有退化三角面	The OBJ has degenerate triangles
+请先把多边形三角化	Triangulate the polygons first
+请提供 OBJ 文件	Choose an OBJ file
+仅支持静态 OBJ	Only static OBJ files are supported
+需要模型名称	Enter a model name
+请选择已有材质	Choose an existing material
+未找到材质	Material not found
+模型没有三角面	The model has no triangles
+模型有 {count} 个顶点，上限是 65535，请先拆分	The model has {count} vertices, the limit is 65535. Split it first
+目标骨架没有骨骼 {}	The target skeleton has no bone {}
+目标没有骨架，请指定含 CommonRes 的本体目录	The target has no skeleton. Choose the base game folder that contains CommonRes
+骨架 {name} 和 {other} 的骨骼编号不同，请用 skeleton 指定	Skeletons {name} and {other} number their bones differently. Choose one
+骨骼按名称对应到骨架 {name}	Bones are matched by name to skeleton {name}
+骨架已改变	The skeleton changed
+文件的初始姿势与骨架 {name} 不同，从骨骼 {bone} 开始，模型或动作可能错位	The rest pose of the file differs from skeleton {name} from bone {bone} on. The model or its actions may be out of place
+请提供 SMD 文件	Choose an SMD file
+请选择 .smd 文件	Choose a .smd file
+目标没有材质 {}，请先新建材质或指定已有材质	The target has no material {}. Create it first or choose an existing one
+SMD 不含顶点颜色和形变帧，导入后顶点为白色	SMD has no vertex colors or morph frames, the imported vertices are white
+动画重名 {name}	Animation {name} already exists. Choose another name
+SMD 没有模型，也没有初始姿势以外的动画帧	The SMD has no model and no frames besides the rest pose
+SMD 缺少目标骨架的部分骨骼	The SMD lacks some bones of the target skeleton
+SMD 没有根骨骼	The SMD has no root bone
+SMD 没有动画帧	The SMD has no animation frames
+只写入动画。要在游戏中使用，还需在动作表中引用它	Only the animation is written. To use it in game, refer to it in the action table
+需要 DDS 路径	Choose a DDS file
+请选择 DDS 文件	Choose a DDS file
+无效文件名称	Invalid file name
+序列贴图 {name} 缺帧	Texture sequence {name} has missing frames
+缺少序列文件	A sequence file is missing
+缺少贴图文件 {name}	Texture file {name} is missing
+序列帧数量与标志位不匹配	The number of frames does not match the flags
+{to} 仅复制定义，目标缺少 DDS	Only the record of {to} is copied, the target lacks its DDS
+无法为贴图 {name} 分配名称	Cannot find a free name for texture {name}
+没有可用的 GPU	No graphics device available
+无法打开 GPU	Cannot open the graphics device
+GPU 未完成出图	The graphics device did not finish the picture
+无法读回图像	Cannot read the picture back
+预览支持 1 到 {BONES} 根骨骼	The preview supports 1 to {BONES} bones
+动作与当前骨架不匹配	The action does not fit this skeleton
+未知携带位置 {carry}	Unknown carry position {carry}
+空网格	Empty mesh
+{name} · 缺少材质 {}	{name} · material {} is missing
+没有可绘制的三角面	Nothing to draw
+选中的网格没有蒙皮	The selected mesh is not skinned
+骨架编号无效	Invalid skeleton number
+物品缺少可显示的模型	The item has no model to show
+骑乘需要配备坐骑	Riding needs a mount
+未找到挂点 {name}	Cannot find attachment bone {name}
+蒙皮与骨架不匹配	The skin does not fit the skeleton
+没有可绘制的网格	Nothing to draw
+无法加载动作 {name} 变体 {i}	Cannot load variant {i} of action {name}
+无法加载动作 {name}	Cannot load action {name}
+动作缺少轨道	The action has no tracks
+缺少动作总数	The number of actions is missing
+缺少动作头	An action head is missing
+缺少动作名	An action name is missing
+缺少动作变体数	The number of variants is missing
+缺少动作变体	An action variant is missing
+缺少时长	A duration is missing
+时长无效	Invalid duration
+缺少动画名	An animation name is missing
+缺少起始帧	A first frame is missing
+缺少结束帧	A last frame is missing
+动作 {} 没有第 {variant} 个变体	Action {} has no variant {variant}
+actions.txt 含有非 UTF-8 文字	actions.txt is not UTF-8
+actions.txt 不完整	actions.txt is incomplete
+动作总数无效	Invalid number of actions
+动作头的列数不同，无法迁移 {}	The action heads have different columns, {} cannot be transferred
+受击范围需要有效的坐标和大于 0 的半径	Hit capsules need valid coordinates and a radius above 0
+没有骨架 {name} 的受击范围	Skeleton {name} has no hit capsules
+注释没有结束	A comment is not closed
+标签没有结束	A tag is not closed
+骨架 {name} 的骨骼数与受击范围文件不同	Skeleton {name} has another number of bones than the hit capsule file
+受击范围与骨骼数量不同	The numbers of hit capsules and bones differ
+skeleton_bodies.xml 缺少 </Skeletons>	skeleton_bodies.xml lacks </Skeletons>
+找不到{kind} {arg}	Cannot find {kind} {arg}
+{kind} {arg} 存在重名，请按编号指定	Several {kind} records are named {arg}, choose one by number
+兵种	troop
+物品	item
+脸型只能选择 0 或 1	The face is either 0 or 1
+物品编号 {id} 超出范围	Item number {id} is out of range
+未知装备槽 {slot}	Unknown equipment slot {slot}
+替换物品超出范围	The replacement item is out of range
+{} 不属于 {slot} 槽	{} does not fit slot {slot}
+手持模式仅支持 auto、ranged、melee、none	The held weapon is auto, ranged, melee or none
+必须选择一个兵种或一件物品	Choose one troop or one item
+试穿者仅用于单件装备预览	A wearer is for previewing a single item
+无试穿不能指定试穿者或换装	A single item has no wearer and no other gear
+无试穿只适用于物品	Only items can be shown on their own
+{} 没有可显示的模型	{} has no model to show
+缺少骨架 {skeleton}	Skeleton {skeleton} is missing
+没有对应皮肤，只显示装备	No matching skin, only the gear is shown
+找不到模型 {name}	Cannot find model {name}
+{} 没有可用模型	{} has no usable model
+编译表含有非 UTF-8 文字	The compiled table is not UTF-8
+编译表不完整	The compiled table is incomplete
+编译表缺少总数	The compiled table has no count
+编译表里的这条记录在导入之后被改过，请手工核对	This record was changed after the import. Check it by hand
+编译表没有 {id}	The compiled table has no {id}
+物品记录不完整	The item record is incomplete
+缺少模型数	The number of models is missing
+物品数据缺失	Item data is missing
+被复制的物品不是坐骑	The copied item is not a mount
+皮肤记录截断	A skin record is cut short
+皮肤记录数异常	Invalid number of skin records
+皮肤记录不完整	A skin record is incomplete
+无效面部滑块范围	Invalid range of a face slider
+皮肤比例异常	Invalid skin scale
+需要 skins_file version 1	skins_file version 1 is needed
+超过 256 个皮肤定义	More than 256 skins
+第 {i} 号皮肤	Skin {i}
+缺少第 {} 列	Column {} is missing
+第 {} 列数值异常 {value}	Column {0} has the invalid value {value}
+需要 {header}	{header} is needed
+缺少记录总数	The number of records is missing
+物品模型数量异常	Invalid number of item models
+重量异常	Invalid weight
+第 {} 行	Line {}
+应有 {n} 件物品，读到 {} 件	{n} items expected, {1} read
+库存数值不成对	The inventory numbers are not in pairs
+缺少等级	The level is missing
+面部参数应为两组四段数字	The face needs two groups of four numbers
+兵种记录应为 {n} 组，每组 6 行，实际 {} 行	{n} troop records of 6 lines expected, {1} lines found
+第 {i} 号兵种	Troop {i}
+阵营总数与声明不符	The number of factions differs from the stated one

@@ -4,13 +4,18 @@
  * [POS]: 窗口的端到端测试，不检查 GPU 画面
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
+#[path = "support/creature.rs"]
+mod creature;
+#[path = "support/picture.rs"]
+mod picture;
 #[path = "support/viewer.rs"]
 mod viewer;
+use creature::*;
 use viewer::*;
 
 use nsh_core::{
     geometry::size,
-    platform::{Idiom, Os},
+    platform::{Idiom, Locale, LocaleSettings, Os},
     prelude::px,
 };
 use nsh_engine::EngineConfig;
@@ -87,13 +92,10 @@ fn required() -> String {
     std::env::var("OPENBRF_CORPUS_REQUIRED").unwrap_or_default()
 }
 
-fn start(module: &Path, view: Option<Value>) -> Headless {
-    let mut config = EngineConfig::new(root(Start {
-        module: Some(module.to_owned()),
-        game: None,
-        view,
-        update: None,
-    }));
+/// 按系统语言启动的窗口。
+fn window(start: Start, system: &str) -> EngineConfig {
+    let mut config = EngineConfig::new(root(start));
+    config.environment.locale_settings = LocaleSettings::of(Locale::parse(system).unwrap());
     config.viewport = size(px(1280.), px(820.));
     config.environment.idiom = Idiom::Desktop;
     config.environment.os = if cfg!(windows) {
@@ -103,7 +105,16 @@ fn start(module: &Path, view: Option<Value>) -> Headless {
     } else {
         Os::Linux
     };
-    let mut app = Headless::start(config).unwrap();
+    config
+}
+
+fn start(module: &Path, view: Option<Value>) -> Headless {
+    let start = Start {
+        module: Some(module.to_owned()),
+        view,
+        ..Start::default()
+    };
+    let mut app = Headless::start(window(start, "zh-CN")).unwrap();
     app.wait_for("id:browser").unwrap();
     app
 }
@@ -690,18 +701,52 @@ fn a_new_version_is_announced_inside_the_window(corpus: &Path) {
             "changes": ["修复同一 BRF 内重名分件被忽略、兵种预览缺少衣甲的问题。"],
         }))
     };
-    let mut config = EngineConfig::new(root(Start {
+    let start = Start {
         module: Some(corpus.to_owned()),
         update: Some(info),
         ..Start::default()
-    }));
-    config.viewport = size(px(1280.), px(820.));
-    let mut app = Headless::start(config).unwrap();
+    };
+    let mut app = Headless::start(window(start, "zh-CN")).unwrap();
     app.wait_for("text:oh-my-openbrf 有新版本").unwrap();
     app.wait_for("text:/0.2.1 → 0.2.2/").unwrap();
     app.press("text:关闭").unwrap();
     // 提示不影响打开 MOD
     app.wait_for("id:browser").unwrap();
+}
+
+fn chinese(text: &&str) -> bool {
+    text.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c))
+}
+
+fn the_interface_follows_the_system_and_the_menu(corpus: &Path) {
+    let folder = tempfile::tempdir().unwrap();
+    let open = |system: &str| {
+        let start = Start {
+            module: Some(corpus.to_owned()),
+            ..Start::default()
+        };
+        let mut config = window(start, system);
+        // 与桌面程序一样把选定的语言存到磁盘
+        config.data_dir = Some(folder.path().to_owned());
+        let mut app = Headless::start(config).unwrap();
+        app.wait_for("id:browser").unwrap();
+        app
+    };
+    let mut app = open("de-DE");
+    app.wait_for("text:Troops").unwrap();
+    app.press("text:Assets").unwrap();
+    app.press("label:Details").unwrap();
+    app.wait_for("id:inspector >> text:Vertices").unwrap();
+    let left: Vec<_> = app.screen().texts().into_iter().filter(chinese).collect();
+    assert!(left.is_empty(), "英文界面还有中文 {left:?}");
+
+    app.press("label:More").unwrap();
+    app.choose_menu_item("Language > 中文").unwrap();
+    // 换语言后仍停在原来的页面和记录
+    app.wait_for("id:inspector >> text:顶点").unwrap();
+    drop(app);
+    let mut app = open("de-DE");
+    app.wait_for("text:兵种").unwrap();
 }
 
 type Test = fn(&Path);
@@ -746,6 +791,17 @@ fn main() {
         ("checks", checks_lead_to_the_record),
         ("pictures", pictures_show_channels_and_export_at_full_size),
         ("update", a_new_version_is_announced_inside_the_window),
+        ("language", the_interface_follows_the_system_and_the_menu),
+        ("creature", a_rigged_model_is_checked_imported_and_replaced),
+        ("bones", bones_show_their_number_and_place),
+        ("english", the_rig_screens_are_in_english),
+        ("merge", too_many_bones_are_merged_on_request),
+        ("pick", the_view_picks_bones_and_drags_capsules),
+        ("mount", a_model_becomes_a_race_and_a_mount),
+        ("drop", dropped_files_open_the_matching_import),
+        ("timeline", an_action_is_cut_on_the_timeline),
+        ("module_action", a_module_action_changes_only_its_row),
+        ("capsules", hit_capsules_are_edited_and_written),
         (
             "rescan",
             a_rescan_keeps_the_place_and_failures_are_explained,

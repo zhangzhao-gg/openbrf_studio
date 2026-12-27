@@ -4,7 +4,7 @@
  * [POS]: 受击范围的读写与自动拟合。引擎按顺序对应骨骼，名称只供人看
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-use crate::Bone;
+use crate::{Bone, Catalog};
 use anyhow::{Context, Result, ensure};
 use glam::{Mat3, Mat4, Vec3};
 use serde::{Deserialize, Serialize};
@@ -17,6 +17,35 @@ pub struct Capsule {
     pub from: [f32; 3],
     pub to: [f32; 3],
     pub radius: f32,
+}
+
+/// 受击范围文件，模组没有时用本体的一份。
+pub(crate) const FILE: &str = "Data/skeleton_bodies.xml";
+
+/// 一副骨架正在生效的受击范围。
+#[derive(Clone, PartialEq, Debug)]
+pub struct Bodies {
+    /// 写在模组里。为假时来自本体，修改时先复制到模组。
+    pub own: bool,
+    /// 按骨骼顺序排列，不受击的骨骼为空。
+    pub capsules: Vec<Option<Capsule>>,
+}
+
+impl Catalog {
+    /// 文件里没有这副骨架时为空。
+    pub fn bodies(&self, skeleton: &str) -> Result<Option<Bodies>> {
+        let own = Some(self.root.join(FILE)).filter(|p| p.is_file());
+        let base = self.game.as_ref().map(|g| g.join(FILE));
+        let from_module = own.is_some();
+        let Some(path) = own.or(base).filter(|p| p.is_file()) else {
+            return Ok(None);
+        };
+        let text = std::fs::read_to_string(path)?;
+        Ok(read(&text, skeleton).map(|capsules| Bodies {
+            own: from_module,
+            capsules,
+        }))
+    }
 }
 
 /// 各骨骼在模型空间的初始变换。

@@ -9,6 +9,7 @@ use super::{
     filter::Page,
     model::{Library, Model},
     widgets::{action, muted, rule},
+    words::{explain, say, tr},
 };
 use crate::resources::{Scan, check_with_scan};
 use nsh_base::theme;
@@ -30,16 +31,16 @@ type Groups = Vec<(&'static str, Vec<Issue>)>;
 
 fn label(kind: &str) -> &'static str {
     match kind {
-        "archive" => "资源包无法解析",
-        "missing_mesh" => "模型缺失",
-        "loadout" => "穿戴提示",
-        "helmet" => "头盔错位",
-        "missing_dds" => "贴图未匹配",
-        "missing_frame" => "序列缺帧",
-        "geometry" => "网格异常",
-        "animation" => "动作异常",
-        "texture" => "贴图解码失败",
-        _ => "其他",
+        "archive" => tr().checks.archive,
+        "missing_mesh" => tr().checks.missing_mesh,
+        "loadout" => tr().checks.loadout,
+        "helmet" => tr().checks.helmet,
+        "missing_dds" => tr().checks.missing_dds,
+        "missing_frame" => tr().checks.missing_frame,
+        "geometry" => tr().checks.geometry,
+        "animation" => tr().checks.animation,
+        "texture" => tr().checks.texture,
+        _ => tr().common.other,
     }
 }
 
@@ -47,14 +48,14 @@ fn describe(c: &Library, row: &Value, materials: &HashMap<&str, usize>) -> Issue
     let word = |key: &str| row[key].as_str().unwrap_or_default();
     let number = |key: &str| row[key].as_u64().unwrap_or_default() as usize;
     let (text, place) = match word("type") {
-        "archive" => (format!("{} · {}", word("file"), word("error")), None),
+        "archive" => (format!("{} · {}", word("file"), say(word("error"))), None),
         "missing_mesh" => {
             let id = number("item");
             let role = match word("role") {
-                "default" => "默认",
-                "carry" => "背负",
-                "projectile" => "飞行",
-                "inventory" => "库存",
+                "default" => tr().checks.role_default,
+                "carry" => tr().checks.role_carry,
+                "projectile" => tr().checks.role_projectile,
+                "inventory" => tr().checks.role_inventory,
                 role => role,
             };
             let name = &c.roster.items[id].name;
@@ -66,13 +67,13 @@ fn describe(c: &Library, row: &Value, materials: &HashMap<&str, usize>) -> Issue
         "helmet" => {
             let id = number("item");
             let name = &c.roster.items[id].name;
-            let mut text = format!("{name}  #{id} · {}", word("error"));
+            let mut text = format!("{name}  #{id} · {}", say(word("error")));
             if let Some(fix) = row["fix"].as_object() {
                 let list = |key: &str| {
                     let values = fix[key].as_array().into_iter().flatten();
                     values.map(Value::to_string).collect::<Vec<_>>().join(", ")
                 };
-                text += &format!("，旋转 {}，平移 {}", list("rotate"), list("offset"));
+                text += &(tr().checks.fix)(&list("rotate"), &list("offset"));
             }
             (text, Some((Page::Item, id)))
         }
@@ -83,10 +84,11 @@ fn describe(c: &Library, row: &Value, materials: &HashMap<&str, usize>) -> Issue
                 .into_iter()
                 .flatten()
                 .filter_map(Value::as_str)
+                .map(say)
                 .collect();
             let name = &c.roster.troops[id].name;
             (
-                format!("{name}  #{id} · {}", notes.join("，")),
+                format!("{name}  #{id} · {}", notes.join(tr().checks.comma)),
                 Some((Page::Troop, id)),
             )
         }
@@ -103,19 +105,19 @@ fn describe(c: &Library, row: &Value, materials: &HashMap<&str, usize>) -> Issue
         "geometry" => {
             let id = number("mesh");
             (
-                format!("{} · {}", c.meshes[id].record.name, word("error")),
+                format!("{} · {}", c.meshes[id].record.name, say(word("error"))),
                 Some((Page::Mesh, id)),
             )
         }
         "texture" => (
-            format!("{} · {}", word("file"), word("error")),
+            format!("{} · {}", word("file"), say(word("error"))),
             Some((Page::Texture, number("index"))),
         ),
         "animation" => (
             format!(
                 "{} · {}",
                 c.animations[number("index")].record.name,
-                word("error")
+                say(word("error"))
             ),
             None,
         ),
@@ -141,10 +143,8 @@ fn arrange(c: &Library, report: &Value) -> Groups {
         push(name, describe(c, row, &materials));
     }
     for note in list("missing_packages").chain(list("warnings")) {
-        let text = note
-            .as_str()
-            .map_or_else(|| note.to_string(), str::to_owned);
-        push("加载提示", Issue { text, place: None });
+        let text = note.as_str().map_or_else(|| note.to_string(), say);
+        push(tr().checks.loading, Issue { text, place: None });
     }
     let ids = |key: &str| {
         list(key)
@@ -155,18 +155,18 @@ fn arrange(c: &Library, report: &Value) -> Groups {
     for id in ids("unmatched_texture_ids") {
         let text = c.images[id].name.clone();
         let place = Some((Page::Texture, id));
-        push("贴图定义缺文件", Issue { text, place });
+        push(tr().checks.undefined_dds, Issue { text, place });
     }
     for id in ids("unresolved_mesh_ids") {
         let m = &c.meshes[id].record;
         let text = format!("{} → {}", m.name, m.material);
         let place = Some((Page::Mesh, id));
-        push("未解析材质", Issue { text, place });
+        push(tr().checks.unresolved, Issue { text, place });
     }
     for id in ids("empty_mesh_ids") {
         let text = c.meshes[id].record.name.clone();
         let place = Some((Page::Mesh, id));
-        push("空网格", Issue { text, place });
+        push(tr().checks.empty, Issue { text, place });
     }
     groups
 }
@@ -196,7 +196,7 @@ pub fn view(model: Model) -> View {
     let groups = signal(None::<Arc<Groups>>);
     let opened = signal(Vec::<&'static str>::new());
     let progress = signal(Progress::default());
-    let note = signal("正在检查引用和兵种默认装备…".to_owned());
+    let note = signal(tr().checks.running.to_owned());
     // 清理时信号已经释放，正在进行的检查要放在信号之外
     let active = Arc::new(Mutex::new(None::<Arc<Scan>>));
     let run = {
@@ -237,18 +237,19 @@ pub fn view(model: Model) -> View {
                         let count: usize = found.iter().map(|g| g.1.len()).sum();
                         groups.set(Some(Arc::new(found)));
                         let time = if deep {
-                            format!("深度检查用时 {} 毫秒", start.elapsed().as_millis())
+                            (tr().checks.took)(&start.elapsed().as_millis().to_string())
                         } else {
-                            "尚未逐个解码".to_owned()
+                            tr().checks.shallow.to_owned()
                         };
-                        format!(
-                            "{} 个网格 · {} 个 DDS · {} 段动画　·　{count} 项提示　·　{time}",
+                        (tr().checks.summary)(
                             summary.mesh_count,
                             summary.dds_count,
-                            shown.animations.len()
+                            shown.animations.len(),
+                            count,
+                            &time,
                         )
                     }
-                    Err(e) => format!("{e:#}"),
+                    Err(e) => explain(&e),
                 });
             });
         }
@@ -281,10 +282,7 @@ pub fn view(model: Model) -> View {
                 .px(px(18.))
                 .py(px(10.))
                 .child(muted(move || note.get()))
-                .child(muted(
-                    "未解析材质和空网格可能用于脚本或占位。点击条目可以定位，检查不会修改文件。"
-                        .to_owned(),
-                )),
+                .child(muted(tr().checks.hint.to_owned())),
         )
         .child(rule())
         .child(
@@ -297,7 +295,7 @@ pub fn view(model: Model) -> View {
                 },
             )
             .estimated_item_size(px(30.))
-            .label("检查结果")
+            .label(tr().checks.result)
             .h(px(420.)),
         )
         .child(rule())
@@ -311,9 +309,9 @@ pub fn view(model: Model) -> View {
                 .child(action(
                     move || {
                         if busy() {
-                            "取消检查"
+                            tr().checks.stop
                         } else {
-                            "深度检查网格、贴图与动画"
+                            tr().checks.deep
                         }
                         .to_owned()
                     },
@@ -329,8 +327,8 @@ pub fn view(model: Model) -> View {
                 .child(when(busy, move || {
                     muted(move || {
                         progress.with(|p| match p.total {
-                            0 => "准备检查…".to_owned(),
-                            total => format!("已检查 {} / {total} 项", p.done),
+                            0 => tr().checks.starting.to_owned(),
+                            total => (tr().checks.progress)(p.done, total),
                         })
                     })
                     .tabular_nums()

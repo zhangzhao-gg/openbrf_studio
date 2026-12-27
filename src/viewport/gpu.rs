@@ -6,12 +6,13 @@
  */
 use super::{
     Camera, Scene,
+    marks::Stroke,
     rig::BONES,
     scene::{Look, Piece},
 };
 use crate::{Geometry, dds};
 use dds::Texels;
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -79,6 +80,7 @@ pub struct Renderer {
     uniform_layout: wgpu::BindGroupLayout,
     pose_layout: wgpu::BindGroupLayout,
     lines: wgpu::RenderPipeline,
+    marks: wgpu::RenderPipeline,
     grid: (wgpu::Buffer, u32),
     axes: (wgpu::Buffer, u32),
     sampler: wgpu::Sampler,
@@ -181,6 +183,40 @@ fn slopes(t: &dds::Texture) -> bool {
     r <= 0.1 && b <= 0.1 && (g - 0.5).abs() <= 0.1 && (a - 0.5).abs() <= 0.1
 }
 
+/// 线条换算成屏幕上的三角形，在任何距离都保持同样的粗细。
+fn marks(strokes: &[Stroke], camera: &Camera) -> Vec<f32> {
+    const ROUND: usize = 14;
+    let wide = Vec2::new(camera.aspect, 1.);
+    // 视口高度是 2，按 800 像素换算
+    let place = |p: Vec3| Some((camera.project(p)? * 2. - Vec2::ONE) * Vec2::new(1., -1.) * wide);
+    let mut out = vec![];
+    for stroke in strokes {
+        let (Some(from), Some(to)) = (place(stroke.from), place(stroke.to)) else {
+            continue;
+        };
+        let half = stroke.width / 800.;
+        let mut corner = |p: Vec2| {
+            let p = p / wide;
+            out.extend([p.x, p.y, 0.]);
+            out.extend(stroke.color);
+        };
+        if stroke.from == stroke.to {
+            let rim = |i: usize| {
+                let turn = i as f32 / ROUND as f32 * std::f32::consts::TAU;
+                from + Vec2::from_angle(turn) * half
+            };
+            for i in 0..ROUND {
+                [rim(i), rim(i + 1), from].into_iter().for_each(&mut corner);
+            }
+            continue;
+        }
+        let side = (to - from).normalize_or(Vec2::X).perp() * half;
+        let [a, b, c, d] = [from + side, from - side, to - side, to + side];
+        [a, b, c, a, c, d].into_iter().for_each(&mut corner);
+    }
+    out
+}
+
 fn uniform(stages: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding: 0,
@@ -264,41 +300,46 @@ impl Renderer {
             ],
         );
         let line_layout = pipeline_layout("line", &[Some(&uniform_layout)]);
-        let lines = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("line"),
-            layout: Some(&line_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("line_vertex"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: 28,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4],
-                })],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("line_fragment"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::LineList,
-                ..Default::default()
-            },
-            depth_stencil: Some(depth(false, true)),
-            multisample: wgpu::MultisampleState {
-                count: SAMPLES,
-                ..Default::default()
-            },
-            multiview_mask: None,
-            cache: None,
-        });
+        // 网格线、坐标轴，以及画在模型上面的骨骼和受击范围
+        let line = |entry, topology, test| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("line"),
+                layout: Some(&line_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: 28,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4],
+                    })],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("line_fragment"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology,
+                    ..Default::default()
+                },
+                depth_stencil: Some(depth(false, test)),
+                multisample: wgpu::MultisampleState {
+                    count: SAMPLES,
+                    ..Default::default()
+                },
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let lines = line("line_vertex", wgpu::PrimitiveTopology::LineList, true);
+        let marks = line("mark_vertex", wgpu::PrimitiveTopology::TriangleList, false);
         let buffer = |values: Vec<f32>| {
             let count = values.len() as u32 / 7;
             let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -366,6 +407,7 @@ impl Renderer {
             uniform_layout,
             pose_layout,
             lines,
+            marks,
             blank,
             pipelines: HashMap::new(),
             buffers: HashMap::new(),
@@ -659,7 +701,7 @@ impl Renderer {
             .position(|m| *m == mode)
             .unwrap_or(0);
         let mut data = matrix(model).to_vec();
-        data.extend([piece.tint.x, piece.tint.y, piece.tint.z, 1.]);
+        data.extend([piece.tint.x, piece.tint.y, piece.tint.z, scene.heat(piece)]);
         data.extend(look.map_or([1., 0., 0., 0.], |l| l.gloss));
         let skinned = f32::from(Scene::is_skinned(piece));
         data.extend([bits as f32, mode as f32, cutoff, skinned]);
@@ -738,7 +780,17 @@ impl Renderer {
             }
             // 半透明部件画在不透明部件之后，各自保持原有顺序。
             items.sort_by_key(|i| i.style.blend != 0);
-            passes.push((poses, items));
+            let marks = marks(&scene.strokes(&view.camera), &view.camera);
+            let count = marks.len() as u32 / 7;
+            let marks = (count > 0).then(|| {
+                self.device
+                    .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("marks"),
+                        contents: &bytes(marks),
+                        usage: wgpu::BufferUsages::VERTEX,
+                    })
+            });
+            passes.push((poses, items, marks.map(|m| (m, count))));
         }
         let mut camera = matrix(view.camera.view()).to_vec();
         camera.extend(matrix(view.camera.projection()));
@@ -778,7 +830,7 @@ impl Renderer {
                 pass.set_viewport(x as f32, 0., w as f32, size.1 as f32, 0., 1.);
                 pass.set_scissor_rect(x, 0, w, size.1);
             }
-            if let Some((poses, items)) = passes.get(i) {
+            if let Some((poses, items, _)) = passes.get(i) {
                 for item in items {
                     let b = &self.buffers[&item.buffers];
                     pass.set_pipeline(&self.pipelines[&item.style]);
@@ -795,6 +847,11 @@ impl Renderer {
                     pass.set_vertex_buffer(0, buffer.slice(..));
                     pass.draw(0..*count, 0..1);
                 }
+            }
+            if let Some((_, _, Some((buffer, count)))) = passes.get(i) {
+                pass.set_pipeline(&self.marks);
+                pass.set_vertex_buffer(0, buffer.slice(..));
+                pass.draw(0..*count, 0..1);
             }
         }
     }

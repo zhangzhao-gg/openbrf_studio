@@ -5,7 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 use super::Scene;
-use glam::{Mat4, Quat, Vec3};
+use glam::{Mat4, Quat, Vec2, Vec3};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Camera {
@@ -187,6 +187,18 @@ impl Camera {
         let offset = self.eye - self.target;
         let length = (offset.length() * factor).clamp(self.range.0, self.range.1);
         self.eye = self.target + offset.normalize() * length;
+    }
+
+    /// 镜头朝向。
+    pub(super) fn sight(&self) -> Vec3 {
+        (self.target - self.eye).normalize_or(Vec3::NEG_Z)
+    }
+
+    /// 世界坐标中一点在视口里的位置，取 0 到 1，原点在左上。在镜头后面时为空。
+    pub fn project(&self, point: Vec3) -> Option<Vec2> {
+        let p = self.projection() * self.view() * point.extend(1.);
+        let at = p.truncate().truncate() / p.w;
+        (p.w > self.near).then(|| Vec2::new((at.x + 1.) / 2., (1. - at.y) / 2.))
     }
 
     /// 视口中一点对应的射线。坐标取 0 到 1，原点在左上。

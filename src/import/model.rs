@@ -79,7 +79,7 @@ impl Options {
 }
 
 /// 一段动画的长度和换算误差。
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 pub struct Track {
     pub name: String,
     pub frames: usize,
@@ -101,7 +101,7 @@ pub struct Track {
     stretch_id: usize,
 }
 
-#[derive(Serialize, Clone, Debug, Default)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
 pub struct Report {
     pub bones: usize,
     pub source_bones: usize,

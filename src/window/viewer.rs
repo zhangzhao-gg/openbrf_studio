@@ -11,6 +11,7 @@ use super::{
     filter::Page,
     model::{self, Model},
     widgets::{action, hint, muted, primary},
+    words::{say, tr},
 };
 use crate::viewport::{Mode, Orientation};
 use nsh_base::theme;
@@ -90,7 +91,7 @@ fn divider() -> View {
 fn more(model: Model) {
     use Command::*;
     let item = move |cmd: Command| MenuItem::new(cmd.title()).on_select(move || model.run(cmd));
-    let info = MenuItem::new("MOD 概览").on_select(move || {
+    let info = MenuItem::new(tr().viewer.overview).on_select(move || {
         if let Some(c) = model.current() {
             model
                 .dialog
@@ -106,9 +107,10 @@ fn more(model: Model) {
         info,
         item(Check),
         item(Export),
-        MenuItem::submenu("编辑与迁移", model.menu()),
+        MenuItem::submenu(tr().viewer.edit, model.menu()),
         MenuItem::separator(),
-        MenuItem::new("Agent 调用说明…").on_select(move || agent::open(model)),
+        MenuItem::submenu(tr().viewer.language, model.languages()),
+        MenuItem::new(tr().viewer.agent).on_select(move || agent::open(model)),
     ]));
 }
 
@@ -130,7 +132,7 @@ pub fn header(model: Model) -> View {
                     .warnings
                     .iter()
                     .chain(&c.summary.missing)
-                    .cloned()
+                    .map(|w| say(w))
                     .collect::<Vec<_>>()
             })
         })
@@ -166,9 +168,9 @@ pub fn header(model: Model) -> View {
                     .flex_1()
                     .items_center()
                     .gap(px(4.))
-                    .child(page("兵种", |p| p == Page::Troop, |_| Page::Troop))
-                    .child(page("装备", |p| p == Page::Item, |_| Page::Item))
-                    .child(page("资源", Page::is_asset, |m| m.asset.get()))
+                    .child(page(tr().common.troop, |p| p == Page::Troop, |_| Page::Troop))
+                    .child(page(tr().common.item, |p| p == Page::Item, |_| Page::Item))
+                    .child(page(tr().viewer.assets, Page::is_asset, |m| m.asset.get()))
                     .child(divider())
                     .child(
                         muted(move || {
@@ -186,27 +188,27 @@ pub fn header(model: Model) -> View {
                         move || !troubles().is_empty(),
                         move || {
                             action(
-                                move || format!("{} 项提示", troubles().len()),
+                                move || (tr().viewer.notices)(troubles().len()),
                                 || true,
                                 move || {
                                     let body = untracked(troubles).join("\n");
-                                    model.dialog.set(Some(Dialog::notice("资源加载提示", body)));
+                                    model.dialog.set(Some(Dialog::notice(tr().viewer.notices_title, body)));
                                 },
                             )
                         },
                     ))
                     .child(
                         primary(
-                            || "复制给 Agent".to_owned(),
+                            || tr().viewer.copy_agent.to_owned(),
                             move || !model.opening.get(),
                             move || model.run(Command::Agent),
                         )
                         .h(px(32.))
                         .mr(px(5.))
-                        .tooltip(hint("复制当前选择和只读命令，粘贴给你的 Agent")),
+                        .tooltip(hint(tr().viewer.copy_agent_hint)),
                     )
                     .child(tool(
-                        "更多",
+                        tr().viewer.more,
                         "M2 10a1 1 0 1 0 2 0a1 1 0 1 0 -2 0 M9 10a1 1 0 1 0 2 0a1 1 0 1 0 -2 0 M16 10a1 1 0 1 0 2 0a1 1 0 1 0 -2 0",
                         || false,
                         move || more(model),
@@ -220,9 +222,9 @@ fn view_menu(model: Model) {
     let mut items = vec![];
     if untracked(|| model.page.get()) == Page::Mesh {
         for (title, mode) in [
-            ("普通视图", Orientation::Standard),
-            ("头盔视图", Orientation::Helmet),
-            ("武器侧视", Orientation::Side),
+            (tr().viewer.standard, Orientation::Standard),
+            (tr().viewer.helmet, Orientation::Helmet),
+            (tr().viewer.side_weapon, Orientation::Side),
         ] {
             items.push(
                 MenuItem::new(title)
@@ -231,23 +233,31 @@ fn view_menu(model: Model) {
             );
         }
     } else {
-        for (title, angle) in [("正面", 0.), ("侧面", 90.), ("背面", 180.), ("斜侧", -45.)]
-        {
+        for (title, angle) in [
+            (tr().viewer.front, 0.),
+            (tr().viewer.side, 90.),
+            (tr().viewer.back, 180.),
+            (tr().viewer.slant, -45.),
+        ] {
             items.push(MenuItem::new(title).on_select(move || model.frame(angle)));
         }
     }
     items.push(MenuItem::separator());
     items.push(
-        MenuItem::new("地面网格")
+        MenuItem::new(tr().viewer.grid)
             .checked(grid)
             .on_select(move || model.stage().update(|s| s.grid = !s.grid)),
     );
-    items.push(MenuItem::new("原点").checked(origin).on_select(move || {
-        model.stage().update(|s| {
-            s.origin = !s.origin;
-            s.reframe = Some(0.);
-        })
-    }));
+    items.push(
+        MenuItem::new(tr().viewer.origin)
+            .checked(origin)
+            .on_select(move || {
+                model.stage().update(|s| {
+                    s.origin = !s.origin;
+                    s.reframe = Some(0.);
+                })
+            }),
+    );
     drop(popup_menu(items));
 }
 
@@ -255,15 +265,15 @@ fn modes(model: Model) -> View {
     let active = signal(model.stage().read(|s| s.mode));
     let mut row = view().flex_row().gap(px(2.));
     for (mode, label, path) in [
-        (Mode::Map, "贴图", CUBE),
+        (Mode::Map, tr().viewer.map, CUBE),
         (
             Mode::Clay,
-            "白模",
+            tr().viewer.clay,
             "M18 10A8 8 0 1 1 2 10A8 8 0 1 1 18 10ZM6 9Q7 6 10 6",
         ),
         (
             Mode::Wire,
-            "线框",
+            tr().viewer.wire,
             "M10 2 18 6 18 14 10 18 2 14 2 6Z M2 6 10 18 18 6 2 6 M2 14 10 2 18 14 2 14",
         ),
     ] {
@@ -283,7 +293,7 @@ fn modes(model: Model) -> View {
     row
 }
 
-pub fn dock(model: Model, timeline: Signal<bool>) -> View {
+pub fn dock(model: Model) -> View {
     view()
         .flex_row()
         .items_center()
@@ -306,33 +316,44 @@ pub fn dock(model: Model, timeline: Signal<bool>) -> View {
                         action(
                             move || {
                                 if model.pinned.with(Option::is_some) {
-                                    "取消对比"
+                                    tr().viewer.unpin
                                 } else {
-                                    "对比"
+                                    tr().viewer.pin
                                 }
                                 .to_owned()
                             },
                             move || model.pinned.with(Option::is_some),
                             move || model.pin(),
                         )
-                        .tooltip(hint("固定当前角色，再选另一位并排对比")),
+                        .tooltip(hint(tr().viewer.pin_hint)),
                     )
                     .child(action(
-                        "动作".to_owned(),
-                        move || timeline.get(),
-                        move || timeline.update(|v| *v = !*v),
+                        tr().viewer.actions.to_owned(),
+                        move || model.timeline.get(),
+                        move || model.timeline.update(|v| *v = !*v),
                     ))
                     .child(divider())
             },
         ))
+        .child(when(
+            move || !matches!(model.page.get(), Page::Material | Page::Texture),
+            move || {
+                action(
+                    tr().bones.show,
+                    move || model.rigged.get(),
+                    move || model.toggle_bones(),
+                )
+                .tooltip(hint(tr().bones.show_hint))
+            },
+        ))
         .child(tool(
-            "视角与网格",
+            tr().viewer.angles,
             "M1.5 10Q10 -3 18.5 10Q10 23 1.5 10ZM13 10A3 3 0 1 1 7 10A3 3 0 1 1 13 10Z",
             || false,
             move || view_menu(model),
         ))
         .child(tool(
-            "重新取景 (F)",
+            tr().viewer.reframe,
             "M7 3H3V7M13 3H17V7M3 13V17H7M17 13V17H13 M7 7H13V13H7Z",
             || false,
             move || model.frame(untracked(|| model.angle.get())),
@@ -378,7 +399,7 @@ pub fn caption(model: Model) -> View {
         )
         .child(when(
             move || model.selection.with(|s| s.ids.len() > 1),
-            move || muted(move || model.selection.with(|s| format!("{} 个分件", s.ids.len()))),
+            move || muted(move || (tr().viewer.parts)(model.selection.with(|s| s.ids.len()))),
         ))
         .child(view().flex_1().pointer_events(PointerEvents::None))
         .child(when(
@@ -388,19 +409,19 @@ pub fn caption(model: Model) -> View {
                     .flex_row()
                     .gap(px(4.))
                     .child(tool(
-                        "专注预览",
+                        tr().viewer.focus,
                         "M7 6 3 10 7 14 M13 6 17 10 13 14 M3 3H17V17H3Z",
                         move || model.focus_mode.get(),
                         move || model.toggle_focus(),
                     ))
                     .child(
                         tool(
-                            "详情",
+                            tr().viewer.details,
                             "M2 3H18V17H2Z M12 3V17",
                             move || model.details.get() && !model.focus_mode.get(),
                             move || model.toggle_details(),
                         )
-                        .child(text("详情").text_sm()),
+                        .child(text(tr().viewer.details).text_sm()),
                     )
             },
         ))

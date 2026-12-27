@@ -4,7 +4,10 @@
  * [POS]: 界面与渲染线程共享的舞台状态
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-use crate::viewport::{Camera, Mode, Motion, Orientation, Renderer, Scene, View};
+use crate::{
+    viewport::{Camera, Grip, Joint, Marks, Mode, Motion, Orientation, Renderer, Scene, View},
+    warband::Capsule,
+};
 use nsh_gpu::{GpuContext, GpuFrame, GpuRenderer, GpuWaker};
 use std::{
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -34,11 +37,20 @@ pub struct State {
     pub origin: bool,
     /// 网格页选定的模型视图。
     pub orientation: Orientation,
+    /// 当前角色的骨骼和受击范围，并排对比时不画在左侧。
+    pub marks: Marks,
     pub phase: f32,
     pub playing: bool,
     posed: Option<f32>,
     last: Option<Instant>,
     waker: Option<GpuWaker>,
+}
+
+/// 视口中的一点，坐标取 0 到 1。`size` 是视口的宽和高。
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Spot {
+    pub size: (f32, f32),
+    pub at: (f32, f32),
 }
 
 #[derive(Clone)]
@@ -62,6 +74,7 @@ impl Default for Stage {
             grid: true,
             origin: false,
             orientation: Orientation::Standard,
+            marks: Marks::default(),
             phase: 0.,
             playing: false,
             posed: None,
@@ -111,14 +124,56 @@ impl Stage {
         result
     }
 
-    /// 视口中一点所在的网格。坐标取 0 到 1。
-    pub fn pick(&self, x: f32, y: f32) -> Option<usize> {
-        let state = self.lock();
+    /// 按屏幕上的姿势和镜头查看一点。最后一个参数表示这一点在当前角色上，不在对比用的左侧。
+    fn aim<R>(
+        &self,
+        spot: Spot,
+        look: impl FnOnce(&Scene, &Camera, (f32, f32), bool) -> Option<R>,
+    ) -> Option<R> {
+        let mut state = self.lock();
+        state.arrange(spot.size.0, spot.size.1);
         let count = state.actors.len().max(1) as f32;
-        let column = (x * count).floor().min(count - 1.);
+        let column = (spot.at.0 * count).floor().clamp(0., count - 1.);
         let actor = state.actors.get(column as usize)?;
-        let (origin, direction) = state.camera.ray(x * count - column, y);
-        actor.scene.pick(origin, direction)
+        let at = (spot.at.0 * count - column, spot.at.1);
+        look(&actor.scene, &state.camera, at, column == count - 1.)
+    }
+
+    /// 所在的网格。
+    pub fn pick(&self, spot: Spot) -> Option<usize> {
+        self.aim(spot, |scene, camera, (x, y), _| {
+            let (origin, direction) = camera.ray(x, y);
+            scene.pick(origin, direction)
+        })
+    }
+
+    /// 所指的骨骼。
+    pub fn bone(&self, spot: Spot) -> Option<usize> {
+        self.aim(spot, |scene, camera, (x, y), own| {
+            scene.pick_bone(camera, x, y).filter(|_| own)
+        })
+    }
+
+    /// 所指的受击范围拖动点。
+    pub fn grip(&self, spot: Spot) -> Option<Grip> {
+        self.aim(spot, |scene, camera, (x, y), own| {
+            scene.pick_grip(camera, x, y).filter(|_| own)
+        })
+    }
+
+    /// 把选中的受击范围拖到这一点之后的样子。
+    pub fn drag(&self, spot: Spot, grip: Grip) -> Option<Capsule> {
+        self.aim(spot, |scene, camera, (x, y), own| {
+            scene.drag_grip(camera, grip, x, y).filter(|_| own)
+        })
+    }
+
+    /// 当前角色在这一刻的骨骼。
+    pub fn joints(&self) -> Vec<Joint> {
+        let mut state = self.lock();
+        state.pose();
+        let last = state.actors.last();
+        last.map_or(vec![], |a| a.scene.joints())
     }
 }
 
@@ -152,11 +207,19 @@ impl State {
         }
     }
 
-    /// 供屏幕与导出共用的一帧。
-    pub fn draw<R>(&mut self, width: u32, height: u32, render: impl FnOnce(&View<'_>) -> R) -> R {
+    /// 摆好姿势并按视口的形状取景，绘制和拾取使用同一个结果。
+    fn arrange(&mut self, width: f32, height: f32) {
         self.pose();
         let count = self.actors.len().max(1);
-        let aspect = width.max(1) as f32 / height.max(1) as f32 / count as f32;
+        for (i, actor) in self.actors.iter_mut().enumerate() {
+            let marks = if i + 1 == count {
+                self.marks.clone()
+            } else {
+                Marks::default()
+            };
+            actor.scene.marks = marks;
+        }
+        let aspect = width.max(1.) / height.max(1.) / count as f32;
         if self.camera.aspect != aspect {
             self.reframe = self.reframe.or(self.auto_angle);
             self.camera.aspect = aspect;
@@ -172,8 +235,14 @@ impl State {
         }
         if let Some(texels) = self.exact.take() {
             self.auto_angle = None;
-            self.camera.exact(texels, height as f32);
+            self.camera.exact(texels, height);
         }
+    }
+
+    /// 供屏幕与导出共用的一帧。
+    pub fn draw<R>(&mut self, width: u32, height: u32, render: impl FnOnce(&View<'_>) -> R) -> R {
+        self.arrange(width as f32, height as f32);
+        let scenes: Vec<&Scene> = self.actors.iter().map(|a| &a.scene).collect();
         render(&View {
             scenes: &scenes,
             camera: self.camera,

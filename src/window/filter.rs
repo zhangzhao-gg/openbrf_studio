@@ -4,6 +4,7 @@
  * [POS]: 左栏的筛选规则
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
+use super::words::tr;
 use crate::Catalog;
 use std::collections::BTreeSet;
 
@@ -31,11 +32,11 @@ impl Page {
     }
     pub fn title(self) -> &'static str {
         match self {
-            Self::Mesh => "网格",
-            Self::Material => "材质",
-            Self::Texture => "贴图",
-            Self::Item => "装备",
-            Self::Troop => "兵种",
+            Self::Mesh => tr().common.mesh,
+            Self::Material => tr().common.material,
+            Self::Texture => tr().common.texture,
+            Self::Item => tr().common.item,
+            Self::Troop => tr().common.troop,
         }
     }
 }
@@ -53,70 +54,50 @@ pub enum Scope {
     Hero,
 }
 
-pub fn scopes(page: Page) -> &'static [(Scope, &'static str)] {
+pub fn scopes(page: Page) -> Vec<(Scope, &'static str)> {
     match page {
-        Page::Mesh | Page::Material | Page::Texture => &[
-            (Scope::Mod, "模组"),
-            (Scope::Base, "本体"),
-            (Scope::All, "全部"),
+        Page::Mesh | Page::Material | Page::Texture => vec![
+            (Scope::Mod, tr().common.module),
+            (Scope::Base, tr().common.base),
+            (Scope::All, tr().common.all),
         ],
-        Page::Item => &[
-            (Scope::All, "全部"),
-            (Scope::Weapon, "武器"),
-            (Scope::Armor, "防具"),
+        Page::Item => vec![
+            (Scope::All, tr().common.all),
+            (Scope::Weapon, tr().filter.weapon),
+            (Scope::Armor, tr().filter.armor),
         ],
-        Page::Troop => &[
-            (Scope::Soldier, "士兵"),
-            (Scope::Hero, "英雄"),
-            (Scope::All, "全部"),
+        Page::Troop => vec![
+            (Scope::Soldier, tr().filter.soldier),
+            (Scope::Hero, tr().filter.hero),
+            (Scope::All, tr().common.all),
         ],
     }
 }
 
-/// 物品类型，顺序与 `item_kinds1.txt` 的类型编号一致。
-pub const KINDS: [&str; 21] = [
-    "未分类",
-    "坐骑",
-    "单手武器",
-    "双手武器",
-    "长杆武器",
-    "箭",
-    "弩矢",
-    "盾牌",
-    "弓",
-    "弩",
-    "投掷武器",
-    "货物",
-    "头盔",
-    "护甲",
-    "靴子",
-    "手套",
-    "手枪",
-    "火枪",
-    "弹药",
-    "动物",
-    "书籍",
-];
-
+/// 物品类型的名称，编号与 `item_kinds1.txt` 一致。
 pub fn kind_name(kind: u8) -> &'static str {
-    KINDS.get(usize::from(kind)).copied().unwrap_or("其他")
+    tr().filter
+        .kinds
+        .get(usize::from(kind))
+        .copied()
+        .unwrap_or(tr().common.other)
 }
 
 pub fn slot_name(slot: &str) -> &'static str {
     match slot {
-        "head" => "头部",
-        "body" => "身体",
-        "hands" => "手部",
-        "feet" => "腿部",
-        "melee" => "近战",
-        "ranged" => "远程",
-        "ammo" => "弹药",
-        "shield" => "盾牌",
-        "horse" => "坐骑",
-        "face" => "面部",
-        "hair" => "发型",
-        "beard" => "胡须",
-        _ => "其他",
+        "head" => tr().filter.head,
+        "body" => tr().filter.body,
+        "hands" => tr().filter.hands,
+        "feet" => tr().filter.feet,
+        "melee" => tr().filter.melee,
+        "ranged" => tr().filter.ranged,
+        "ammo" => tr().filter.ammo,
+        "shield" => tr().filter.shield,
+        "horse" => tr().filter.horse,
+        "face" => tr().filter.face,
+        "hair" => tr().filter.hair,
+        "beard" => tr().filter.beard,
+        _ => tr().common.other,
     }
 }
 
@@ -316,14 +297,14 @@ impl Filter {
             .map(|g| {
                 let at = usize::try_from(g).ok();
                 let name = match page {
-                    _ if g == LOOSE => Some("独立 DDS 文件".to_owned()),
+                    _ if g == LOOSE => Some(tr().common.loose_file.to_owned()),
                     Page::Item => u8::try_from(g).ok().map(|k| kind_name(k).to_owned()),
                     Page::Troop => at
                         .and_then(|i| c.roster.factions.get(i))
                         .map(|f| f.name.clone()),
                     _ => at.map(|i| c.summary.archives[i].file.clone()),
                 };
-                (g, name.unwrap_or_else(|| "未分配".into()))
+                (g, name.unwrap_or_else(|| tr().filter.unassigned.into()))
             })
             .collect()
     }

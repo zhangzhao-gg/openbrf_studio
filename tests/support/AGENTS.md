@@ -2,6 +2,8 @@
 > L2 | 父级 [测试地图](../AGENTS.md)
 
 - `viewer.rs` 验证装备单独预览、试穿、标签跳转、专注模式、多选、筛选、LOD 和动作栏，可用 WARBAND_DIR 加载本体。
+- `creature.rs` 用公开的骨骼模型验证导入与替换、骨骼位置、动作区间、事件、受击范围和英文界面。模型放在 `.local/rigs/`，缺少时跳过。
+- `picture.rs` 设置 `OPENBRF_PICTURES` 后，把无界面窗口的当前画面写成 HTML，供核对布局。
 - `mod.rs` 用小端字节生成自定义名称与材质的多分件三角形，构造隔离的本体与 MOD。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md

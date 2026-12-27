@@ -4,7 +4,10 @@
  * [POS]: 资源库与 GPU 渲染器之间的场景装配，桌面与出图共用
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-use super::rig::{Rig, carried};
+use super::{
+    marks::Marks,
+    rig::{Rig, carried},
+};
 use crate::{
     Catalog, Clip, Geometry, dds, parallel,
     warband::{Outfit, Selection},
@@ -105,6 +108,9 @@ pub struct Scene {
     pub ground: bool,
     /// 与手持武器相称的默认动作。
     pub action: &'static str,
+    /// 正在使用的骨架在资源库中的编号。
+    pub skeleton: Option<usize>,
+    pub marks: Marks,
     pub warnings: Vec<String>,
 }
 
@@ -346,8 +352,41 @@ impl Catalog {
             item: false,
             ground: true,
             action: "bind",
+            skeleton: None,
+            marks: Marks::default(),
             warnings,
         })
+    }
+
+    /// 把蒙皮网格挂到一副骨架上，之后可以播放动作。省略骨架时按网格判断。
+    pub fn rig_scene(&self, ids: &[usize], skeleton: Option<usize>) -> Result<Scene> {
+        let mut scene = self.mesh_scene(ids)?;
+        let joints = scene.pieces.iter().flat_map(|p| &p.geometry.joints);
+        let count = joints.max().map_or(0, |&j| usize::from(j) + 1);
+        ensure!(count > 0, "选中的网格没有蒙皮");
+        let skeleton = match skeleton {
+            Some(id) => &self.skeletons.get(id).context("骨架编号无效")?.record,
+            None => self.rig_of(ids, count)?,
+        };
+        ensure!(
+            count <= skeleton.bones.len(),
+            "网格用到第 {} 根骨骼，骨架 {} 只有 {} 根",
+            count,
+            skeleton.name,
+            skeleton.bones.len()
+        );
+        for piece in &mut scene.pieces {
+            piece.skin = (!piece.geometry.joints.is_empty()).then_some(Bones::Human);
+        }
+        let mut all = self.skeletons.iter();
+        scene.skeleton = all.position(|s| std::ptr::eq(&s.record, skeleton));
+        scene.body = Some(Body {
+            human: Some(Rig::new(&skeleton.bones)?),
+            horse: None,
+            scale: 1.,
+            mounted: false,
+        });
+        Ok(scene)
     }
 
     /// 把一张贴图平铺成按比例缩放的平面。
@@ -408,6 +447,8 @@ impl Catalog {
             item: true,
             ground: false,
             action: "bind",
+            skeleton: None,
+            marks: Marks::default(),
             warnings: vec![],
         })
     }
@@ -444,6 +485,7 @@ impl Catalog {
             _ => "stand",
         };
         let mut warnings = outfit.warnings;
+        let skeleton = outfit.skeleton;
         let rig = |i: usize| Rig::new(&self.skeletons[i].record.bones);
         let human = outfit.skeleton.map(rig).transpose()?;
         let horse = self
@@ -532,6 +574,8 @@ impl Catalog {
             item: false,
             ground: true,
             action,
+            skeleton,
+            marks: Marks::default(),
             warnings,
         })
     }
@@ -701,6 +745,25 @@ impl Scene {
             }
         }
         Ok(())
+    }
+
+    /// 人物或所选骨架，以及它的缩放。
+    pub(super) fn rig(&self) -> Option<(&Rig, f32)> {
+        let body = self.body.as_ref()?;
+        Some((body.human.as_ref()?, body.scale))
+    }
+
+    /// 选中的骨骼对部件的影响：负数表示不着色，999 表示完全不受影响，1000 表示整个跟着它动，
+    /// 其余是按权重着色的骨骼编号。
+    pub(super) fn heat(&self, piece: &Piece) -> f32 {
+        let Some(bone) = self.marks.selected.filter(|_| self.marks.bones) else {
+            return -1.;
+        };
+        match (piece.skin, piece.anchor) {
+            (Some(Bones::Human), _) => bone as f32,
+            (None, Some((Bones::Human, at, _))) if at == bone => 1000.,
+            _ => 999.,
+        }
     }
 
     /// 骨骼调色板。人物在前，坐骑在后。
