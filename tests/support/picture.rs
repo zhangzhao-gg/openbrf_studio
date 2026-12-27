@@ -95,7 +95,9 @@ impl Pictures {
         };
         fs::create_dir_all(&folder).unwrap();
         let scene = folder.join(format!("{name}.scene.png"));
-        if !app.screen().matches("id:dialog").unwrap() && !scene.is_file() {
+        if !app.screen().matches("id:dialog").unwrap() {
+            // 导出不会覆盖已有文件，先去掉上一次的画面
+            let _ = fs::remove_file(&scene);
             app.on_save_dialog(Some(scene)).unwrap();
             let (menu, command, done) = if app.screen().matches("label:更多").unwrap() {
                 ("label:更多", "导出 PNG…", "text:/已导出/")
