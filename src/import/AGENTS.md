@@ -1,0 +1,12 @@
+# src/import/
+> L2 | 父级 [内核地图](../AGENTS.md)
+
+- `mod.rs` 按扩展名选择读取器，定义与格式无关的 Scene，检查节点层级，限制外部文件的位置和取样数量。
+- `gltf.rs` 读取 GLB 和 glTF 的节点、蒙皮、形变、材质贴图与动画。
+- `fbx.rs` 用 ufbx 读取 FBX，单位和坐标轴在读取时统一。
+- `smd.rs` 把 SMD 的骨骼和姿势作为新骨架读取，对应到已有骨架的导入在 `../transfer/smd.rs`。
+- `model.rs` 把 Scene 换算成 BRF 的骨架、网格和逐帧旋转，去掉控制骨骼，改挂靠位移带动的骨骼，报告丢掉的权重和皮肤误差。
+
+写入 MOD 由 [transfer/](../transfer/AGENTS.md) 的 `model.rs` 负责。
+
+[PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
