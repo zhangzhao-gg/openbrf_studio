@@ -195,12 +195,41 @@ struct State {
     warband: Signal<bool>,
     material: Signal<String>,
     skeleton: Signal<String>,
-    note: Signal<String>,
+    steps: Steps,
+}
+
+/// 填写、核对到写入的进度，各表单共用。
+#[derive(Clone, Copy)]
+pub struct Steps {
+    pub note: Signal<String>,
     busy: Signal<bool>,
+    /// 核对之后可以返回修改。
+    back: bool,
     /// 跨 MOD 剪切的历史需要用户指出原来源。
     source: Signal<Option<PathBuf>>,
     lost: Signal<bool>,
     preview: Signal<Option<Arc<Preview>>>,
+}
+
+impl Steps {
+    pub fn new(busy: Signal<bool>) -> Self {
+        Self {
+            note: signal(String::new()),
+            busy,
+            back: true,
+            source: signal(None),
+            lost: signal(false),
+            preview: signal(None),
+        }
+    }
+
+    /// 核对填写的内容，填错时说明原因。
+    fn propose(self, c: &Library, request: Result<Request, String>) {
+        match request {
+            Ok(request) => calculate(self, c.clone(), request),
+            Err(e) => self.note.set(e),
+        }
+    }
 }
 
 impl PartialEq for Preview {
@@ -235,6 +264,21 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
         .map(|a| a.file.clone())
         .collect();
     let preferred = form.archive.clone().filter(|a| packages.contains(a));
+    // 目标已经由请求决定，不再选择资源包
+    let in_place = !matches!(
+        op,
+        Op::New
+            | Op::SaveAs
+            | Op::Copy
+            | Op::Full
+            | Op::Cut
+            | Op::Action
+            | Op::Duplicate
+            | Op::Material
+            | Op::Dds
+            | Op::Obj
+            | Op::Smd
+    );
     let state = State {
         archive: signal(preferred.clone().unwrap_or(NEW.into())),
         package: signal("studio_import.brf".to_owned()),
@@ -253,19 +297,14 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
                 .next()
                 .map_or(String::new(), |m| m.record.name.clone()),
         }),
-        note: signal(String::new()),
-        busy,
-        source: signal(None),
-        lost: signal(false),
-        preview: signal(None),
+        steps: Steps {
+            back: !in_place || matches!(op, Op::Rename | Op::Update),
+            ..Steps::new(busy)
+        },
     };
     let parameters = matches!(op, Op::Material | Op::Update)
         .then(|| Parameters::new(old.filter(|_| op == Op::Update)));
     let active = signal(None);
-    let in_place = matches!(
-        op,
-        Op::Delete | Op::Rename | Op::Update | Op::Undo | Op::Redo
-    );
     let fresh = matches!(op, Op::New | Op::SaveAs);
 
     let picked = form.request.pick.meshes.len();
@@ -443,7 +482,7 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
         move || -> Result<Request, String> {
             let text = |s: Signal<String>| untracked(|| s.get()).trim().to_owned();
             let mut request = base.clone();
-            if let Some(source) = untracked(|| state.source.get()) {
+            if let Some(source) = untracked(|| state.steps.source.get()) {
                 request.source = Some(source);
             }
             if !in_place {
@@ -477,18 +516,34 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
             Ok(request)
         }
     };
-    let plan = {
-        let c = c.clone();
-        move || match build() {
-            Ok(request) => calculate(state, c.clone(), request),
-            Err(e) => state.note.set(e),
-        }
-    };
-    if matches!(op, Op::Undo | Op::Redo | Op::Delete) {
-        plan();
+    if matches!(
+        op,
+        Op::Undo | Op::Redo | Op::Delete | Op::Model | Op::Acts | Op::Bodies
+    ) {
+        state.steps.propose(&c, build());
     }
-    let retry = plan.clone();
-    let editing = move || state.preview.with(Option::is_none);
+    let shown = c.clone();
+    let done = move |c: &Library, request: &Request, plan: &Plan| reveal(model, c, request, plan);
+    shell(model, state.steps, shown, fields, build, || true, done)
+}
+
+/// 上面是填写的内容或核对结果，下面是当前能做的操作。`ready` 为假时还不能核对。
+pub fn shell(
+    model: Model,
+    steps: Steps,
+    c: Library,
+    fields: impl Fn() -> View + 'static,
+    build: impl Fn() -> Result<Request, String> + Clone + 'static,
+    ready: impl Fn() -> bool + Copy + 'static,
+    done: impl Fn(&Library, &Request, &Plan) + Clone + 'static,
+) -> View {
+    let row = nsh_core::prelude::view;
+    let editing = move || steps.preview.with(Option::is_none);
+    let check = {
+        let c = c.clone();
+        move || steps.propose(&c, build())
+    };
+    let retry = check.clone();
     row()
         .flex_shrink(1.)
         .child(
@@ -499,12 +554,12 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
                     .py(px(14.))
                     .child(when(editing, fields))
                     .child(dynamic(move || {
-                        state.preview.get().map(|shown| review(&shown.plan))
+                        steps.preview.get().map(|shown| review(&shown.plan))
                     }))
                     .child(when(
-                        move || state.note.with(|n| !n.is_empty()),
+                        move || steps.note.with(|n| !n.is_empty()),
                         move || {
-                            text(move || state.note.get())
+                            text(move || steps.note.get())
                                 .text_sm()
                                 .text_color(move || theme().primary)
                         },
@@ -520,17 +575,17 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
                 .px(px(14.))
                 .py(px(10.))
                 .child(when(
-                    move || state.lost.get(),
+                    move || steps.lost.get(),
                     move || {
                         let retry = retry.clone();
                         action(
-                            tr().transfer.pick_source.to_owned(),
+                            tr().transfer.pick_source,
                             || false,
                             move || {
                                 let retry = retry.clone();
                                 choose_folder(tr().transfer.pick_source_title, move |path| {
-                                    state.source.set(Some(path));
-                                    state.lost.set(false);
+                                    steps.source.set(Some(path));
+                                    steps.lost.set(false);
                                     retry();
                                 });
                             },
@@ -538,99 +593,99 @@ pub fn form(model: Model, form: &Form, busy: Signal<bool>) -> View {
                     },
                 ))
                 .child(when(
-                    move || {
-                        !editing() && !in_place
-                            || !editing() && matches!(op, Op::Rename | Op::Update)
-                    },
+                    move || !editing() && steps.back,
                     move || {
                         action(
-                            tr().transfer.back.to_owned(),
+                            tr().transfer.back,
                             || false,
                             move || {
-                                if !untracked(|| state.busy.get()) {
-                                    state.preview.set(None);
-                                    state.note.set(String::new());
+                                if !untracked(|| steps.busy.get()) {
+                                    steps.preview.set(None);
+                                    steps.note.set(String::new());
                                 }
                             },
                         )
                     },
                 ))
                 .child(when(editing, move || {
-                    let plan = plan.clone();
                     primary(
                         || tr().common.preview_changes.to_owned(),
-                        move || !state.busy.get(),
-                        plan,
+                        move || !steps.busy.get() && ready(),
+                        check.clone(),
                     )
                 }))
                 .child(when(
                     move || {
-                        state
-                            .preview
-                            .with(|p| p.as_ref().is_some_and(|p| !p.plan.files.is_empty()))
+                        let writes = |p: &Arc<Preview>| !p.plan.files.is_empty();
+                        steps.preview.with(|p| p.as_ref().is_some_and(writes))
                     },
                     move || {
-                        let c = c.clone();
+                        let (c, done) = (c.clone(), done.clone());
                         primary(
                             || tr().transfer.confirm.to_owned(),
-                            move || !state.busy.get(),
-                            move || save(model, state, c.clone()),
+                            move || !steps.busy.get(),
+                            move || save(model, steps, c.clone(), done.clone()),
                         )
                     },
                 )),
         )
 }
 
-fn calculate(state: State, c: Library, request: Request) {
-    if untracked(|| state.busy.get()) {
+fn calculate(steps: Steps, c: Library, request: Request) {
+    if untracked(|| steps.busy.get()) {
         return;
     }
-    state.busy.set(true);
-    state.note.set(tr().common.checking.into());
+    steps.busy.set(true);
+    steps.note.set(tr().common.checking.into());
     spawn(async move {
         let result = blocking(move || {
             let plan = transfer_current(&c, &request, None)?;
             Ok::<_, anyhow::Error>(Preview { request, plan })
         })
         .await;
-        state.busy.set(false);
+        steps.busy.set(false);
         match result.map_err(anyhow::Error::from).flatten() {
             Ok(preview) => {
-                state.note.set(String::new());
-                state.preview.set(Some(Arc::new(preview)));
+                steps.note.set(String::new());
+                steps.preview.set(Some(Arc::new(preview)));
             }
             Err(e) => {
-                state.lost.set(e.to_string().contains("原来源目录"));
-                state.note.set(explain(&e));
+                steps.lost.set(e.to_string().contains("原来源目录"));
+                steps.note.set(explain(&e));
             }
         }
     });
 }
 
-fn save(model: Model, state: State, c: Library) {
-    let Some(preview) = untracked(|| state.preview.get()) else {
+fn save(
+    model: Model,
+    steps: Steps,
+    c: Library,
+    done: impl FnOnce(&Library, &Request, &Plan) + 'static,
+) {
+    let Some(preview) = untracked(|| steps.preview.get()) else {
         return;
     };
-    if untracked(|| state.busy.get()) {
+    if untracked(|| steps.busy.get()) {
         return;
     }
-    state.busy.set(true);
-    state.note.set(tr().transfer.writing.into());
+    steps.busy.set(true);
+    steps.note.set(tr().transfer.writing.into());
     // 写入开始后不随对话框结束
     model.task(async move {
         let shown = preview.clone();
         let result =
             blocking(move || transfer_current(&c, &shown.request, Some(&shown.plan.token))).await;
-        state.busy.set(false);
+        steps.busy.set(false);
         match result.map_err(anyhow::Error::from).flatten() {
-            Ok(done) => {
+            Ok(plan) => {
                 model.dialog.set(None);
-                let note = (tr().transfer.saved)(done.files.len());
-                model.reload(note, move |c| reveal(model, c, &preview.request, &done));
+                let note = (tr().transfer.saved)(plan.files.len());
+                model.reload(note, move |c| done(c, &preview.request, &plan));
             }
             Err(e) => {
-                state.preview.set(None);
-                state.note.set(explain(&e));
+                steps.preview.set(None);
+                steps.note.set(explain(&e));
             }
         }
     });
@@ -638,6 +693,14 @@ fn save(model: Model, state: State, c: Library) {
 
 /// 重新扫描后定位到新增或改名的记录。
 fn reveal(model: Model, c: &Library, request: &Request, plan: &Plan) {
+    if matches!(request.op, Op::Model | Op::Acts | Op::Bodies) {
+        // 留在正在看的动作上，核对写入后的样子
+        let playing = untracked(|| model.playback.get());
+        if playing.actor {
+            model.act(playing.action, Some(playing.variant));
+        }
+        return;
+    }
     for (page, kind) in [
         (Page::Mesh, "mesh"),
         (Page::Material, "material"),
