@@ -7,6 +7,7 @@
 //! 几何与贴图直接从资源库上传到 GPU。
 mod camera;
 mod gpu;
+mod marks;
 mod offscreen;
 mod rig;
 mod scene;
@@ -14,5 +15,6 @@ mod scene;
 mod tests;
 pub use camera::Camera;
 pub use gpu::{Mode, Renderer, View};
+pub use marks::{Grip, Joint, Marks};
 pub use offscreen::Offscreen;
 pub use scene::{Channel, Draft, Motion, Orientation, Scene};

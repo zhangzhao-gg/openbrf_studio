@@ -51,7 +51,7 @@ impl Rig {
         let mut rig = Self {
             bones: bones
                 .iter()
-                .map(|b| (b.name.to_ascii_lowercase(), b.parent, b.position.into()))
+                .map(|b| (b.name.clone(), b.parent, b.position.into()))
                 .collect(),
             order,
             world: rest.clone(),
@@ -94,6 +94,12 @@ impl Rig {
 
     pub fn palette(&self) -> impl Iterator<Item = Mat4> {
         self.world.iter().zip(&self.inverse).map(|(w, i)| *w * *i)
+    }
+
+    /// 每根骨骼的名称和父骨骼。
+    pub fn bones(&self) -> impl Iterator<Item = (&str, Option<usize>)> {
+        let bones = self.bones.iter();
+        bones.map(|(name, parent, _)| (name.as_str(), usize::try_from(*parent).ok()))
     }
 
     pub fn bone(&self, name: &str) -> Option<usize> {
