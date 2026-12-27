@@ -39,7 +39,79 @@ openbrf-studio --module "$TARGET" --json transfer --request '{"op":"undo"}'
 - 省略 `source` 时在当前目录操作。`source_game` 指定来源游戏目录。`archive` 为文件名，已有包省略 `create`。`pick` 的 `meshes`、`textures`、`materials`、`items`、`actions` 使用查询结果里的数字索引数组。`troop` 是单个数字索引，没有非空 `items` 时选择整个库存。
 - `full` 按依赖迁移，`copy` 复制记录，`cut` 剪切记录，`duplicate` 在当前 MOD 创建副本。`rename` 接收 `name` 新名称，`delete` 移除记录。`new` 新建 BRF，`warband` 默认为 true。`save_as` 以 `name` 指定原 BRF，副本不自动注册。
 - `dds` 接受 `file` 和可选的 `name`。`obj` 导入单材质静态三角面或四边面，传 `file`、`name` 和 `material`。`smd` 导入带骨骼权重的模型或动画，传 `file` 和 `name`，可选 `material` 统一材质、`skeleton` 指定骨架。`material` 创建材质，`update` 按 `pick.materials` 更新。字段见 [Skill](../skills/openbrf-studio/SKILL.md)。
-- 核实 `files`、`mapping`、`warnings` 和 `items`。在原命令追加 `--apply "<token>"` 才会写入。`undo` 和 `redo` 也需要确认，跨 MOD 剪切历史需带上原 `source`。写入范围为 MOD 内 BRF、DDS、新包注册，以及 `action` 改写的 `actions.txt`，保留物品与兵种定义。
+- 核实 `files`、`mapping`、`warnings` 和 `items`。在原命令追加 `--apply "<token>"` 才会写入。`undo` 和 `redo` 也需要确认，跨 MOD 剪切历史需带上原 `source`。写入范围为 MOD 内 BRF、DDS、新包注册，以及 `action` 改写的 `actions.txt`。物品与兵种的定义用 [`merge`](#把物品和兵种合并进另一个-mod) 搬。
+
+## 导入带骨骼的模型
+
+`import` 把 GLB、glTF、FBX 或 SMD 变成能在游戏里活动的内容：骨架、模型、贴图、动画、动作表和受击范围一次写好，不需要原版骨架。没有 `--apply` 时只返回计划和检查结果。
+
+```sh
+openbrf-studio --module "$MOD" --game "$GAME" --json import Fox.glb --name fox --height 1.2 --race --mount itm_saddle_horse
+openbrf-studio --module "$MOD" --game "$GAME" --json import soldier.fbx --name soldier --turn 180 --race
+openbrf-studio --module "$MOD" --game "$GAME" --json import tank.glb --name tank --height 3 --machine
+```
+
+| 参数 | 作用 |
+|---|---|
+| `--height`、`--scale` | 初始姿势的高度（米）或倍率，二选一 |
+| `--turn` | 绕竖直轴转动的度数。模型要面朝前方，没有朝前时 `warnings` 会说还要转多少 |
+| `--clip` | 只导入指定的动画，可重复 |
+| `--in-place` | 去掉走跑动作里的水平前进，由游戏移动人物 |
+| `--reduce` | 骨骼超过 64 根时，把影响最小的末端骨骼并入父骨骼 |
+| `--race` | 登记成新种族，写入 `skins.txt` |
+| `--mount ITEM` | 登记成新坐骑，属性复制自一件现有坐骑。`--seat` 指定背高，骑手的动作会按它调整 |
+| `--head`、`--left-hand`、`--right-hand` | 哪根骨骼是头和手，用来挂头盔和武器。省略时按名称猜，结果在 `report.grips` |
+| `--machine` | 拆成硬零件，做成一组带碰撞的场景物件，适合坦克、投石机和机关 |
+| `--material`、`--shader` | 使用已有材质，或指定新材质的着色器 |
+| `--replace` | 替换上次用同一名称导入的内容，动作、种族和物品的编号不变。没有其他参数时沿用上次的设置 |
+| `--settings` | JSON 设置文件，见下文 |
+
+- 骨骼只能转动。原动画用位移或缩放带动的部分会有误差，`report.clips` 里的 `error_cm` 是每段动画皮肤最多偏离多少厘米，`error_bone` 指出在哪根骨骼附近。IK 控制骨会自动去掉，靠它带动的手脚改挂到相邻的骨骼。
+- 登记成种族或坐骑时，骨骼按引擎写死的编号重新排列：9 号是头，14 和 19 号是左右手拿的东西，0 到 6 号是下半身。种族至少 20 根，坐骑至少 23 根，不够时自动补上不带皮肤的骨骼。
+- 外来骨架只能用于 [WSE2](https://www.wse2.com) 1.1.5.7 以上。生物的动作、事件和攻击由游戏里的插件驱动，需要另装[插件加载器](https://github.com/Fldicoahkiin/warband-plugin-loader)，它读取这里写出的 `lua/creatures/<名称>.lua` 和 `lua/machines/<名称>.lua`。
+
+`--settings` 可以把一段动画切成几个动作，加事件，调整受击范围：
+
+```json
+{
+  "options": {"height": 1.2},
+  "race": true,
+  "actions": [
+    {"name": "fox_walk", "clip": "Walk", "cyclic": true},
+    {"name": "fox_bite", "clip": "Survey", "start": 10, "end": 28, "seconds": 0.6, "events": [{"name": "bite", "frame": 20}]}
+  ],
+  "uses": {"walk": "fox_walk", "attack": "fox_bite"},
+  "bodies": {"b_Head_05": {"from": [0.1, 0, 0], "to": [0.3, 0, 0], "radius": 0.12}, "b_Tail03_014": null}
+}
+```
+
+`actions` 省略时每段动画各成一个动作。`uses` 说明站、走、跑、攻击、受击和死亡各用哪个动作，省略时按名称猜。`bodies` 的值为 `null` 表示这根骨骼不受击。
+
+已有的动作和受击范围也能单独修改，不需要重新导入：
+
+```sh
+openbrf-studio --module "$MOD" --json transfer --request '{"op":"acts","import":{"actions":[{"name":"walk_forward","seconds":0.9}]}}'
+openbrf-studio --module "$MOD" --json transfer --request '{"op":"bodies","skeleton":"skel_human","import":{"bodies":{"head":{"from":[0,0.05,0],"to":[0,0.2,0],"radius":0.12}}}}'
+```
+
+## 把物品和兵种合并进另一个 MOD
+
+`merge` 连同定义一起搬：物品属性、触发器、兵种装备和能力写进目标编译表的末尾，模型、材质和贴图一并复制，触发器里引用的声音、粒子、场景物件等按名称换成目标 MOD 的编号。
+
+```sh
+openbrf-studio --module "$TARGET" --game "$GAME" --json merge --from "$SOURCE" --item itm_sword_viking_1 --troop trp_nord_huscarl
+openbrf-studio --module "$SOURCE" --game "$GAME" --json pack --out ./viking-kit --name viking-kit --license CC-BY-4.0 --item itm_sword_viking_1
+openbrf-studio --module "$TARGET" --game "$GAME" --json merge --from ./viking-kit
+openbrf-studio --module "$MOD" --json clone --out "$GAME/Modules/MyCopy"
+```
+
+- 目标已有同名而内容不同的物品或兵种时，新的会改名后加在末尾。`--replace` 在原位换成来源的版本，编号不变。同一个来源重复合并不会多加一份。
+- 触发器用到目标没有的脚本、声音等资源时，这个触发器不带上，`warnings` 会列出名称。兵种的种族和阵营按名称对应，目标没有时改用第一个。
+- 来源是骑砍 1 格式的模型时自动换成战团格式。
+- `pack` 生成可以单独分发的内容包，只带用得到的文件。分发前请确认来源作者允许，`--license` 写进 `pack.json`。
+- `clone` 复制整个 MOD，在副本上合并，原来的 MOD 不受影响。
+- 新内容加在表尾，按固定编号区间查找物品的脚本（例如商店进货）看不到它。由模块系统编译的 MOD 重新编译后会丢失，需要重新合并。
+- 已有的存档可以继续使用。去掉合并过的内容前请另存一份。
 
 ## 常驻服务
 
