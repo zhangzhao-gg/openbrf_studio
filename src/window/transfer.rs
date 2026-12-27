@@ -650,7 +650,7 @@ fn calculate(steps: Steps, c: Library, request: Request) {
                 steps.preview.set(Some(Arc::new(preview)));
             }
             Err(e) => {
-                steps.lost.set(e.to_string().contains("原来源目录"));
+                steps.lost.set(format!("{e:#}").contains("原来源目录"));
                 steps.note.set(explain(&e));
             }
         }
