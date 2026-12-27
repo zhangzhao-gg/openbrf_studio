@@ -46,6 +46,9 @@ pub struct Import {
     /// 骨骼超过 64 根时并入父骨骼
     #[arg(long)]
     reduce: bool,
+    /// 拆成硬零件，做成一组场景物件，适合坦克、投石机和机关
+    #[arg(long, conflicts_with_all = ["race", "mount"])]
+    machine: bool,
     /// 登记成新种族
     #[arg(long)]
     race: bool,
@@ -98,6 +101,7 @@ impl Import {
         }
         options.in_place |= self.in_place;
         options.reduce |= self.reduce;
+        settings.machine |= self.machine;
         settings.race |= self.race;
         settings.replace |= self.replace;
         settings.seat = self.seat.or(settings.seat);

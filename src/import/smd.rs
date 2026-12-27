@@ -28,6 +28,7 @@ pub(super) fn open(file: &Path, fps: f64) -> Result<Scene> {
             local: matrix(joint),
         });
     }
+    scene.checked()?;
     let world = scene.rest();
     scene.skins.push(Skin {
         joints: world.iter().map(DMat4::inverse).enumerate().collect(),

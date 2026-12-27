@@ -4,7 +4,7 @@
  * [POS]: FBX 读取层，单位和坐标轴由 ufbx 统一成米与 Y 轴向上
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-use super::{Node, Offsets, Paint, Part, Scene, Skin, Take, beside, samples, upright};
+use super::{Budget, Node, Offsets, Paint, Part, Scene, Skin, Take, beside, upright};
 use anyhow::{Context, Result, anyhow};
 use glam::{DMat4, DQuat, DVec3, DVec4};
 use std::path::Path;
@@ -86,9 +86,10 @@ pub(super) fn open(file: &Path, fps: f64) -> Result<Scene> {
             parts(node, mesh, &mut scene)?;
         }
     }
+    let mut budget = Budget::new();
     for stack in &fbx.anim_stacks {
         let seconds = stack.time_end - stack.time_begin;
-        let poses = samples(seconds, fps, fbx.nodes.len())?.map(|time| {
+        let poses = budget.samples(seconds, fps, fbx.nodes.len())?.map(|time| {
             let time = stack.time_begin + time;
             let nodes = fbx.nodes.iter();
             nodes

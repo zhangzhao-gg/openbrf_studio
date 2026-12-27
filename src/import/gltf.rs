@@ -4,7 +4,7 @@
  * [POS]: glTF 读取层，坐标换算在 model.rs
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-use super::{Node, Offsets, Paint, Part, Scene, Skin, Take, beside, samples, upright};
+use super::{Budget, Node, Offsets, Paint, Part, Scene, Skin, Take, beside, upright};
 use anyhow::{Context, Result, bail, ensure};
 use glam::{DMat4, DQuat, DVec3, Mat4, Quat, Vec3};
 use gltf::{
@@ -137,10 +137,11 @@ pub(super) fn open(file: &Path, fps: f64) -> Result<Scene> {
             }
         }
     }
+    let mut budget = Budget::new();
     for animation in document.animations() {
         scene
             .takes
-            .push(take(&animation, &data, &scene.nodes, fps)?);
+            .push(take(&animation, &data, &scene.nodes, fps, &mut budget)?);
     }
     Ok(scene)
 }
@@ -368,7 +369,13 @@ impl<T: Copy> Curve<T> {
     }
 }
 
-fn take(animation: &gltf::Animation<'_>, data: &Data, nodes: &[Node], fps: f64) -> Result<Take> {
+fn take(
+    animation: &gltf::Animation<'_>,
+    data: &Data,
+    nodes: &[Node],
+    fps: f64,
+    budget: &mut Budget,
+) -> Result<Take> {
     let mut moves = vec![];
     let mut turns = vec![];
     let mut scales = vec![];
@@ -436,7 +443,8 @@ fn take(animation: &gltf::Animation<'_>, data: &Data, nodes: &[Node], fps: f64) 
     let mix = |a: DVec3, b: DVec3, t: f64| a.lerp(b, t);
     let sum = |v: [DVec3; 4], k: [f64; 4]| v.iter().zip(k).map(|(v, k)| *v * k).sum();
     let seconds = f64::from(end);
-    let poses = samples(seconds, fps, nodes.len())?
+    let poses = budget
+        .samples(seconds, fps, nodes.len())?
         .map(|time| {
             let mut pose = rest.clone();
             for c in &moves {

@@ -9,6 +9,8 @@ use anyhow::{Context, Result, ensure};
 pub(crate) struct Rows {
     /// 总数之前的内容。
     head: String,
+    /// 总数所在的整行，保留原来的空格。
+    line: String,
     count: usize,
     /// 总数之后的全部内容，含换行。
     body: String,
@@ -24,6 +26,7 @@ impl Rows {
         let count = line.trim().parse().context("编译表缺少总数")?;
         Ok(Self {
             head: text[..start].to_owned(),
+            line: line.trim_end_matches('\r').to_owned(),
             count,
             body: text[start + line.len() + 1..].to_owned(),
             ending: if text.contains("\r\n") { "\r\n" } else { "\n" },
@@ -42,6 +45,12 @@ impl Rows {
         self.body.push_str(&record.replace('\n', self.ending));
         self.count += 1;
         self.count - 1
+    }
+
+    /// 一次加上几条记录。
+    pub fn extend(&mut self, records: &str, count: usize) {
+        self.push(records);
+        self.count += count.saturating_sub(1);
     }
 
     /// 原位换掉一条记录，编号不变。`old` 必须是当初写入的原文。
@@ -77,8 +86,9 @@ impl Rows {
     }
 
     pub fn bytes(&self) -> Vec<u8> {
-        let count = self.count;
-        format!("{}{count}{}{}", self.head, self.ending, self.body).into_bytes()
+        let old = self.line.trim();
+        let line = self.line.replacen(old, &self.count.to_string(), 1);
+        format!("{}{line}{}{}", self.head, self.ending, self.body).into_bytes()
     }
 }
 

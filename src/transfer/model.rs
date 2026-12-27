@@ -8,7 +8,7 @@ use super::{shape::Shape, *};
 use crate::{
     Clip, Skeleton,
     brf::encoded,
-    import::{Model, Motion, Options, PALETTE, Scene},
+    import::{Machine, Model, Motion, Options, PALETTE, Paint, Scene},
     key,
     smd::Corner,
     warband::{ActionBlock, ActionTable, Capsule, bodies, rows},
@@ -65,6 +65,8 @@ pub struct Import {
     pub actions: Option<Vec<Act>>,
     /// 手工调整过的受击范围，键是骨骼名，值为 null 表示这根骨骼不受击。
     pub bodies: BTreeMap<String, Option<Capsule>>,
+    /// 拆成硬零件，做成一组场景物件。适合坦克、投石机和机关，不能与种族、坐骑同时用。
+    pub machine: bool,
     /// 登记成种族，写入 skins.txt。
     pub race: bool,
     /// 登记成坐骑，写入 item_kinds1.txt。值是被复制属性的现有坐骑，例如 itm_saddle_horse。
@@ -90,6 +92,8 @@ pub(super) struct Trace {
     actions: Vec<String>,
     race: Option<String>,
     mount: Option<String>,
+    #[serde(default)]
+    props: Option<String>,
 }
 
 /// 原版马背和骑手骨盆的位置按这个高度制作。
@@ -266,7 +270,12 @@ impl Work<'_> {
             "名称只用小写英文、数字和下划线，例如 fox"
         );
         let mut settings = self.req.import.clone().unwrap_or_default();
-        let trace = format!("lua/creatures/{name}.json");
+        let folder = if settings.machine {
+            "machines"
+        } else {
+            "creatures"
+        };
+        let trace = format!("lua/{folder}/{name}.json");
         let before = fs::read(self.dst.root.join(&trace)).ok();
         let mut old = Trace::default();
         if settings.replace {
@@ -289,6 +298,9 @@ impl Work<'_> {
                 }
             }
         }
+        if settings.machine {
+            return self.parts(name, file, settings, old, before.as_deref(), trace);
+        }
         let options = &settings.options;
         let mut model = Model::new(Scene::open(file, options.fps)?, options)?;
         let skeleton = format!("skel_{name}");
@@ -298,7 +310,8 @@ impl Work<'_> {
         });
         ensure!(!taken, "骨架重名 {skeleton}");
         self.previous = old;
-        let paints = self.paints(name, &model)?;
+        let used = model.pieces.iter().map(|p| p.paint).collect();
+        let paints = self.paints(name, &model.paints, &used)?;
         self.meshes(name, &model, &paints)?;
         let bones = Skeleton {
             name: skeleton.clone(),
@@ -384,24 +397,15 @@ impl Work<'_> {
             known.as_deref(),
             Some(card.text()?.into_bytes()),
         )?;
-        let mut records: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for row in &self.plan.mapping {
-            let kind = match row["kind"].as_str() {
-                Some("animation") => "skeleton_anim",
-                Some(kind @ ("mesh" | "material" | "texture" | "skeleton")) => kind,
-                _ => continue,
-            };
-            let list = records.entry(kind.to_owned()).or_default();
-            list.push(row["to"].as_str().unwrap_or_default().to_owned());
-        }
         let now = Trace {
             format: 1,
             source: crate::filename(file),
             settings,
-            records,
+            records: self.records(),
             actions: self.actions_written.clone(),
             race: race.map(|r| r.1),
             mount: mount.map(|m| m.1),
+            props: None,
         };
         let before = before
             .filter(|_| self.previous.format > 0)
@@ -415,6 +419,81 @@ impl Work<'_> {
         self.plan.report = Some(serde_json::to_value(&model.report)?);
         self.advise(&model.report);
         Ok(())
+    }
+
+    fn parts(
+        &mut self,
+        name: &str,
+        file: &std::path::Path,
+        settings: Import,
+        old: Trace,
+        before: Option<&[u8]>,
+        trace: String,
+    ) -> Result<()> {
+        ensure!(
+            !settings.race && settings.mount.is_none(),
+            "拆成零件的机械不能同时登记成种族或坐骑"
+        );
+        let props = old.props.clone();
+        let again = old.format > 0;
+        self.previous = old;
+        let options = &settings.options;
+        let scene = Scene::open(file, options.fps)?;
+        let (machine, paints) = Machine::split(scene, options)?;
+        let used = machine
+            .blocks
+            .iter()
+            .flat_map(|b| b.faces.iter().map(|f| f.0));
+        let used = used.collect();
+        // 场景物件用静态着色器
+        let paints = self.paints(name, &paints, &used)?;
+        let rows = self.machine(name, &machine, &paints, props.as_deref())?;
+        let path = format!("lua/machines/{name}.lua");
+        let known = fs::read(self.dst.root.join(&path)).ok().filter(|_| again);
+        let known = known.map(|b| digest(&b));
+        let text = super::machine::card(name, &machine)?;
+        self.job
+            .add(false, path, known.as_deref(), Some(text.into_bytes()))?;
+        let frames: Vec<_> = machine
+            .courses
+            .iter()
+            .map(|c| json!({"name": c.name, "frames": c.frames.len(), "seconds": c.seconds, "looped": c.looped}))
+            .collect();
+        self.plan.report = Some(json!({
+            "parts": machine.blocks.iter().map(|b| &b.name).collect::<Vec<_>>(),
+            "size": machine.size,
+            "clips": frames,
+        }));
+        let now = Trace {
+            format: 1,
+            source: crate::filename(file),
+            settings,
+            records: self.records(),
+            props: Some(rows),
+            ..Trace::default()
+        };
+        let before = before.filter(|_| again).map(digest);
+        self.job.add(
+            false,
+            trace,
+            before.as_deref(),
+            Some(serde_json::to_vec_pretty(&now)?),
+        )
+    }
+
+    /// 这次写进资源包的记录，下次重新导入时据此替换。
+    fn records(&self) -> BTreeMap<String, Vec<String>> {
+        let mut records: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for row in &self.plan.mapping {
+            let kind = match row["kind"].as_str() {
+                Some("animation") => "skeleton_anim",
+                Some(kind @ ("mesh" | "material" | "texture" | "skeleton" | "body")) => kind,
+                _ => continue,
+            };
+            let list = records.entry(kind.to_owned()).or_default();
+            list.push(row["to"].as_str().unwrap_or_default().to_owned());
+        }
+        records
     }
 
     /// 修改动作表里已有的动作，或用现有动画新建动作。
@@ -555,10 +634,14 @@ impl Work<'_> {
     }
 
     /// 每种材质转出一张贴图和一个材质，返回材质名。
-    fn paints(&mut self, name: &str, model: &Model) -> Result<Vec<Option<String>>> {
-        let used: BTreeSet<_> = model.pieces.iter().map(|p| p.paint).collect();
-        let mut out = vec![None; model.paints.len()];
-        for (i, paint) in model.paints.iter().enumerate() {
+    fn paints(
+        &mut self,
+        name: &str,
+        paints: &[Paint],
+        used: &BTreeSet<usize>,
+    ) -> Result<Vec<Option<String>>> {
+        let mut out = vec![None; paints.len()];
+        for (i, paint) in paints.iter().enumerate() {
             if !used.contains(&i) {
                 continue;
             }
@@ -829,6 +912,8 @@ impl Work<'_> {
         let rides = table
             .blocks
             .into_iter()
+            // 名称要写进 Lua 文件，奇怪的名字不复制
+            .filter(|b| slug(&b.name) == b.name)
             .filter(|b| b.name.starts_with("ride_") || b.name.starts_with("lancer_ride_"));
         let rides: Vec<_> = rides.collect();
         // 只复制用到的帧，有的骑乘动作取自几万帧的公用动画
@@ -1028,7 +1113,7 @@ impl Card<'_> {
             writeln!(out, "\trace = {race},")?;
         }
         if let Some(mount) = self.mount {
-            writeln!(out, "\tmount = \"{mount}\",")?;
+            writeln!(out, "\tmount = \"{}\",", quoted(mount))?;
         }
         for (label, map) in [("uses", self.uses), ("riders", self.riders)] {
             if map.is_empty() {
@@ -1036,7 +1121,8 @@ impl Card<'_> {
             }
             writeln!(out, "\t{label} = {{")?;
             for (key, value) in map {
-                writeln!(out, "\t\t[\"{}\"] = \"{value}\",", quoted(key))?;
+                let (key, value) = (quoted(key), quoted(value));
+                writeln!(out, "\t\t[\"{key}\"] = \"{value}\",")?;
             }
             out.push_str("\t},\n");
         }
@@ -1095,7 +1181,7 @@ impl Card<'_> {
 }
 
 /// 放进 Lua 字符串。来源文件里的名称可以含有任意字符。
-fn quoted(text: &str) -> String {
+pub(super) fn quoted(text: &str) -> String {
     let mut out = String::new();
     for c in text.chars() {
         match c {
@@ -1108,7 +1194,7 @@ fn quoted(text: &str) -> String {
 }
 
 impl Trace {
-    fn has(&self, kind: &str, name: &str) -> bool {
+    pub(super) fn has(&self, kind: &str, name: &str) -> bool {
         let names = self.records.get(kind).into_iter().flatten();
         names.clone().any(|n| n.eq_ignore_ascii_case(name))
     }

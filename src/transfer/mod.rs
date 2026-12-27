@@ -10,6 +10,7 @@ mod clipboard;
 mod copy;
 mod journal;
 mod local;
+mod machine;
 mod model;
 mod obj;
 mod shape;

@@ -7,12 +7,14 @@
 mod fbx;
 mod gltf;
 mod model;
+mod parts;
 mod smd;
 
 use anyhow::{Context, Result, bail, ensure};
 use glam::{DMat4, DVec3};
 pub(crate) use model::{Model, Motion, Piece};
 pub use model::{Options, Report, Track};
+pub(crate) use parts::{Course, Machine, Place};
 use std::path::{Component, Path, PathBuf};
 
 /// 引擎能容纳的骨骼数。WSE2 1.1.1.8 起为 64，原版战团为 32。
@@ -106,8 +108,29 @@ fn beside(model: &Path, name: &str) -> Option<PathBuf> {
     inside(Path::new(&name)).or_else(|| inside(Path::new(last)))
 }
 
-/// 帧数和节点数的乘积上限，超过时占用的内存过多。
-const POSES: usize = 20_000_000;
+/// 整个文件最多取样多少个节点姿势，每个占 128 字节。
+struct Budget(usize);
+
+impl Budget {
+    fn new() -> Self {
+        Self(4_000_000)
+    }
+
+    /// 含首尾两端的取样时刻。间隔略作调整，让最后一帧正好落在结尾，循环动画才接得上。
+    fn samples(
+        &mut self,
+        seconds: f64,
+        fps: f64,
+        nodes: usize,
+    ) -> Result<impl Iterator<Item = f64> + use<>> {
+        ensure!((0. ..3600.).contains(&seconds), "动画的时长无效");
+        let count = (seconds * fps).round().max(1.) as usize;
+        let poses = (count + 1).saturating_mul(nodes);
+        let left = self.0.checked_sub(poses);
+        self.0 = left.context("动画总长过长，请降低 fps 或拆成几个文件")?;
+        Ok((0..=count).map(move |i| seconds * i as f64 / count as f64))
+    }
+}
 
 impl Scene {
     pub fn open(file: &Path, fps: f64) -> Result<Self> {
@@ -169,15 +192,4 @@ impl Scene {
     pub fn rest(&self) -> Vec<DMat4> {
         self.world(&self.nodes.iter().map(|n| n.local).collect::<Vec<_>>())
     }
-}
-
-/// 含首尾两端的取样时刻。间隔略作调整，让最后一帧正好落在结尾，循环动画才接得上。
-fn samples(seconds: f64, fps: f64, nodes: usize) -> Result<impl Iterator<Item = f64>> {
-    ensure!((0. ..3600.).contains(&seconds), "动画的时长无效");
-    let count = (seconds * fps).round().max(1.) as usize;
-    ensure!(
-        count.saturating_mul(nodes) <= POSES,
-        "动画过长，请降低 fps 或拆成几段"
-    );
-    Ok((0..=count).map(move |i| seconds * i as f64 / count as f64))
 }

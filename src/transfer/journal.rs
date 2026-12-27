@@ -67,11 +67,17 @@ fn hash(v: &Option<Vec<u8>>) -> Option<String> {
 fn relative(name: &str) -> Result<()> {
     if matches!(
         name,
-        "module.ini" | "actions.txt" | "skins.txt" | "item_kinds1.txt" | "Data/skeleton_bodies.xml"
+        "module.ini"
+            | "actions.txt"
+            | "skins.txt"
+            | "item_kinds1.txt"
+            | "scene_props.txt"
+            | "Data/skeleton_bodies.xml"
     ) {
         return Ok(());
     }
-    if let Some(file) = name.strip_prefix("lua/creatures/") {
+    let script = name.strip_prefix("lua/creatures/");
+    if let Some(file) = script.or_else(|| name.strip_prefix("lua/machines/")) {
         ensure!(
             file.strip_suffix(".lua")
                 .or_else(|| file.strip_suffix(".json"))

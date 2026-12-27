@@ -43,6 +43,41 @@ impl Default for Options {
     }
 }
 
+impl Options {
+    /// 只留下选中的动画。
+    pub(super) fn choose(&self, scene: &mut Scene) -> Result<()> {
+        let known: Vec<_> = scene.takes.iter().map(|t| t.name.clone()).collect();
+        for name in &self.clips {
+            ensure!(
+                known.contains(name),
+                "没有动画 {name}，文件里有 {}",
+                known.join("、")
+            );
+        }
+        if !self.clips.is_empty() {
+            scene.takes.retain(|t| self.clips.contains(&t.name));
+        }
+        Ok(())
+    }
+
+    pub(super) fn basis(&self, scene: &Scene) -> DMat4 {
+        DMat4::from_rotation_z(self.turn.to_radians()) * scene.basis
+    }
+
+    /// 由原来的高度算出倍率。
+    pub(super) fn factor(&self, height: f64) -> Result<f64> {
+        let scale = match (self.height, self.scale) {
+            (Some(wanted), _) => {
+                ensure!(height > 0., "模型没有高度，请改用 scale");
+                wanted / height
+            }
+            (None, scale) => scale.unwrap_or(1.),
+        };
+        ensure!(scale.is_finite() && scale > 0., "大小倍率必须大于 0");
+        Ok(scale)
+    }
+}
+
 /// 一段动画的长度和换算误差。
 #[derive(Serialize, Clone, Debug)]
 pub struct Track {
@@ -115,13 +150,13 @@ pub(crate) struct Model {
 
 /// 去掉缩放和切变后的朝向、位置与体积缩放。镜像的骨骼翻转局部 X 轴，初始姿势和动画用同一规则。
 #[derive(Clone, Copy)]
-struct Frame {
-    turn: DQuat,
-    at: DVec3,
+pub(super) struct Frame {
+    pub turn: DQuat,
+    pub at: DVec3,
     size: f64,
 }
 
-fn frame(m: &DMat4) -> Frame {
+pub(super) fn frame(m: &DMat4) -> Frame {
     let linear = DMat3::from_mat4(*m);
     let volume = linear.determinant();
     let y = linear.y_axis.normalize_or(DVec3::Y);
@@ -133,9 +168,9 @@ fn frame(m: &DMat4) -> Frame {
     }
 }
 
-struct Joints {
+pub(super) struct Joints {
     /// 节点编号，父关节在前。None 是补上的静止根。
-    nodes: Vec<Option<usize>>,
+    pub nodes: Vec<Option<usize>>,
     parents: Vec<Option<usize>>,
     /// 节点编号到关节编号，没有关节的节点归最近的祖先。
     owner: Vec<Option<usize>>,
@@ -169,7 +204,7 @@ fn moving(scene: &Scene) -> BTreeSet<usize> {
     joints
 }
 
-fn hierarchy(scene: &Scene) -> Result<Joints> {
+pub(super) fn hierarchy(scene: &Scene) -> Result<Joints> {
     let chosen = moving(scene);
     ensure!(
         !chosen.is_empty(),
@@ -250,7 +285,7 @@ fn hierarchy(scene: &Scene) -> Result<Joints> {
 }
 
 /// 各关节绑定时的变换。蒙皮的逆矩阵决定绑定姿势，其余关节按默认姿势跟随父关节。
-fn bind(scene: &Scene, joints: &Joints, world: &[DMat4]) -> Vec<DMat4> {
+pub(super) fn bind(scene: &Scene, joints: &Joints, world: &[DMat4]) -> Vec<DMat4> {
     let mut known = vec![None; scene.nodes.len()];
     for skin in &scene.skins {
         // 蒙皮空间与场景可以差一个整体旋转或缩放，用最靠近根的关节对齐
@@ -282,18 +317,18 @@ fn bind(scene: &Scene, joints: &Joints, world: &[DMat4]) -> Vec<DMat4> {
 }
 
 type Links = Vec<(usize, f64)>;
-struct Skinned {
-    paint: usize,
-    points: Vec<DVec3>,
-    normals: Vec<DVec3>,
-    uv: Vec<[f32; 2]>,
-    links: Vec<Links>,
-    faces: Vec<[u32; 3]>,
+pub(super) struct Skinned {
+    pub paint: usize,
+    pub points: Vec<DVec3>,
+    pub normals: Vec<DVec3>,
+    pub uv: Vec<[f32; 2]>,
+    pub links: Vec<Links>,
+    pub faces: Vec<[u32; 3]>,
     shapes: Vec<(Vec<DVec3>, Vec<DVec3>)>,
 }
 
 /// 把网格摆到绑定姿势，权重改指向关节编号。
-fn skinned(
+pub(super) fn skinned(
     scene: &Scene,
     part: &Part,
     joints: &Joints,
@@ -689,7 +724,7 @@ impl Probe {
     }
 }
 
-fn label(name: &str, used: &mut BTreeSet<String>) -> String {
+pub(super) fn label(name: &str, used: &mut BTreeSet<String>) -> String {
     let plain = name.trim().rsplit([':', '|']).next().unwrap_or(name);
     let clean: String = plain
         .chars()
@@ -717,19 +752,8 @@ fn label(name: &str, used: &mut BTreeSet<String>) -> String {
 
 impl Model {
     pub fn new(mut scene: Scene, opt: &Options) -> Result<Self> {
-        if !opt.clips.is_empty() {
-            let known: Vec<_> = scene.takes.iter().map(|t| t.name.clone()).collect();
-            for name in &opt.clips {
-                ensure!(
-                    known.contains(name),
-                    "没有动画 {name}，文件里有 {}",
-                    known.join("、")
-                );
-            }
-            scene.takes.retain(|t| opt.clips.contains(&t.name));
-        }
-        let turn = DMat4::from_rotation_z(opt.turn.to_radians());
-        let basis = turn * scene.basis;
+        opt.choose(&mut scene)?;
+        let basis = opt.basis(&scene);
         let world: Vec<_> = scene.rest().iter().map(|m| basis * *m).collect();
         let joints = hierarchy(&scene)?;
         let rest = bind(&scene, &joints, &world);
@@ -748,14 +772,7 @@ impl Model {
         let low = points().copied().reduce(DVec3::min).unwrap_or_default();
         let high = points().copied().reduce(DVec3::max).unwrap_or_default();
         let extent = high - low;
-        let scale = match (opt.height, opt.scale) {
-            (Some(height), _) => {
-                ensure!(extent.z > 0., "模型没有高度，请改用 scale");
-                height / extent.z
-            }
-            (None, scale) => scale.unwrap_or(1.),
-        };
-        ensure!(scale.is_finite() && scale > 0., "大小倍率必须大于 0");
+        let scale = opt.factor(extent.z)?;
         report.scale = scale;
         report.size = (extent * scale).to_array();
 
