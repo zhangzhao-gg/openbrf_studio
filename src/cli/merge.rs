@@ -8,10 +8,10 @@ use anyhow::{Context, Result, ensure};
 use clap::Args;
 use openbrf_studio::{
     Catalog,
-    transfer::{Merge as Wanted, Op, Pack as Info, Plan, Request, new_module, new_pack, transfer},
+    transfer::{Merge as Wanted, Op, Pack as Info, Plan, Request, new_module, transfer},
 };
 use serde_json::{Value, json};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[derive(Args)]
 pub struct Merge {
@@ -35,56 +35,9 @@ pub struct Merge {
     pub(super) apply: Option<String>,
 }
 
-fn info(folder: &Path) -> Result<Option<Info>> {
-    let path = folder.join("pack.json");
-    if !path.is_file() {
-        return Ok(None);
-    }
-    let pack: Info = serde_json::from_slice(&std::fs::read(path)?).context("pack.json 格式不对")?;
-    ensure!(pack.format == 1, "不认识的内容包版本 {}", pack.format);
-    Ok(Some(pack))
-}
-
-/// 资源包名只用英文、数字、横线和下划线。
-fn slug(text: &str) -> String {
-    let keep = |c: char| {
-        if c.is_ascii_alphanumeric() || "-_".contains(c) {
-            c
-        } else {
-            '_'
-        }
-    };
-    let name: String = text.chars().map(keep).collect();
-    let name = name.trim_matches('_').to_ascii_lowercase();
-    if name.is_empty() {
-        "merged".into()
-    } else {
-        name
-    }
-}
-
-fn request(
-    c: &Catalog,
-    from: &Path,
-    game: Option<&Path>,
-    archive: String,
-    wanted: Wanted,
-) -> Request {
-    let known = c.summary.archives.iter();
-    let known = known.clone().any(|a| a.editable && a.file == archive);
-    Request {
-        create: !known,
-        archive,
-        source: Some(from.to_owned()),
-        source_game: game.map(Path::to_owned),
-        merge: Some(wanted),
-        ..Request::new(Op::Merge)
-    }
-}
-
 impl Merge {
     pub fn run(&self, c: &Catalog) -> Result<Plan> {
-        let pack = info(&self.from)?;
+        let pack = Info::read(&self.from)?;
         let name = match &pack {
             Some(pack) => pack.name.clone(),
             None => {
@@ -98,14 +51,21 @@ impl Merge {
             (items, troops) = (pack.items, pack.troops);
         }
         let archive = self.archive.clone();
-        let archive = archive.unwrap_or_else(|| format!("merged_{}.brf", slug(&name)));
+        let archive = archive.unwrap_or_else(|| Wanted::archive(&name));
         let wanted = Wanted {
             items,
             troops,
             replace: self.replace,
             label: Some(name),
         };
-        let request = request(c, &self.from, None, archive, wanted);
+        let mut archives = c.summary.archives.iter();
+        let request = Request {
+            create: !archives.any(|a| a.editable && a.file == archive),
+            archive,
+            source: Some(self.from.clone()),
+            merge: Some(wanted),
+            ..Request::new(Op::Merge)
+        };
         transfer(c, &request, self.apply.as_deref())
     }
 }
@@ -137,13 +97,6 @@ impl Pack {
             !(self.items.is_empty() && self.troops.is_empty()),
             "请用 --item 或 --troop 选择内容"
         );
-        ensure!(!self.out.exists(), "{} 已存在", self.out.display());
-        let parent = self.out.parent().filter(|p| !p.as_os_str().is_empty());
-        let parent = parent.unwrap_or(Path::new("."));
-        // 全部完成后才出现在指定位置
-        let stage = tempfile::tempdir_in(parent)?;
-        let folder = stage.path().join("pack");
-        let (root, game) = c.directories();
         let ids = |list: &[String], find: &dyn Fn(&str) -> Result<String>| {
             list.iter().map(|q| find(q)).collect::<Result<Vec<_>>>()
         };
@@ -160,24 +113,7 @@ impl Pack {
                 Ok(c.roster.troops[c.roster.troop_id(q)?].id.clone())
             })?,
         };
-        new_pack(&folder, &pack)?;
-        let target = Catalog::open_explicit(&folder, game)?;
-        let wanted = Wanted {
-            items: pack.items.clone(),
-            troops: pack.troops.clone(),
-            replace: false,
-            label: Some(pack.name.clone()),
-        };
-        let archive = format!("{}.brf", slug(&pack.name));
-        let request = request(&target, root, game, archive, wanted);
-        let plan = transfer(&target, &request, None)?;
-        let done = transfer(&target, &request, Some(&plan.token))?;
-        // 打包过程的撤销记录对使用者没有用
-        let history = folder.join("Resource/.openbrf-studio");
-        if history.is_dir() {
-            std::fs::rename(&history, stage.path().join("history"))?;
-        }
-        std::fs::rename(&folder, &self.out)?;
+        let done = pack.write(c, &self.out)?;
         Ok(
             json!({"path": self.out, "pack": pack, "warnings": done.warnings, "mapping": done.mapping}),
         )

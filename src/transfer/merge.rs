@@ -47,6 +47,78 @@ pub struct Pack {
     pub troops: Vec<String>,
 }
 
+impl Merge {
+    /// 默认存放模型的资源包名，只用英文、数字、横线和下划线。
+    pub fn archive(label: &str) -> String {
+        format!("merged_{}.brf", slug(label))
+    }
+}
+
+fn slug(text: &str) -> String {
+    let keep = |c: char| {
+        if c.is_ascii_alphanumeric() || "-_".contains(c) {
+            c.to_ascii_lowercase()
+        } else {
+            '_'
+        }
+    };
+    let name: String = text.chars().map(keep).collect();
+    match name.trim_matches('_') {
+        "" => "merged".into(),
+        name => name.to_owned(),
+    }
+}
+
+impl Pack {
+    /// 文件夹里的说明，不是内容包时为空。
+    pub fn read(folder: &std::path::Path) -> Result<Option<Self>> {
+        let path = folder.join("pack.json");
+        if !path.is_file() {
+            return Ok(None);
+        }
+        let pack: Self = serde_json::from_slice(&fs::read(path)?).context("pack.json 格式不对")?;
+        ensure!(pack.format == 1, "不认识的内容包版本 {}", pack.format);
+        Ok(Some(pack))
+    }
+
+    /// 把列出的物品和兵种连同用到的文件写成一个新文件夹，全部完成后才出现在 `out`。
+    pub fn write(&self, c: &Catalog, out: &std::path::Path) -> Result<Plan> {
+        ensure!(
+            !(self.items.is_empty() && self.troops.is_empty()),
+            "请选择内容"
+        );
+        ensure!(!out.exists(), "{} 已存在", out.display());
+        let parent = out.parent().filter(|p| !p.as_os_str().is_empty());
+        let stage = tempfile::tempdir_in(parent.unwrap_or(std::path::Path::new(".")))?;
+        let folder = stage.path().join("pack");
+        new_pack(&folder, self)?;
+        let (root, game) = c.directories();
+        let target = Catalog::open_explicit(&folder, game)?;
+        let request = Request {
+            create: true,
+            archive: format!("{}.brf", slug(&self.name)),
+            source: Some(root.to_owned()),
+            source_game: game.map(Into::into),
+            merge: Some(Merge {
+                items: self.items.clone(),
+                troops: self.troops.clone(),
+                replace: false,
+                label: Some(self.name.clone()),
+            }),
+            ..Request::new(Op::Merge)
+        };
+        let plan = transfer(&target, &request, None)?;
+        let done = transfer(&target, &request, Some(&plan.token))?;
+        // 打包过程的撤销记录对使用者没有用
+        let history = folder.join("Resource/.openbrf-studio");
+        if history.is_dir() {
+            fs::rename(&history, stage.path().join("history"))?;
+        }
+        fs::rename(&folder, out)?;
+        Ok(done)
+    }
+}
+
 /// 内容包名到「来源编号 → 目标编号」。
 type Ledger = BTreeMap<String, BTreeMap<String, String>>;
 
@@ -525,7 +597,7 @@ fn vacant(
 }
 
 /// 建一个空的内容包文件夹，之后把物品和兵种合并进去。
-pub fn new_pack(folder: &std::path::Path, info: &Pack) -> Result<()> {
+fn new_pack(folder: &std::path::Path, info: &Pack) -> Result<()> {
     ensure!(!folder.exists(), "{} 已存在", folder.display());
     fs::create_dir_all(folder.join("Resource"))?;
     fs::create_dir(folder.join("Textures"))?;
