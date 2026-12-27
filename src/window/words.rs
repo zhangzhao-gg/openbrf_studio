@@ -739,4 +739,8 @@ pub struct Timeline {
     pub remove_event: fn(&str) -> String,
     pub whole: fn(&str, i32, i32) -> String,
     pub shared: fn(usize) -> String,
+    pub fresh: &'static str,
+    pub fresh_empty: &'static str,
+    pub fresh_hint: &'static str,
+    pub taken: fn(&str) -> String,
 }

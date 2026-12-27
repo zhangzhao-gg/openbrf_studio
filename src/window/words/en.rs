@@ -729,5 +729,9 @@ pub const WORDS: Words = Words {
                 count(n, "action", "actions")
             )
         },
+        fresh: "Save as new action",
+        fresh_empty: "Empty changes this action",
+        fresh_hint: "Makes a new action from this range, for example fox_bite. The original action stays the same. Use lowercase letters, digits and underscores.",
+        taken: |name| format!("The action {name} already exists. Choose another name."),
     },
 };

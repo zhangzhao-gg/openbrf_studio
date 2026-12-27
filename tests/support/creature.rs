@@ -563,6 +563,48 @@ pub(super) fn an_action_is_cut_on_the_timeline(corpus: &Path) {
     assert!(copy.files() == original, "撤销后与原文件逐字节相同");
 }
 
+/// 从一段动画里截出攻击动作，原来的动作不变。
+pub(super) fn a_range_becomes_a_new_action(corpus: &Path) {
+    let Some(file) = rig("Fox.glb") else { return };
+    let copy = Copy::new(corpus);
+    let (mut app, pictures) = open(&copy.root, None);
+    import(&mut app, &file);
+    let before = copy.open();
+    app.press("label:动作").unwrap();
+    app.press("role:option >> text:fox_survey").unwrap();
+    app.press("text:编辑动作").unwrap();
+    app.wait_for("id:cut >> text:/fox_survey/").unwrap();
+    for (label, value) in [("起始帧", "10"), ("结束帧", "30"), ("时长（秒）", "0.6")] {
+        app.clear(&format!("id:cut >> label:{label}")).unwrap();
+        app.type_text(&format!("id:cut >> label:{label}"), value)
+            .unwrap();
+    }
+    // 已有的名称不会被覆盖
+    app.type_text("id:cut >> label:存成新动作", "fox_run")
+        .unwrap();
+    app.press("id:cut >> text:预览变更").unwrap();
+    app.wait_for("text:/已经有动作 fox_run/").unwrap();
+    app.press("text:关闭").unwrap();
+    app.clear("id:cut >> label:存成新动作").unwrap();
+    app.type_text("id:cut >> label:存成新动作", "Fox_bite")
+        .unwrap();
+    pictures.take(&mut app, "new-action");
+    app.press("id:cut >> text:预览变更").unwrap();
+    confirm(&mut app);
+
+    let after = copy.open();
+    let bite = action(&after, "fox_bite");
+    assert_eq!((bite.start, bite.end, bite.seconds), (10, 30, 0.6));
+    assert!(!bite.cyclic(), "攻击只播一遍");
+    let (old, new) = (action(&before, "fox_survey"), action(&after, "fox_survey"));
+    assert_eq!(
+        (new.start, new.end, new.seconds, new.flags),
+        (old.start, old.end, old.seconds, old.flags)
+    );
+    let card = fs::read_to_string(copy.root.join("lua/creatures/fox.lua")).unwrap();
+    assert!(card.contains(r#"["attack"] = "fox_bite""#), "{card}");
+}
+
 /// 动作表里原有的动作只改自己的一行。语料的动作用到本体的动画，需要 WARBAND_DIR。
 pub(super) fn a_module_action_changes_only_its_row(corpus: &Path) {
     let copy = Copy::new(corpus);

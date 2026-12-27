@@ -675,5 +675,9 @@ pub const WORDS: Words = Words {
         remove_event: |name| format!("删除事件 {name}"),
         whole: |whole, low, high| format!("{whole}　第 {low} 到 {high} 帧"),
         shared: |n| format!("这段动画还被 {n} 个动作使用，它们不受影响。"),
+        fresh: "存成新动作",
+        fresh_empty: "不填就改当前动作",
+        fresh_hint: "用这段区间新建一个动作，例如 fox_bite。原来的动作保持不变。名称只用小写英文、数字和下划线。",
+        taken: |name| format!("已经有动作 {name}，请换一个名称。"),
     },
 };

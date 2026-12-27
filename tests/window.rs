@@ -816,6 +816,7 @@ fn main() {
         ("mount", a_model_becomes_a_race_and_a_mount),
         ("drop", dropped_files_open_the_matching_import),
         ("timeline", an_action_is_cut_on_the_timeline),
+        ("new_action", a_range_becomes_a_new_action),
         ("module_action", a_module_action_changes_only_its_row),
         ("capsules", hit_capsules_are_edited_and_written),
         (

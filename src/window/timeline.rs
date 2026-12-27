@@ -6,6 +6,7 @@
  */
 use super::{
     action_items, creature,
+    dialogs::Dialog,
     filter::Page,
     model::{Library, Model},
     transfer,
@@ -29,6 +30,8 @@ pub struct Edit {
     pub blend: Option<u8>,
     pub sounds: [Option<f64>; 2],
     pub events: Vec<Event>,
+    /// 存成另一个动作时它的名称，空的表示改这个动作自己。
+    pub fresh: String,
 }
 
 /// 一个动作变体，和还没有写入的修改。
@@ -80,6 +83,7 @@ impl Cut {
             blend: row.blend(),
             sounds: [sounds.next(), sounds.next()],
             events: saved.map_or(vec![], |a| a.events.clone()),
+            fresh: String::new(),
         };
         Some(Self {
             action: action.to_owned(),
@@ -117,12 +121,29 @@ impl Cut {
     /// 写出全部内容。重新导入时没有原来的一行可以沿用。
     fn whole(&self, act: Act) -> Act {
         let edit = &self.edit;
+        // 走和跑没有指定时长时，步子跟着移动速度，只改事件和声音不应当变成固定时长
+        let same = (self.known.start, self.known.end) == (edit.start, edit.end);
+        let timed = !same || (self.known.seconds - edit.seconds).abs() > 1e-6;
         Act {
-            seconds: Some(edit.seconds),
+            seconds: act
+                .seconds
+                .or(Some(edit.seconds))
+                .filter(|_| timed || act.seconds.is_some()),
             cyclic: Some(edit.cyclic),
             blend: edit.blend,
             sounds: Some(edit.sounds.into_iter().flatten().collect()),
             ..self.act(act)
+        }
+    }
+
+    /// 用这段区间新建动作。是否循环由新动作的用途决定，除非改过。
+    fn another(&self, base: Act) -> Act {
+        let edit = &self.edit;
+        Act {
+            name: edit.fresh.clone(),
+            seconds: Some(edit.seconds),
+            cyclic: (self.known.cyclic != edit.cyclic).then_some(edit.cyclic),
+            ..self.whole(base)
         }
     }
 
@@ -175,6 +196,18 @@ fn propose(model: Model) {
     let Some(cut) = untracked(|| model.cut.get()) else {
         return;
     };
+    let fresh = cut.edit.fresh.clone();
+    let full = |fresh: &str| match &cut.creature {
+        Some(creature) => creature::full_name(creature, fresh),
+        None => fresh.to_owned(),
+    };
+    let known = |c: &Library| c.roster.actions.iter().any(|a| a.name == full(&fresh));
+    if !fresh.is_empty() && model.current().is_some_and(|c| known(&c)) {
+        let text = (tr().timeline.taken)(&full(&fresh));
+        return model
+            .dialog
+            .set(Some(Dialog::notice(tr().timeline.fresh, text)));
+    }
     let Some(name) = cut.creature.clone() else {
         let act = Act {
             name: cut.action.clone(),
@@ -184,7 +217,14 @@ fn propose(model: Model) {
         };
         let request = Request {
             import: Some(Import {
-                actions: Some(vec![cut.act(act)]),
+                actions: Some(vec![if fresh.is_empty() {
+                    cut.act(act)
+                } else {
+                    Act {
+                        cyclic: Some(cut.edit.cyclic),
+                        ..cut.another(act)
+                    }
+                }]),
                 ..Import::default()
             }),
             ..Request::new(Op::Acts)
@@ -193,9 +233,23 @@ fn propose(model: Model) {
     };
     creature::revise(model, &name.clone(), move |settings| {
         let label = |a: &Act| creature::full_name(&name, &a.name) == cut.action;
-        let mut acts = settings.actions.iter_mut().flatten();
-        if let Some(act) = acts.find(|a| label(a)) {
-            *act = cut.whole(act.clone());
+        let Some(acts) = &mut settings.actions else {
+            return;
+        };
+        let Some(at) = acts.iter().position(label) else {
+            return;
+        };
+        if cut.edit.fresh.is_empty() {
+            acts[at] = cut.whole(acts[at].clone());
+        } else {
+            let base = Act {
+                name: String::new(),
+                flags: 0,
+                master: None,
+                sequence: 0,
+                ..acts[at].clone()
+            };
+            acts.push(cut.another(base));
         }
     });
 }
@@ -578,6 +632,29 @@ fn editor(model: Model) -> View {
             },
             move || events(model),
         ))
+        .child(
+            row()
+                .flex_row()
+                .items_center()
+                .gap(px(8.))
+                .child(muted(words.fresh))
+                .child(
+                    row().w(px(180.)).child(
+                        text_entry(words.fresh, words.fresh_empty)
+                            .value(move || {
+                                model.cut.with(|c| {
+                                    c.as_ref().map_or(String::new(), |c| c.edit.fresh.clone())
+                                })
+                            })
+                            .on_change(move |next: &str| {
+                                let plain = |c: &char| c.is_ascii_alphanumeric() || *c == '_';
+                                let name: String = next.chars().filter(plain).collect();
+                                change(model, |e| e.fresh = name.to_ascii_lowercase());
+                            }),
+                    ),
+                )
+                .tooltip(hint(words.fresh_hint)),
+        )
         .child(
             row()
                 .flex_row()
