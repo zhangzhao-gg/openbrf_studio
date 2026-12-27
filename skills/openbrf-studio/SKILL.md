@@ -46,3 +46,26 @@ description: 用本机 oh-my-openbrf 检查、跨 MOD 迁移或调整《骑马�
 4. `{"op":"action","source":"/source/mod","archive":"motions.brf","create":true,"pick":{"actions":[12]}}` 迁移动作和动画，编号来自来源的 `list actions`。目标同名动作原位替换，新动作加在 actions.txt 末尾。提醒用户同步 `module_animations.py`，否则下次编译会覆盖。
 5. 同 MOD 可用 `new` 新建包、`save_as` 另存、`duplicate` 复制副本、`rename` 改名、`delete` 删除记录。`dds`、`obj` 和 `smd` 用 `file` 指定外部文件，静态 OBJ 另传 `name` 和已有 `material`。`material` 新建材质，`update` 指定 `pick.materials` 更新一条，完整提供 `shader`、`flags`、`specular` 四个数、`maps` 五个通道（底色 A、底色 B、法线、环境、高光，空槽用 `none`）。
 6. oh-my-openbrf 仅迁移资源和动作。**只有用户明确要求新增定义时**，另行检查目标项目的构建方式、同类物品与兵种示例。若有 Module System，在 `module_items.py` 按映射后的实际模型名保留常规、背负、飞行等角色，分配唯一 ID。需要兵种时再在 `module_troops.py` 引用目标物品 ID，保留用户要求的装备备选和重复项，核对阵营、属性、升级关系。遵循项目构建流程并重新预览。不要照搬来源数字编号，不擅自覆盖生成的文本表。
+
+## 导入带骨骼的模型，合并物品和兵种
+
+导入 GLB、glTF、FBX 或 SMD，不需要原版骨架：
+
+```sh
+openbrf-studio --module "$MOD" --game "$GAME" --json import model.glb --name wolf --height 1.2 --race
+```
+
+1. 先看 `report`：`bones` 超过 64 时加 `--reduce`；`grips.turn` 有值时在现有 `--turn` 上再加这么多度；`grips.head`、`left_hand`、`right_hand` 为空而模型是人形时，用 `--head`、`--left-hand`、`--right-hand` 指定骨骼；每段动画的 `error_cm` 是皮肤最多偏离多少厘米，超过几厘米要告诉用户。
+2. 用途决定登记方式：怪物和人形用 `--race`，坐骑用 `--mount 现有坐骑的编号`，坦克和机关用 `--machine`，三者之一都不写时只写入资源。
+3. 切动作、加事件、调受击范围写进 `--settings` 的 JSON，格式见 [Agent 与 CLI](https://github.com/zhangzhao-gg/openbrf_studio/blob/main/docs/cli.md)。
+4. 改设置后用同一个 `--name` 加 `--replace` 重新导入，编号不变。
+
+把另一个 MOD 或内容包里的物品和兵种连同定义搬过来：
+
+```sh
+openbrf-studio --module "$TARGET" --game "$GAME" --json merge --from "$SOURCE" --item itm_x --troop trp_y
+```
+
+看 `mapping` 里的改名和 `warnings` 里没有带上的触发器，告诉用户。`pack` 生成内容包，`clone` 复制整个 MOD。目标 MOD 由模块系统编译时，重新编译会丢掉合并的内容，要提前说明。
+
+两类操作都先出计划，用户同意后在同一条命令后加 `--apply "<token>"`，可以用 `transfer` 的 `undo` 撤销。
