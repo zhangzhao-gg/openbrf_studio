@@ -32,7 +32,7 @@ Darwin)
   app="$stage/$name/$name.app"
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
   cp "$release/openbrf-studio" "$app/Contents/MacOS/"
-  cp icons/icon.icns "$app/Contents/Resources/"
+  cp icons/icon.icns LICENSE "$app/Contents/Resources/"
   cat >"$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -66,6 +66,7 @@ Linux)
   arch=$(dpkg --print-architecture)
   root="$stage/root"
   install -Dm755 "$release/openbrf-studio" "$root/usr/bin/openbrf-studio"
+  install -Dm644 LICENSE "$root/usr/share/doc/openbrf-studio/copyright"
   install -Dm644 icons/icon.png "$root/usr/share/icons/hicolor/512x512/apps/studio.openbrf.desktop.png"
   install -Dm644 /dev/stdin "$root/usr/share/applications/studio.openbrf.desktop.desktop" <<ENTRY
 [Desktop Entry]
@@ -99,7 +100,7 @@ CONTROL
   ;;
 *)
   mkdir -p "$stage/$name"
-  cp "$release/openbrf-studio.exe" "$stage/$name/"
+  cp "$release/openbrf-studio.exe" LICENSE "$stage/$name/"
   package="dist/OpenBRF-Studio-windows-x64.zip"
   powershell.exe -NoProfile -NonInteractive -Command \
     "Compress-Archive -Force -LiteralPath '$(cygpath -w "$stage/$name")' -DestinationPath '$(cygpath -w "$PWD/$package")'"
