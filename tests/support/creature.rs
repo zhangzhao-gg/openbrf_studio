@@ -1,5 +1,5 @@
 /*
- * [INPUT]: 窗口测试入口、真实 MOD 的副本和 .local/rigs 里的公开骨骼模型
+ * [INPUT]: 窗口测试入口、真实 MOD 的副本和 .local/models 里的公开骨骼模型
  * [OUTPUT]: 模型导入与替换、骨骼位置、动作区间、事件和受击范围的端到端测试
  * [POS]: 骨骼动画编辑的窗口回归，由 tests/window.rs 调用
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -20,10 +20,10 @@ use std::fs;
 /// 公开的骨骼模型，缺少时跳过。
 fn rig(name: &str) -> Option<PathBuf> {
     let file = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join(".local/rigs")
+        .join(".local/models")
         .join(name);
     if !file.is_file() {
-        println!("跳过，缺少 .local/rigs/{name}");
+        println!("跳过，缺少 .local/models/{name}");
         return None;
     }
     Some(file)

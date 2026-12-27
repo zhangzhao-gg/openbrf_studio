@@ -1,0 +1,806 @@
+/*
+ * [INPUT]: scripts/models.sh 下载的公开模型，独立计算的 facts/models.json
+ * [OUTPUT]: 导入后的骨架、蒙皮和动画与原模型一致，拒绝无法使用的模型
+ * [POS]: 外来骨架导入的端到端测试
+ * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
+ */
+#[path = "support/module.rs"]
+mod module;
+
+use glam::{DMat3, DQuat, DVec3};
+use module::{apply, changed, sample, snapshot, undo, writable};
+use openbrf_studio::{
+    Catalog,
+    transfer::{Request, transfer},
+};
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeSet,
+    fs,
+    path::{Path, PathBuf},
+};
+
+const HEIGHT: f64 = 1.8;
+
+fn model(name: &str) -> Option<PathBuf> {
+    sample(&format!("models/{name}"), "models")
+}
+
+/// 只有一个空资源表的模组。
+fn empty() -> (tempfile::TempDir, Catalog) {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("Resource")).unwrap();
+    fs::write(dir.path().join("module.ini"), "module_name = Test\n").unwrap();
+    let catalog = Catalog::open(dir.path(), None).unwrap();
+    (dir, catalog)
+}
+
+fn request(file: &Path, name: &str, settings: &Value) -> Request {
+    let archive = format!("{name}.brf");
+    serde_json::from_value(json!({
+        "op": "model", "archive": archive, "create": true, "file": file, "name": name, "import": settings
+    }))
+    .unwrap()
+}
+
+/// 导入后的模型：每个三角面顶点的静止位置和权重，与骨架、动画。
+struct Rig {
+    corners: Vec<(DVec3, Vec<(usize, f64)>)>,
+    bones: Vec<(i32, DMat3, DVec3)>,
+}
+
+impl Rig {
+    fn open(c: &Catalog, name: &str) -> Self {
+        let skeleton = format!("skel_{name}");
+        let skeleton = c
+            .skeletons
+            .iter()
+            .find(|s| s.record.name == skeleton)
+            .unwrap();
+        let bones = skeleton.record.bones.iter().map(|b| {
+            let axes = DMat3::from_cols_slice(&b.axes.map(f64::from));
+            (b.parent, axes, DVec3::from_array(b.position.map(f64::from)))
+        });
+        let mut corners = vec![];
+        for (id, mesh) in c.meshes.iter().enumerate() {
+            let own = mesh.record.name.split('.').next() == Some(name);
+            if !own {
+                continue;
+            }
+            let geo = c.geometry(id).unwrap();
+            for &i in &geo.indices {
+                let i = i as usize;
+                let point = std::array::from_fn(|k| f64::from(geo.positions[i * 3 + k]));
+                let links = (i * 4..i * 4 + 4)
+                    .map(|k| (usize::from(geo.joints[k]), f64::from(geo.weights[k])));
+                corners.push((
+                    DVec3::from_array(point),
+                    links.filter(|l| l.1 > 0.).collect(),
+                ));
+            }
+        }
+        Self {
+            corners,
+            bones: bones.collect(),
+        }
+    }
+
+    /// 每根骨骼在模型空间的朝向和位置。turns 为空时是静止姿势。
+    fn world(&self, turns: &[DQuat], shift: DVec3) -> Vec<(DMat3, DVec3)> {
+        let mut out: Vec<(DMat3, DVec3)> = vec![];
+        for (i, (parent, axes, position)) in self.bones.iter().enumerate() {
+            let turn = turns
+                .get(i)
+                .map_or(*axes, |q| DMat3::from_quat(q.normalize()));
+            out.push(match usize::try_from(*parent) {
+                Ok(p) => (out[p].0 * turn, out[p].1 + out[p].0 * *position),
+                Err(_) => (turn, *position + shift),
+            });
+        }
+        out
+    }
+
+    /// 带动皮肤的骨骼。
+    fn skinned(&self) -> BTreeSet<usize> {
+        let links = self.corners.iter().flat_map(|c| &c.1);
+        links.map(|l| l.0).collect()
+    }
+
+    fn pose(&self, turns: &[DQuat], shift: DVec3) -> Vec<DVec3> {
+        let (rest, now) = (self.world(&[], DVec3::ZERO), self.world(turns, shift));
+        let place = |(point, links): &(DVec3, Vec<(usize, f64)>)| {
+            let part = |&(b, w): &(usize, f64)| {
+                let local = rest[b].0.transpose() * (*point - rest[b].1);
+                (now[b].1 + now[b].0 * local) * w
+            };
+            links.iter().map(part).sum()
+        };
+        self.corners.iter().map(place).collect()
+    }
+}
+
+/// 表面积、散布、重心和最低、最高点，与 reference/gltf.py 的定义相同。
+fn summary(points: &[DVec3]) -> (f64, f64, DVec3, f64, f64) {
+    let faces = points.as_chunks::<3>().0.iter();
+    let faces: Vec<_> = faces
+        .map(|f| {
+            (
+                (f[1] - f[0]).cross(f[2] - f[0]).length() / 2.,
+                (f[0] + f[1] + f[2]) / 3.,
+            )
+        })
+        .collect();
+    let area: f64 = faces.iter().map(|f| f.0).sum();
+    let center = faces.iter().map(|f| f.1 * f.0).sum::<DVec3>() / area;
+    let spread = faces
+        .iter()
+        .map(|f| (f.1 - center).length_squared() * f.0)
+        .sum::<f64>();
+    let heights = points.iter().map(|p| p.z);
+    let low = heights.clone().fold(f64::MAX, f64::min);
+    let high = heights.fold(f64::MIN, f64::max);
+    (area, (spread / area).sqrt(), center, low, high)
+}
+
+fn bones(c: &Catalog, name: &str) -> Vec<String> {
+    let skeleton = format!("skel_{name}");
+    let mut all = c.skeletons.iter();
+    let skeleton = all.find(|s| s.record.name == skeleton).unwrap();
+    let names = skeleton.record.bones.iter().map(|b| b.name.clone());
+    names.collect()
+}
+
+fn same_as_the_source(name: &str, race: bool) {
+    let Some(file) = model(&format!("{name}.glb")) else {
+        return;
+    };
+    let facts: Value = serde_json::from_str(include_str!("facts/models.json")).unwrap();
+    let facts = &facts[name];
+    let settings = json!({"options": {"height": HEIGHT, "reduce": true}, "race": race});
+    // 登记成种族时骨骼要重新编号，动作不能变
+    let dir = if race {
+        let Some(dir) = writable("gekokujo") else {
+            return;
+        };
+        dir
+    } else {
+        empty().0
+    };
+    let c = Catalog::open(dir.path(), None).unwrap();
+    let plan = json!(apply(&c, &request(&file, "it", &settings)).unwrap());
+    let c = Catalog::open(dir.path(), None).unwrap();
+    let rig = Rig::open(&c, "it");
+    assert_eq!(
+        rig.corners.len() as u64,
+        3 * facts["triangles"].as_u64().unwrap()
+    );
+
+    let rest = summary(&rig.pose(&[], DVec3::ZERO));
+    let near = |what: &str, actual: f64, want: &Value, slack: f64| {
+        let want = want.as_f64().unwrap() * HEIGHT;
+        assert!(
+            (actual - want).abs() <= slack,
+            "{name} {what}：{actual:.4} 应为 {want:.4}，允许 {slack:.4}"
+        );
+    };
+    near("静止散布", rest.1, &facts["rest"]["spread"], 0.001);
+    assert!(
+        (rest.4 - rest.3 - HEIGHT).abs() < 0.001,
+        "{name} 高度 {}",
+        rest.4 - rest.3
+    );
+
+    let report = &plan["report"]["clips"];
+    for (number, (clip, want)) in facts["clips"].as_object().unwrap().iter().enumerate() {
+        let track = report
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == **clip);
+        let track = track.unwrap_or(&report[number]);
+        // 换算损失由导入报告给出。参照值证明实际偏差没有超过它。
+        let slack = track["error_cm"].as_f64().unwrap() / 100. + 0.002;
+        let id = c.animations.iter().position(|a| {
+            let wanted = clip
+                .to_lowercase()
+                .replace(|x: char| !x.is_ascii_alphanumeric(), "_");
+            a.record.name == format!("it_{wanted}")
+                || clip == "0" && a.record.name.starts_with("it_")
+        });
+        let data = c
+            .clip(id.unwrap_or_else(|| panic!("{name} 没有动画 {clip}")))
+            .unwrap();
+        assert_eq!(
+            data.translation.len() as u64,
+            want["frames"].as_u64().unwrap() + 1,
+            "{name} {clip} 帧数"
+        );
+        for row in want["poses"].as_array().unwrap() {
+            let frame = row[0].as_u64().unwrap() as usize;
+            let turns: Vec<_> = data
+                .rotations
+                .iter()
+                .map(|t| DQuat::from_array(t[frame].1.map(f64::from)))
+                .collect();
+            let shift = DVec3::from_array(data.translation[frame].1.map(f64::from));
+            let now = summary(&rig.pose(&turns, shift));
+            let what = |part: &str| format!("{clip} 第 {frame} 帧{part}");
+            near(&what("散布"), now.1, &row[2], slack);
+            for axis in 0..3 {
+                near(
+                    &what("重心"),
+                    now.2[axis] - rest.2[axis],
+                    &row[3 + axis],
+                    slack,
+                );
+            }
+            near(&what("最低点"), now.3 - rest.3, &row[6], slack);
+            near(&what("最高点"), now.4 - rest.3, &row[7], slack);
+        }
+    }
+}
+
+macro_rules! models {
+    ($($test:ident: $name:literal),+ $(,)?) => {$(
+        #[test]
+        fn $test() {
+            same_as_the_source($name, false);
+            same_as_the_source($name, true);
+        }
+    )+};
+}
+models! {
+    a_quadruped_moves_like_the_source: "Fox",
+    a_skinned_human_moves_like_the_source: "CesiumMan",
+    hard_parts_on_bones_move_like_the_source: "BrainStem",
+    a_robot_with_shapes_moves_like_the_source: "RobotExpressive",
+    a_soldier_moves_like_the_source: "Soldier",
+    a_model_with_too_many_bones_moves_like_the_source: "Xbot",
+}
+
+/// 动作表里每个动作的名称，和第一个变体用的动画、起止帧。
+fn actions(root: &Path) -> Vec<(String, Vec<String>)> {
+    let text = fs::read_to_string(root.join("actions.txt")).unwrap();
+    let mut lines = text.lines().skip(1);
+    let mut out = vec![];
+    while let Some(head) = lines.next() {
+        let words: Vec<_> = head.split_whitespace().collect();
+        let Some(rows) = words.last().and_then(|n| n.parse().ok()) else {
+            break;
+        };
+        let rows: Vec<_> = lines.by_ref().take(rows).collect();
+        let first = rows
+            .first()
+            .unwrap_or(&"")
+            .split_whitespace()
+            .map(str::to_owned);
+        out.push((words[0].to_owned(), first.collect()));
+    }
+    out
+}
+
+/// skins.txt、item_kinds1.txt 开头的条目数。
+fn counted(root: &Path, file: &str) -> usize {
+    let text = fs::read(root.join(file)).unwrap();
+    let text = String::from_utf8_lossy(&text).into_owned();
+    text.lines().nth(1).unwrap().trim().parse().unwrap()
+}
+
+/// 引擎按编号找头和拿武器的手，编号写在程序里。
+#[test]
+fn a_humanoid_gets_the_bone_numbers_the_engine_uses() {
+    for (file, turn, hand, thigh) in [
+        ("Soldier.glb", 180., "RightHand", "LeftUpLeg"),
+        ("RobotExpressive.glb", 0., "Palm2.R", "UpperLeg.L"),
+    ] {
+        let (Some(file), Some(dir)) = (model(file), writable("gekokujo")) else {
+            return;
+        };
+        let c = Catalog::open(dir.path(), None).unwrap();
+        let settings = json!({"options": {"height": HEIGHT, "turn": turn}, "race": true});
+        let plan = json!(apply(&c, &request(&file, "it", &settings)).unwrap());
+        let c = Catalog::open(dir.path(), None).unwrap();
+        let (names, rig) = (bones(&c, "it"), Rig::open(&c, "it"));
+        let grips = &plan["report"]["grips"];
+        assert_eq!(
+            (&grips["head"], &grips["right_hand"]),
+            (&json!(names[9]), &json!(hand))
+        );
+        assert_eq!(
+            names[9].to_lowercase().trim_end_matches(char::is_numeric),
+            "head",
+            "{names:?}"
+        );
+        assert_eq!(
+            (names[14].as_str(), names[19].as_str()),
+            ("point_left", "point_right")
+        );
+        assert_eq!(
+            (names[1].as_str(), &grips["split"]),
+            (thigh, &json!(true)),
+            "{names:?}"
+        );
+        assert!(grips.get("turn").is_none(), "{grips}");
+        // 静止时刀身朝正前方，刀柄在手腕前面几厘米；头盔上方朝上
+        let world = rig.world(&[], DVec3::ZERO);
+        let wrist = names
+            .iter()
+            .position(|n| *n == grips["right_hand"].as_str().unwrap())
+            .unwrap();
+        assert!(
+            world[19].0.y_axis.y > 0.9,
+            "刀身朝向 {:?}",
+            world[19].0.y_axis
+        );
+        let reach = world[19].1.distance(world[wrist].1);
+        assert!((reach - 0.063).abs() < 0.002, "{reach}");
+        assert!(world[9].0.y_axis.z > 0.999 && world[9].0.z_axis.y > 0.999);
+        // 走路只管腿，上半身留给攻击
+        let all = fs::read_to_string(dir.path().join("actions.txt")).unwrap();
+        let walk = all
+            .lines()
+            .find(|l| l.trim_start().to_lowercase().starts_with("it_walk"))
+            .unwrap();
+        assert_eq!(
+            walk.split_whitespace()
+                .nth(1)
+                .unwrap()
+                .parse::<u32>()
+                .unwrap()
+                & 0x100,
+            0x100,
+            "{walk}"
+        );
+    }
+}
+
+#[test]
+fn a_model_facing_backwards_is_noticed() {
+    let (Some(file), Some(dir)) = (model("Soldier.glb"), writable("gekokujo")) else {
+        return;
+    };
+    let c = Catalog::open(dir.path(), None).unwrap();
+    let plan = transfer(&c, &request(&file, "it", &json!({"race": true})), None).unwrap();
+    assert_eq!(
+        json!(plan)["report"]["grips"]["turn"]
+            .as_f64()
+            .unwrap()
+            .abs(),
+        180.
+    );
+}
+
+#[test]
+fn a_race_and_a_mount_are_added_after_everything_else_and_undone() {
+    let (Some(file), Some(dir)) = (model("Fox.glb"), writable("gekokujo")) else {
+        return;
+    };
+    let root = dir.path();
+    let before = snapshot(root);
+    let old = actions(root);
+    let (skins, items) = (counted(root, "skins.txt"), counted(root, "item_kinds1.txt"));
+    let c = Catalog::open(root, None).unwrap();
+    let mount = c
+        .roster
+        .items
+        .iter()
+        .find(|i| i.id == "itm_saddle_horse")
+        .unwrap();
+    let settings = json!({"options": {"height": 1.1}, "race": true, "mount": mount.id});
+    apply(&c, &request(&file, "fox", &settings)).unwrap();
+
+    // 脚本按编号引用动作、种族和物品，原有条目的位置不能变
+    let new = actions(root);
+    assert_eq!(new[..old.len()], old[..]);
+    let added: Vec<_> = new[old.len()..].iter().map(|a| a.0.as_str()).collect();
+    for name in ["fox_survey", "fox_walk", "fox_run"] {
+        assert!(added.contains(&name), "没有动作 {name}：{added:?}");
+    }
+    assert!(
+        added.iter().any(|a| a.starts_with("fox_ride_")),
+        "没有骑手动作"
+    );
+    assert_eq!(counted(root, "skins.txt"), skins + 1);
+    assert_eq!(counted(root, "item_kinds1.txt"), items + 1);
+    let text = String::from_utf8_lossy(&fs::read(root.join("actions.txt")).unwrap()).into_owned();
+    assert_eq!(text.lines().next().unwrap().trim(), new.len().to_string());
+
+    // 给游戏里的插件看的说明文件
+    let card = fs::read_to_string(root.join("lua/creatures/fox.lua")).unwrap();
+    for part in [
+        "skeleton = \"skel_fox\"",
+        &format!("race = {skins}"),
+        "mount = \"itm_fox\"",
+        "\"fox_walk\"",
+    ] {
+        assert!(card.contains(part), "说明文件里没有 {part}：\n{card}");
+    }
+    let bodies = fs::read_to_string(root.join("Data/skeleton_bodies.xml")).unwrap();
+    let own = bodies
+        .split("name=\"skel_fox\"")
+        .nth(1)
+        .unwrap()
+        .split("</Skeleton>")
+        .next()
+        .unwrap();
+    // 每根骨骼一条，顺序与骨架相同
+    let c = Catalog::open(root, None).unwrap();
+    let bones = &bones(&c, "fox");
+    assert_eq!(own.matches("<Bone ").count(), bones.len());
+    // 上下坡时引擎固定转动坐骑的 8、13、18、22 号骨骼，少于 23 根会写到内存外面
+    let skinned = Rig::open(&c, "fox").skinned();
+    assert!(bones.len() >= 23);
+    for slope in [8, 13, 18, 22] {
+        assert!(!skinned.contains(&slope), "{} 会在坡上变形", bones[slope]);
+    }
+
+    // 新条目读得回来
+    assert!(c.roster.items.iter().any(|i| i.id == "itm_fox"));
+    undo(root);
+    assert_eq!(
+        changed(&before, &snapshot(root)),
+        Vec::<String>::new(),
+        "撤销后没有还原"
+    );
+}
+
+#[test]
+fn importing_again_updates_in_place() {
+    let (Some(file), Some(dir)) = (model("Fox.glb"), writable("gekokujo")) else {
+        return;
+    };
+    let root = dir.path();
+    let import = |settings: Value| {
+        let c = Catalog::open(root, None).unwrap();
+        let mut request = request(&file, "fox", &settings);
+        request.create = !c.summary.archives.iter().any(|a| a.file == "fox.brf");
+        json!(apply(&c, &request).unwrap())
+    };
+    import(json!({"options": {"height": 1.1}, "race": true}));
+    let first = snapshot(root);
+    let names: Vec<_> = actions(root).into_iter().map(|a| a.0).collect();
+
+    import(json!({"options": {"height": 1.1}, "race": true, "replace": true}));
+    assert_eq!(
+        changed(&first, &snapshot(root)),
+        Vec::<String>::new(),
+        "同样的设置改动了文件"
+    );
+
+    // 换了大小：编号不变，只有模型和胶囊不同
+    import(json!({"options": {"height": 2.2}, "race": true, "replace": true}));
+    assert_eq!(
+        actions(root).into_iter().map(|a| a.0).collect::<Vec<_>>(),
+        names
+    );
+    let changed = changed(&first, &snapshot(root));
+    assert!(changed.contains(&"Resource/fox.brf".into()), "{changed:?}");
+    assert!(!changed.contains(&"skins.txt".into()), "{changed:?}");
+
+    // 没有 replace 时不覆盖同名内容
+    let c = Catalog::open(root, None).unwrap();
+    let mut request = request(&file, "fox", &json!({"race": true}));
+    request.create = false;
+    assert!(transfer(&c, &request, None).is_err());
+}
+
+#[test]
+fn action_ranges_events_and_hit_capsules_come_from_the_settings() {
+    let (Some(file), Some(dir)) = (model("Fox.glb"), writable("gekokujo")) else {
+        return;
+    };
+    let root = dir.path();
+    let c = Catalog::open(root, None).unwrap();
+    let settings = json!({
+        "options": {"height": 1.1},
+        "actions": [
+            {"name": "fox_step", "clip": "Walk", "start": 2, "end": 12, "seconds": 0.5, "cyclic": false,
+             "events": [{"name": "paw", "frame": 7}]},
+        ],
+        "uses": {"stand": "fox_step"},
+        "bodies": {"b_Head_05": {"from": [0.1, 0.0, 0.0], "to": [0.3, 0.0, 0.0], "radius": 0.25}},
+    });
+    apply(&c, &request(&file, "fox", &settings)).unwrap();
+    let all = actions(root);
+    let (_, row) = all.iter().find(|a| a.0 == "fox_step").unwrap();
+    // 时长、动画名、起止帧
+    assert_eq!(
+        (row[0].parse::<f64>().unwrap(), &row[2], &row[3]),
+        (0.5, &"2".to_owned(), &"12".to_owned())
+    );
+    let card = fs::read_to_string(root.join("lua/creatures/fox.lua")).unwrap();
+    // 第 7 帧在 2 到 12 的正中
+    assert!(
+        card.contains("{ 0.5000, \"paw\" }") || card.contains("{ 0.5, \"paw\" }"),
+        "{card}"
+    );
+    assert!(card.contains("[\"stand\"] = \"fox_step\""), "{card}");
+    let bodies = fs::read_to_string(root.join("Data/skeleton_bodies.xml")).unwrap();
+    assert!(bodies.contains("0.25"), "{bodies}");
+
+    // 以后还能单独改动作表和受击范围
+    let c = Catalog::open(root, None).unwrap();
+    let edit: Request = serde_json::from_value(json!({
+        "op": "acts", "import": {"actions": [{"name": "fox_step", "start": 4, "end": 10, "seconds": 1.0}]}
+    }))
+    .unwrap();
+    apply(&c, &edit).unwrap();
+    let now = actions(root);
+    let (_, row) = now.iter().find(|a| a.0 == "fox_step").unwrap();
+    assert_eq!(
+        (row[0].parse::<f64>().unwrap(), &row[2], &row[3]),
+        (1., &"4".to_owned(), &"10".to_owned())
+    );
+    assert_eq!(now.len(), all.len());
+}
+
+#[test]
+fn hard_models_become_machines_made_of_solid_parts() {
+    let (Some(file), Some(dir)) = (model("RobotExpressive.glb"), writable("gekokujo")) else {
+        return;
+    };
+    let root = dir.path();
+    let props = |root: &Path| {
+        let text =
+            String::from_utf8_lossy(&fs::read(root.join("scene_props.txt")).unwrap()).into_owned();
+        text.lines()
+            .filter_map(|l| l.split_whitespace().next())
+            .filter(|w| w.starts_with("spr_"))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let old = props(root);
+    let c = Catalog::open(root, None).unwrap();
+    let settings = json!({"options": {"height": 2.0}, "machine": true});
+    apply(&c, &request(&file, "mech", &settings)).unwrap();
+    let new = props(root);
+    assert_eq!(new[..old.len()], old[..], "原有场景物件的编号不能变");
+    let parts = &new[old.len()..];
+    assert!(
+        parts.len() > 5 && parts.iter().all(|p| p.starts_with("spr_mech")),
+        "{parts:?}"
+    );
+    let card = fs::read_to_string(root.join("lua/machines/mech.lua")).unwrap();
+    assert!(parts.iter().all(|p| card.contains(&format!("\"{p}\""))));
+    // 每个零件有自己的碰撞体
+    let bytes = fs::read(root.join("Resource/mech.brf")).unwrap();
+    assert!(bytes.windows(4).any(|w| w == b"body"));
+}
+
+#[test]
+fn fbx_models_keep_their_skin_in_place() {
+    let Some(file) = model("SambaDancing.fbx") else {
+        return;
+    };
+    let (dir, c) = empty();
+    let settings = json!({"options": {"height": HEIGHT}});
+    let plan = json!(apply(&c, &request(&file, "dancer", &settings)).unwrap());
+    let report = &plan["report"];
+    assert!((report["size"][2].as_f64().unwrap() - HEIGHT).abs() < 0.001);
+    let clip = report["clips"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .max_by(|a, b| a["frames"].as_u64().cmp(&b["frames"].as_u64()))
+        .unwrap();
+    assert!(clip["error_cm"].as_f64().unwrap() < 1., "{clip}");
+    // 播放中没有顶点飞出去
+    let c = Catalog::open(dir.path(), None).unwrap();
+    let rig = Rig::open(&c, "dancer");
+    let id = c
+        .animations
+        .iter()
+        .position(|a| a.record.bones > 1)
+        .unwrap();
+    let data = c.clip(id).unwrap();
+    for frame in (0..data.translation.len()).step_by(50) {
+        let turns: Vec<_> = data
+            .rotations
+            .iter()
+            .map(|t| DQuat::from_array(t[frame].1.map(f64::from)))
+            .collect();
+        let shift = DVec3::from_array(data.translation[frame].1.map(f64::from));
+        let (_, spread, _, low, high) = summary(&rig.pose(&turns, shift));
+        assert!(
+            spread < 0.8 && low > -0.3 && high < 2.4,
+            "第 {frame} 帧 {spread} {low} {high}"
+        );
+    }
+}
+
+#[test]
+fn too_many_bones_are_refused_until_merging_is_allowed() {
+    let Some(file) = model("mixamo.fbx") else {
+        return;
+    };
+    let (_dir, c) = empty();
+    let why = transfer(&c, &request(&file, "man", &json!({})), None)
+        .err()
+        .unwrap();
+    assert!(format!("{why:#}").contains("64"), "{why:#}");
+    let plan = transfer(
+        &c,
+        &request(&file, "man", &json!({"options": {"reduce": true}})),
+        None,
+    )
+    .unwrap();
+    let report = &json!(plan)["report"];
+    assert!(report["bones"].as_u64().unwrap() <= 64);
+    assert!(!report["merged"].as_array().unwrap().is_empty());
+}
+
+/// 一根两节的棍子。change 在写出前改动 glTF 的内容。
+fn stick(change: impl Fn(&mut Value)) -> tempfile::TempDir {
+    let mut bytes: Vec<u8> = vec![];
+    let mut floats = |values: &[f32]| bytes.extend(values.iter().flat_map(|v| v.to_le_bytes()));
+    floats(&[
+        -0.1, 0., 0., 0.1, 0., 0., 0., 1., 0., -0.1, 1., 0., 0.1, 1., 0., 0., 2., 0.,
+    ]);
+    let identity = [
+        1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.,
+    ];
+    floats(&identity);
+    let mut up = identity;
+    up[13] = -1.;
+    floats(&up);
+    for bone in [0., 0., 0., 1., 1., 1.] {
+        floats(&[1. - bone, bone, 0., 0.]);
+    }
+    bytes.extend([0u8, 1, 0, 0].repeat(6));
+    let mut gltf = json!({
+        "asset": {"version": "2.0"},
+        "buffers": [{"uri": "stick.bin", "byteLength": bytes.len()}],
+        "bufferViews": [
+            {"buffer": 0, "byteOffset": 0, "byteLength": 72},
+            {"buffer": 0, "byteOffset": 72, "byteLength": 128},
+            {"buffer": 0, "byteOffset": 200, "byteLength": 96},
+            {"buffer": 0, "byteOffset": 296, "byteLength": 24}
+        ],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": 6, "type": "VEC3", "min": [-0.1, 0, 0], "max": [0.1, 2, 0]},
+            {"bufferView": 1, "componentType": 5126, "count": 2, "type": "MAT4"},
+            {"bufferView": 2, "componentType": 5126, "count": 6, "type": "VEC4"},
+            {"bufferView": 3, "componentType": 5121, "count": 6, "type": "VEC4"}
+        ],
+        "materials": [{"name": "wood"}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "WEIGHTS_0": 2, "JOINTS_0": 3}, "material": 0}]}],
+        "skins": [{"joints": [1, 2], "inverseBindMatrices": 1}],
+        "nodes": [{"mesh": 0, "skin": 0}, {"name": "lower", "children": [2]}, {"name": "upper", "translation": [0, 1, 0]}],
+        "scenes": [{"nodes": [0, 1]}], "scene": 0
+    });
+    change(&mut gltf);
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("stick.bin"), &bytes).unwrap();
+    fs::write(dir.path().join("stick.gltf"), gltf.to_string()).unwrap();
+    dir
+}
+
+#[test]
+fn files_outside_the_model_folder_are_never_read() {
+    let (_dir, c) = empty();
+    let plain = stick(|_| ());
+    assert!(
+        transfer(
+            &c,
+            &request(&plain.path().join("stick.gltf"), "stick", &json!({})),
+            None
+        )
+        .is_ok()
+    );
+    let secret = tempfile::tempdir().unwrap();
+    let outside = secret.path().join("other.bin");
+    fs::copy(plain.path().join("stick.bin"), &outside).unwrap();
+    let up = format!(
+        "../{}/other.bin",
+        secret.path().file_name().unwrap().to_string_lossy()
+    );
+    for uri in [outside.to_string_lossy().into_owned(), up] {
+        let model = stick(|g| g["buffers"][0]["uri"] = json!(uri));
+        let result = transfer(
+            &c,
+            &request(&model.path().join("stick.gltf"), "stick", &json!({})),
+            None,
+        );
+        assert!(result.is_err(), "读了模型文件夹以外的 {uri}");
+    }
+}
+
+#[test]
+fn broken_models_are_refused() {
+    let (_dir, c) = empty();
+    type Change = fn(&mut Value);
+    let cases: [(&str, Change); 4] = [
+        ("互为父子的节点", |g| {
+            g["nodes"][2]["children"] = json!([1])
+        }),
+        ("超出数据的访问器", |g| {
+            g["accessors"][0]["count"] = json!(60000)
+        }),
+        ("不存在的关节", |g| {
+            g["skins"][0]["joints"] = json!([1, 9])
+        }),
+        ("没有模型", |g| g["nodes"][0] = json!({"name": "empty"})),
+    ];
+    for (what, change) in cases {
+        let model = stick(change);
+        let result = transfer(
+            &c,
+            &request(&model.path().join("stick.gltf"), "stick", &json!({})),
+            None,
+        );
+        assert!(result.is_err(), "接受了{what}");
+    }
+}
+
+/// 名称来自模型文件，写进 Lua 和 XML 时不能变成代码。
+#[test]
+fn names_from_the_model_cannot_escape_into_scripts() {
+    let Some(dir) = writable("gekokujo") else {
+        return;
+    };
+    let model = stick(|g| {
+        g["nodes"][1]["name"] = json!("a\"] = 1, x = os.exit(), [\"b");
+        g["nodes"][2]["name"] = json!("</Skeleton><evil/>]]\n--");
+    });
+    let c = Catalog::open(dir.path(), None).unwrap();
+    apply(
+        &c,
+        &request(
+            &model.path().join("stick.gltf"),
+            "stick",
+            &json!({"race": true}),
+        ),
+    )
+    .unwrap();
+    let card = fs::read_to_string(dir.path().join("lua/creatures/stick.lua")).unwrap();
+    assert!(
+        !card.contains("\"a\"] = 1") && card.lines().all(|l| !l.trim_start().starts_with("--\"")),
+        "{card}"
+    );
+    let bodies = fs::read_to_string(dir.path().join("Data/skeleton_bodies.xml")).unwrap();
+    assert!(!bodies.contains("<evil/>"), "{bodies}");
+}
+
+/// PNG 和 JPEG 贴图转成 DDS 后颜色不变，参照值由 Pillow 算出。
+#[test]
+fn textures_keep_their_colours() {
+    let facts: Value = serde_json::from_str(include_str!("facts/models.json")).unwrap();
+    for name in ["Fox", "CesiumMan", "Soldier"] {
+        let Some(file) = model(&format!("{name}.glb")) else {
+            return;
+        };
+        let (dir, c) = empty();
+        apply(&c, &request(&file, "it", &json!({}))).unwrap();
+        let c = Catalog::open(dir.path(), None).unwrap();
+        let wanted = facts[name]["pictures"].as_object().unwrap();
+        assert!(!wanted.is_empty());
+        let mut found = 0;
+        for (id, _) in c.meshes.iter().enumerate() {
+            for map in c.trace(id).unwrap().materials.iter().flat_map(|m| &m.maps) {
+                if map.file.is_none() {
+                    continue;
+                }
+                let data = c.texture(id, map.name).unwrap();
+                let side =
+                    |at: usize| u32::from_le_bytes(data[at..at + 4].try_into().unwrap()) as usize;
+                let (width, height) = (side(0), side(4));
+                let mut sums = [0u64; 48];
+                for (i, pixel) in data[8..].as_chunks::<4>().0.iter().enumerate() {
+                    let cell = i / width * 4 / height * 4 + i % width * 4 / width;
+                    for k in 0..3 {
+                        sums[cell * 3 + k] += u64::from(pixel[k]);
+                    }
+                }
+                let each = (width * height / 16) as f64;
+                let close = wanted.values().any(|want| {
+                    let want = want.as_array().unwrap().iter();
+                    want.zip(sums)
+                        .all(|(w, s)| (w.as_f64().unwrap() - s as f64 / each).abs() < 4.)
+                });
+                assert!(close, "{name} 的贴图 {} 颜色不对", map.name);
+                found += 1;
+            }
+        }
+        assert!(found > 0, "{name} 没有带上贴图");
+    }
+}

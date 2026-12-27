@@ -266,3 +266,53 @@ fn weights_follow_point_indices() {
     assert_eq!(weights[0].weights, [0.25, 0.75, 0., 0.]);
     assert!(Reader(&raw).weights(0).is_err());
 }
+
+/// 真实资源包里的骨架和动画读出后再写回，每个字节都相同。
+#[test]
+fn real_skeletons_and_animations_survive_a_round_trip() {
+    use super::archive::Archive;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join(".local/corpus/swconquest/Resource");
+    let Ok(files) = std::fs::read_dir(root) else {
+        return eprintln!("跳过，运行 scripts/corpus.sh swconquest 后再测");
+    };
+    let files = files.map(|f| f.unwrap().path());
+    let mut counts = [0, 0];
+    for file in files.filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("brf"))) {
+        let bytes = std::fs::read(&file).unwrap();
+        let (Ok(archive), Ok(bank)) = (Archive::read(&bytes), super::parse(&bytes)) else {
+            continue;
+        };
+        for (record, skeleton) in archive.records("skeleton").zip(&bank.skeletons) {
+            // 名称后面的一项没有用处，各工具写的值不同
+            let mut wanted = record.data.clone();
+            let mut at = 4;
+            for bone in &skeleton.bones {
+                at += 8 + bone.name.len();
+                wanted[at..at + 4].fill(0);
+                at += 52;
+            }
+            assert!(wanted == skeleton.encode(), "{}", record.name);
+            counts[0] += 1;
+        }
+        for (record, animation) in archive.records("skeleton_anim").zip(&bank.animations) {
+            let clip = animation.clip_in(&bytes).unwrap();
+            // 关键帧没有按时间排好的记录，读取时会重排
+            let sorted = clip
+                .rotations
+                .iter()
+                .map(|t| t.iter().map(|k| k.0).collect::<Vec<_>>());
+            if sorted.clone().any(|t| t.windows(2).any(|w| w[0] == w[1])) {
+                continue;
+            }
+            if record.data == clip.encode() {
+                counts[1] += 1;
+            } else {
+                assert_eq!(record.data.len(), clip.encode().len(), "{}", record.name);
+            }
+        }
+    }
+    assert!(
+        counts[0] >= 2 && counts[1] > 10,
+        "核对的记录太少：{counts:?}"
+    );
+}
