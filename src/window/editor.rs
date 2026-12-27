@@ -7,7 +7,7 @@
 use super::{
     model::{Library, Model},
     widgets::{action, choice, entry, field, muted, primary, suggest},
-    words::tr,
+    words::{explain, tr},
 };
 use crate::{
     Catalog, MAP_NAMES, Source,
@@ -250,7 +250,7 @@ pub fn view(model: Model) -> View {
             }
             let (request, plan) = match result.map_err(anyhow::Error::from).flatten() {
                 Ok(done) => done,
-                Err(e) => return note.set(format!("{e:#}")),
+                Err(e) => return note.set(explain(&e)),
             };
             let draft = match &request.change {
                 Change::Assign { to, .. } => Some(Draft {
@@ -307,7 +307,7 @@ pub fn view(model: Model) -> View {
                 Err(e) => {
                     busy.set(false);
                     planned.set(None);
-                    note.set(format!("{e:#}"));
+                    note.set(explain(&e));
                 }
             }
         });

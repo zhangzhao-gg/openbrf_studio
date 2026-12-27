@@ -13,7 +13,7 @@ use super::{
     model::{Library, Model},
     motions,
     transfer::open,
-    words::{Language, tr},
+    words::{Language, explain, tr},
 };
 use crate::transfer::{Clipboard, Op, Pick, Request};
 use nsh_core::{
@@ -281,10 +281,8 @@ impl Model {
             }),
             OpenAnother => choose_folder(tr().command.pick_another, move |path| {
                 if let Err(e) = open_window(&path) {
-                    self.dialog.set(Some(Dialog::notice(
-                        tr().command.cannot_open,
-                        format!("{e:#}"),
-                    )));
+                    self.dialog
+                        .set(Some(Dialog::notice(tr().command.cannot_open, explain(&e))));
                 }
             }),
             Relink => choose_folder(tr().command.pick_game, move |path| {
@@ -316,10 +314,9 @@ impl Model {
                     }
                     .to_owned(),
                 ),
-                Err(e) => self.dialog.set(Some(Dialog::notice(
-                    tr().command.cannot_copy,
-                    format!("{e:#}"),
-                ))),
+                Err(e) => self
+                    .dialog
+                    .set(Some(Dialog::notice(tr().command.cannot_copy, explain(&e)))),
             }
         });
     }
@@ -333,10 +330,9 @@ impl Model {
                 let archive = self.target().and_then(|t| t.archive).filter(|_| here);
                 open(self, request, archive);
             }
-            Err(e) => self.dialog.set(Some(Dialog::notice(
-                tr().command.cannot_paste,
-                format!("{e:#}"),
-            ))),
+            Err(e) => self
+                .dialog
+                .set(Some(Dialog::notice(tr().command.cannot_paste, explain(&e)))),
         }
     }
 

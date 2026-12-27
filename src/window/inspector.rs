@@ -10,7 +10,7 @@ use super::{
     mesh,
     model::{Library, Model},
     widgets::{action, choice, heading, hint, muted, rule},
-    words::tr,
+    words::{explain, tr},
 };
 use crate::{
     Material, Source,
@@ -286,7 +286,7 @@ pub fn usage(model: Model, c: &Library, kind: Reference, name: &str) -> View {
     let mut list = section(tr().inspector.usage);
     let found = match users(c, kind, name) {
         Ok(found) => found,
-        Err(e) => return list.child(muted(format!("{e:#}"))),
+        Err(e) => return list.child(muted(explain(&e))),
     };
     let mut none = true;
     for (key, title, page) in [

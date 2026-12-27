@@ -11,7 +11,7 @@ use super::{
     filter::{self, Filter, Page, Scope},
     selection::{Families, Selection},
     stage::{Actor, Motions, Stage},
-    words::{Language, tr},
+    words::{Language, explain, say, tr},
 };
 use crate::{
     Catalog, Entry, Material,
@@ -421,7 +421,7 @@ impl Model {
                     });
                     return then(&library);
                 }
-                Ok(Err(e)) => format!("{e:#}"),
+                Ok(Err(e)) => explain(&e),
                 Err(e) => e.to_string(),
             };
             self.status.set(before);
@@ -668,10 +668,15 @@ impl Model {
             }
             let ready = match result {
                 Ok(Ok(ready)) => ready,
-                Ok(Err(e)) => return self.empty(&format!("{e:#}")),
+                Ok(Err(e)) => return self.empty(&explain(&e)),
                 Err(e) => return self.empty(&e.to_string()),
             };
-            let warnings = ready.scene.warnings.clone();
+            let warnings = ready
+                .scene
+                .warnings
+                .iter()
+                .map(|w| say(w))
+                .collect::<Vec<_>>();
             stage.update(|s| {
                 let pinned = untracked(|| self.pinned.with(Option::is_some))
                     && ready.scene.is_actor()

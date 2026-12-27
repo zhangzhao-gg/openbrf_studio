@@ -4,7 +4,11 @@
  * [POS]: 窗口的文件导出
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-use super::{dialogs::Dialog, model::Model, words::tr};
+use super::{
+    dialogs::Dialog,
+    model::Model,
+    words::{explain, tr},
+};
 use crate::{Catalog, resources, viewport::Offscreen};
 use nsh_core::{file_dialog::FileFilter, prelude::*};
 use std::{io::Write, path::PathBuf};
@@ -71,7 +75,7 @@ pub fn export(model: Model) {
                 .set((tr().common.exported)(&path.display().to_string())),
             Err(e) => model
                 .dialog
-                .set(Some(Dialog::notice(tr().export.failed, format!("{e:#}")))),
+                .set(Some(Dialog::notice(tr().export.failed, explain(&e)))),
         }
     });
 }
@@ -134,7 +138,7 @@ fn save_smd(
                 .set((tr().common.exported)(&path.display().to_string())),
             Err(e) => model
                 .dialog
-                .set(Some(Dialog::notice(tr().export.failed, format!("{e:#}")))),
+                .set(Some(Dialog::notice(tr().export.failed, explain(&e)))),
         }
     });
 }

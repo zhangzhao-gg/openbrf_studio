@@ -5,8 +5,10 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 mod en;
+mod library;
 mod zh;
 
+pub use library::{explain, say};
 use nsh_core::{prelude::*, storage::Storage};
 use std::sync::atomic::{AtomicU8, Ordering};
 

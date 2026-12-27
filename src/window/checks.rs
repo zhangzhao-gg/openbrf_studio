@@ -9,7 +9,7 @@ use super::{
     filter::Page,
     model::{Library, Model},
     widgets::{action, muted, rule},
-    words::tr,
+    words::{explain, say, tr},
 };
 use crate::resources::{Scan, check_with_scan};
 use nsh_base::theme;
@@ -48,7 +48,7 @@ fn describe(c: &Library, row: &Value, materials: &HashMap<&str, usize>) -> Issue
     let word = |key: &str| row[key].as_str().unwrap_or_default();
     let number = |key: &str| row[key].as_u64().unwrap_or_default() as usize;
     let (text, place) = match word("type") {
-        "archive" => (format!("{} · {}", word("file"), word("error")), None),
+        "archive" => (format!("{} · {}", word("file"), say(word("error"))), None),
         "missing_mesh" => {
             let id = number("item");
             let role = match word("role") {
@@ -67,7 +67,7 @@ fn describe(c: &Library, row: &Value, materials: &HashMap<&str, usize>) -> Issue
         "helmet" => {
             let id = number("item");
             let name = &c.roster.items[id].name;
-            let mut text = format!("{name}  #{id} · {}", word("error"));
+            let mut text = format!("{name}  #{id} · {}", say(word("error")));
             if let Some(fix) = row["fix"].as_object() {
                 let list = |key: &str| {
                     let values = fix[key].as_array().into_iter().flatten();
@@ -84,6 +84,7 @@ fn describe(c: &Library, row: &Value, materials: &HashMap<&str, usize>) -> Issue
                 .into_iter()
                 .flatten()
                 .filter_map(Value::as_str)
+                .map(say)
                 .collect();
             let name = &c.roster.troops[id].name;
             (
@@ -104,19 +105,19 @@ fn describe(c: &Library, row: &Value, materials: &HashMap<&str, usize>) -> Issue
         "geometry" => {
             let id = number("mesh");
             (
-                format!("{} · {}", c.meshes[id].record.name, word("error")),
+                format!("{} · {}", c.meshes[id].record.name, say(word("error"))),
                 Some((Page::Mesh, id)),
             )
         }
         "texture" => (
-            format!("{} · {}", word("file"), word("error")),
+            format!("{} · {}", word("file"), say(word("error"))),
             Some((Page::Texture, number("index"))),
         ),
         "animation" => (
             format!(
                 "{} · {}",
                 c.animations[number("index")].record.name,
-                word("error")
+                say(word("error"))
             ),
             None,
         ),
@@ -142,9 +143,7 @@ fn arrange(c: &Library, report: &Value) -> Groups {
         push(name, describe(c, row, &materials));
     }
     for note in list("missing_packages").chain(list("warnings")) {
-        let text = note
-            .as_str()
-            .map_or_else(|| note.to_string(), str::to_owned);
+        let text = note.as_str().map_or_else(|| note.to_string(), say);
         push(tr().checks.loading, Issue { text, place: None });
     }
     let ids = |key: &str| {
@@ -250,7 +249,7 @@ pub fn view(model: Model) -> View {
                             &time,
                         )
                     }
-                    Err(e) => format!("{e:#}"),
+                    Err(e) => explain(&e),
                 });
             });
         }

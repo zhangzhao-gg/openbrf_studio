@@ -10,7 +10,7 @@ use super::{
     filter::{self, Filter, Page, Scope},
     model::{Library, Model},
     widgets::{action, choice, entry, field, muted, primary, rule, suggest},
-    words::tr,
+    words::{explain, say, tr},
 };
 use crate::{
     Material,
@@ -600,9 +600,8 @@ fn calculate(state: State, c: Library, request: Request) {
                 state.preview.set(Some(Arc::new(preview)));
             }
             Err(e) => {
-                let message = format!("{e:#}");
-                state.lost.set(message.contains("原来源目录"));
-                state.note.set(message);
+                state.lost.set(e.to_string().contains("原来源目录"));
+                state.note.set(explain(&e));
             }
         }
     });
@@ -631,7 +630,7 @@ fn save(model: Model, state: State, c: Library) {
             }
             Err(e) => {
                 state.preview.set(None);
-                state.note.set(format!("{e:#}"));
+                state.note.set(explain(&e));
             }
         }
     });
@@ -722,7 +721,7 @@ fn review(plan: &Plan) -> View {
     }
     for warning in &plan.warnings {
         body = body.child(
-            text(warning.clone())
+            text(say(warning))
                 .text_sm()
                 .text_color(move || theme().primary),
         );

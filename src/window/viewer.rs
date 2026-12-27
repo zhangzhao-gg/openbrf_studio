@@ -11,7 +11,7 @@ use super::{
     filter::Page,
     model::{self, Model},
     widgets::{action, hint, muted, primary},
-    words::tr,
+    words::{say, tr},
 };
 use crate::viewport::{Mode, Orientation};
 use nsh_base::theme;
@@ -132,7 +132,7 @@ pub fn header(model: Model) -> View {
                     .warnings
                     .iter()
                     .chain(&c.summary.missing)
-                    .cloned()
+                    .map(|w| say(w))
                     .collect::<Vec<_>>()
             })
         })
