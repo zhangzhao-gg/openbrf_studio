@@ -8,6 +8,7 @@ mod fbx;
 mod gltf;
 mod model;
 mod parts;
+mod slots;
 mod smd;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -15,6 +16,8 @@ use glam::{DMat4, DVec3};
 pub(crate) use model::{Model, Motion, Piece};
 pub use model::{Options, Report, Track};
 pub(crate) use parts::{Course, Machine, Place};
+pub(crate) use slots::arrange;
+pub use slots::{Found, Grips};
 use std::path::{Component, Path, PathBuf};
 
 /// 引擎能容纳的骨骼数。WSE2 1.1.1.8 起为 64，原版战团为 32。

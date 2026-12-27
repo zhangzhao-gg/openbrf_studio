@@ -8,7 +8,7 @@ use super::{shape::Shape, *};
 use crate::{
     Clip, Skeleton,
     brf::encoded,
-    import::{Machine, Model, Motion, Options, PALETTE, Paint, Scene},
+    import::{Grips, Machine, Model, Motion, Options, PALETTE, Paint, Scene, arrange},
     key,
     smd::Corner,
     warband::{ActionBlock, ActionTable, Capsule, bodies, rows},
@@ -18,6 +18,8 @@ use std::fmt::Write;
 
 /// 受击范围文件，模组没有时从本体复制一份再加。
 const BODIES: &str = bodies::FILE;
+/// 动作头的 acf_enforce_lowerbody：同时播放两个动作时，这个动作只管下半身。
+const LOWER: u32 = 0x100;
 
 /// 动画里的一个时刻，用帧号表示。
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -32,7 +34,7 @@ pub struct Event {
 #[serde(default, deny_unknown_fields)]
 pub struct Act {
     pub name: String,
-    /// 导入时是文件里的动画名，修改动作表时是资源包里的动画名。
+    /// 导入时是文件里的动画名，修改动作表时是资源包里的动画名，不写时沿用原来的。
     pub clip: String,
     /// 修改动作表时改第几个变体，从 0 开始。
     pub variant: usize,
@@ -75,8 +77,15 @@ pub struct Import {
     pub seat: Option<f32>,
     /// 各种用途用哪个动作，例如 { "walk": "fox_walk" }。不写时由游戏内脚本按名称猜。
     pub uses: BTreeMap<String, String>,
+    /// 头和双手是哪根骨骼，用来挂头盔和武器。不写时按名称猜。
+    #[serde(skip_serializing_if = "blank")]
+    pub grips: Grips,
     /// 同名资源来自上次导入时替换它们，动作、种族和物品的编号不变。
     pub replace: bool,
+}
+
+fn blank(grips: &Grips) -> bool {
+    *grips == Grips::default()
 }
 
 /// 上次导入写下的记录，重新导入时据此替换。与说明文件放在一起。
@@ -338,7 +347,14 @@ impl Work<'_> {
             return self.parts(name, file, settings, old, before.as_deref(), trace);
         }
         let options = &settings.options;
-        let mut model = Model::new(Scene::open(file, options.fps)?, options)?;
+        let (person, mount) = (settings.race, settings.mount.is_some());
+        // 拿武器的两只手各加一个定位点
+        let spare = if person { 2 } else { 0 };
+        let mut model = Model::new(Scene::open(file, options.fps)?, options, spare)?;
+        if person || mount {
+            arrange(&mut model, &settings.grips, person, mount)?;
+        }
+        let split = model.report.grips.as_ref().is_some_and(|g| g.split);
         let skeleton = format!("skel_{name}");
         let mut all = self.dst.skeletons.iter();
         let taken = all.any(|s| {
@@ -376,7 +392,7 @@ impl Work<'_> {
             self.map("animation", &motion.name, &label, "insert");
             clips.insert(motion.name.clone(), label);
         }
-        let rows = self.rows(name, &settings, &model.motions, &clips)?;
+        let rows = self.rows(name, &settings, &model.motions, &clips, split)?;
         for (use_, action) in &settings.uses {
             ensure!(
                 rows.iter().any(|r| r.name == *action),
@@ -423,6 +439,7 @@ impl Work<'_> {
             riders: &riders,
             uses: &settings.uses,
             shapes: &model.report.shapes,
+            split,
         };
         let path = format!("lua/creatures/{name}.lua");
         let known = fs::read(self.dst.root.join(&path)).ok();
@@ -453,7 +470,7 @@ impl Work<'_> {
             Some(serde_json::to_vec_pretty(&now)?),
         )?;
         self.plan.report = Some(serde_json::to_value(&model.report)?);
-        self.advise(&model.report);
+        self.advise(&model.report, person);
         Ok(())
     }
 
@@ -541,9 +558,15 @@ impl Work<'_> {
         let bytes = fs::read(self.dst.root.join("actions.txt")).context("目标没有 actions.txt")?;
         let mut table = ActionTable::parse(&bytes)?;
         for act in acts {
+            let known = table.blocks.iter().find(|b| b.name == act.name);
+            // 不写动画时沿用这个动作现在用的
+            let clip = match (act.clip.as_str(), known) {
+                ("", Some(block)) => block.plays(act.variant)?,
+                (clip, _) => clip.to_owned(),
+            };
             let mut all = self.dst.animations.iter().enumerate().rev();
-            let found = all.find(|(_, a)| a.record.name.eq_ignore_ascii_case(&act.clip));
-            let (id, found) = found.with_context(|| format!("找不到动画 {}", act.clip))?;
+            let found = all.find(|(_, a)| a.record.name.eq_ignore_ascii_case(&clip));
+            let (id, found) = found.with_context(|| format!("找不到动画 {clip}"))?;
             let data = self.dst.clip(id)?;
             let keys = data.rotations.iter().flatten().map(|k| k.0);
             let (low, high) = (keys.clone().min().unwrap_or(0), keys.max().unwrap_or(0));
@@ -568,7 +591,7 @@ impl Work<'_> {
                 table.put(new.block)?;
                 "insert"
             };
-            self.map("action", &act.clip, &act.name, verb);
+            self.map("action", &clip, &act.name, verb);
         }
         self.job.add(
             false,
@@ -629,7 +652,7 @@ impl Work<'_> {
         Ok(Some((None, fs::read_to_string(path)?)))
     }
 
-    fn advise(&mut self, report: &crate::import::Report) {
+    fn advise(&mut self, report: &crate::import::Report, person: bool) {
         let mut say = |text: String| self.plan.warnings.insert(text);
         if report.bones > 32 {
             say(format!(
@@ -661,6 +684,29 @@ impl Work<'_> {
                     clip.stretch_bone,
                     (clip.stretch - 1.) * 100.
                 ));
+            }
+        }
+        if let Some(grips) = &report.grips {
+            let parts = [
+                ("头", &grips.head),
+                ("左手", &grips.left_hand),
+                ("右手", &grips.right_hand),
+            ];
+            let unknown = parts.iter().filter(|p| p.1.is_none()).map(|p| p.0);
+            let unknown: Vec<_> = unknown.collect();
+            if person && !unknown.is_empty() {
+                say(format!(
+                    "没有认出{}，挂在那里的头盔或武器会出现在身体中间。需要时请指定是哪根骨骼",
+                    unknown.join("、")
+                ));
+            }
+            if let Some(turn) = grips.turn {
+                say(format!(
+                    "模型没有面朝前方，请在现在的朝向上再转 {turn:.0} 度"
+                ));
+            }
+            if !grips.missing.is_empty() {
+                say("骨骼已满，武器和头盔的朝向可能不对。请减少骨骼".into());
             }
         }
         let height = report.size[2];
@@ -833,6 +879,7 @@ impl Work<'_> {
         settings: &Import,
         motions: &[Motion],
         clips: &BTreeMap<String, String>,
+        split: bool,
     ) -> Result<Vec<Row>> {
         let every = || {
             let act = |m: &Motion| Act {
@@ -866,7 +913,13 @@ impl Work<'_> {
                 step: motion.seconds / f64::from(last.max(1)),
                 looped: motion.looped,
             };
-            out.push(row(act, label, clips[&act.clip].clone(), &limits)?);
+            let mut act = act.clone();
+            let whole = act.start.is_none() && act.end.is_none();
+            // 走和跑只管腿，攻击放在另一个通道时上半身才能同时动
+            if split && act.flags == 0 && act.cyclic.unwrap_or(whole && motion.looped) {
+                act.flags = LOWER;
+            }
+            out.push(row(&act, label, clips[&act.clip].clone(), &limits)?);
         }
         Ok(out)
     }
@@ -1135,6 +1188,7 @@ struct Card<'a> {
     riders: &'a BTreeMap<String, String>,
     uses: &'a BTreeMap<String, String>,
     shapes: &'a [String],
+    split: bool,
 }
 
 impl Card<'_> {
@@ -1147,6 +1201,9 @@ impl Card<'_> {
         )?;
         if let Some(race) = self.race {
             writeln!(out, "\trace = {race},")?;
+        }
+        if self.split {
+            out.push_str("\tsplit = true,\n");
         }
         if let Some(mount) = self.mount {
             writeln!(out, "\tmount = \"{}\",", quoted(mount))?;

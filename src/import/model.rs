@@ -123,6 +123,9 @@ pub struct Report {
     pub scale: f64,
     pub shapes: Vec<String>,
     pub clips: Vec<Track>,
+    /// 登记成种族或坐骑时，头和双手用了哪根骨骼。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grips: Option<super::Found>,
 }
 
 /// 每帧根骨骼相对初始位置的位移，和各骨骼相对父骨骼的旋转。
@@ -557,9 +560,9 @@ impl<'a> Tree<'a> {
     }
 
     /// 超过上限时，从影响最小的末端骨骼开始并入父骨骼。
-    fn reduce(&mut self) -> Vec<usize> {
+    fn reduce(&mut self, limit: usize) -> Vec<usize> {
         let mut gone = vec![];
-        while self.alive().count() > BONES {
+        while self.alive().count() > limit {
             let least = self
                 .alive()
                 .filter(|&b| self.children(b).next().is_none())
@@ -751,7 +754,8 @@ pub(super) fn label(name: &str, used: &mut BTreeSet<String>) -> String {
 }
 
 impl Model {
-    pub fn new(mut scene: Scene, opt: &Options) -> Result<Self> {
+    /// `spare` 是合并骨骼时要空出来的位置，留给以后加的定位点。
+    pub fn new(mut scene: Scene, opt: &Options, spare: usize) -> Result<Self> {
         opt.choose(&mut scene)?;
         let basis = opt.basis(&scene);
         let world: Vec<_> = scene.rest().iter().map(|m| basis * *m).collect();
@@ -823,7 +827,7 @@ impl Model {
             .iter()
             .map(|&b| names[b].to_owned())
             .collect();
-        let gone = tree.reduce();
+        let gone = tree.reduce(if opt.reduce { BONES - spare } else { BONES });
         if !gone.is_empty() && !opt.reduce {
             let list: Vec<_> = gone.iter().map(|&b| names[b]).collect();
             bail!(

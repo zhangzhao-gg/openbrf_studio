@@ -58,6 +58,15 @@ pub struct Import {
     /// 坐骑的背高，单位米，骑手按它调整高度。省略时取模型中间的最高点
     #[arg(long, requires = "mount")]
     seat: Option<f32>,
+    /// 哪根骨骼是头，头盔挂在这里。省略时按名称猜，三个参数都只用于种族
+    #[arg(long, value_name = "BONE")]
+    head: Option<String>,
+    /// 哪根骨骼是左手
+    #[arg(long, value_name = "BONE")]
+    left_hand: Option<String>,
+    /// 哪根骨骼是右手，武器挂在这里
+    #[arg(long, value_name = "BONE")]
+    right_hand: Option<String>,
     /// 替换上次用同一名称导入的内容。没有其他参数时沿用上次的设置
     #[arg(long)]
     replace: bool,
@@ -105,6 +114,16 @@ impl Import {
         settings.race |= self.race;
         settings.replace |= self.replace;
         settings.seat = self.seat.or(settings.seat);
+        let grips = &mut settings.grips;
+        for (own, wanted) in [
+            (&mut grips.head, &self.head),
+            (&mut grips.left_hand, &self.left_hand),
+            (&mut grips.right_hand, &self.right_hand),
+        ] {
+            if wanted.is_some() {
+                own.clone_from(wanted);
+            }
+        }
         if self.mount.is_some() {
             settings.mount.clone_from(&self.mount);
         }

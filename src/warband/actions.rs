@@ -124,6 +124,14 @@ impl Block {
         self.lines[1..].iter().filter_map(span).collect()
     }
 
+    /// 一个变体引用的动画名。
+    pub fn plays(&self, variant: usize) -> Result<String> {
+        let line = self.lines.get(variant + 1);
+        let clip = line.and_then(|l| l.split_whitespace().nth(1));
+        let missing = || format!("动作 {} 没有第 {variant} 个变体", self.name);
+        clip.map(str::to_owned).with_context(missing)
+    }
+
     /// 改写一个变体的整行。
     pub fn edit(&mut self, variant: usize, new: impl Fn(&str) -> Result<String>) -> Result<()> {
         let line = self.lines.get_mut(variant + 1);
