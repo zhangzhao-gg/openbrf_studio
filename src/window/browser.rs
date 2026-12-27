@@ -220,6 +220,7 @@ pub fn browser(model: Model) -> View {
                 move |at| row(model, move || at.index()),
             )
             .element_ref(&rows)
+            .keyboard_taps(KeyboardTaps::Handled)
             .initial_scroll_index(first)
             .estimated_item_size(px(38.))
             .label(tr().browser.list)

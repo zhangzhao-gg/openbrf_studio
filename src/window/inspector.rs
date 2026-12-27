@@ -9,7 +9,7 @@ use super::{
     filter::{Page, exists, kind_name, slot_name},
     mesh,
     model::{Library, Model},
-    widgets::{action, choice, heading, hint, muted, rule},
+    widgets::{action, choice, heading, hint, muted, rule, scroller},
     words::{explain, tr},
 };
 use crate::{
@@ -770,7 +770,7 @@ pub fn inspector(model: Model) -> View {
                 ),
         )
         .child(
-            scroll()
+            scroller()
                 .flex_1()
                 .child(view().px(px(14.)).pb(px(18.)).child(dynamic(content))),
         )

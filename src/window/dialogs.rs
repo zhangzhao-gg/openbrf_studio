@@ -13,7 +13,7 @@ use super::{
     model::Model,
     motions,
     transfer::{self, Form},
-    widgets::{action, muted, rule},
+    widgets::{action, muted, rule, scroller},
     words::tr,
 };
 use nsh_base::{dialog, theme};
@@ -122,7 +122,7 @@ pub fn host(model: Model) -> impl IntoElement {
 
 fn notice(body: &str) -> View {
     view().flex_shrink(1.).child(
-        scroll().flex_shrink(1.).child(
+        scroller().flex_shrink(1.).child(
             view()
                 .px(px(18.))
                 .py(px(16.))

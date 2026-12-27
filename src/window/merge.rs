@@ -10,7 +10,7 @@ use super::{
     filter::Page,
     model::{Library, Model},
     transfer,
-    widgets::{entry, field, muted, primary, rule},
+    widgets::{entry, field, muted, primary, rule, scroller},
     words::{explain, say, tr},
 };
 use crate::transfer::{Merge, Op, Pack, Request, new_module};
@@ -163,7 +163,7 @@ pub fn view(model: Model, draft: Draft, busy: Signal<bool>) -> View {
     row()
         .flex_shrink(1.)
         .child(
-            scroll().flex_shrink(1.).child(
+            scroller().flex_shrink(1.).child(
                 row()
                     .gap(px(9.))
                     .px(px(18.))

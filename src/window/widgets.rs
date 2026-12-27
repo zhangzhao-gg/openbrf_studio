@@ -80,6 +80,11 @@ pub fn action(
         }))
 }
 
+/// 滚动区。正在输入时，点里面的按钮一次就生效。
+pub fn scroller() -> Scroll {
+    scroll().keyboard_taps(KeyboardTaps::Handled)
+}
+
 /// 主要按钮。`ready` 为假时变暗，不响应点击。
 pub fn primary(
     label: impl Fn() -> String + 'static,

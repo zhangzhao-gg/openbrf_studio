@@ -8,7 +8,7 @@ use super::{
     dialogs::Dialog,
     filter::Page,
     model::{Library, Model},
-    widgets::{muted, primary, segments},
+    widgets::{muted, primary, scroller, segments},
     words::tr,
 };
 use crate::{MAP_NAMES, SKILL};
@@ -295,7 +295,7 @@ pub fn view(model: Model, brief: Brief) -> View {
         }))
         .child(muted(explain))
         .child(
-            scroll()
+            scroller()
                 .h(px(300.))
                 .rounded(move || theme().radius)
                 .bg(move || theme().background)

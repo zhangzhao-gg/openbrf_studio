@@ -8,7 +8,7 @@ use super::{
     dialogs::Dialog,
     filter::slot_name,
     model::Model,
-    widgets::{action, muted, primary, rule},
+    widgets::{action, muted, primary, rule, scroller},
     words::tr,
 };
 use crate::transfer::{Op, Pick};
@@ -132,7 +132,7 @@ pub fn view(model: Model, kit: Kit) -> View {
                 .child(preset(tr().common.clear.to_owned(), BTreeSet::new())),
         )
         .child(rule())
-        .child(scroll().flex_shrink(1.).child(list))
+        .child(scroller().flex_shrink(1.).child(list))
         .child(rule())
         .child(
             row()

@@ -10,7 +10,7 @@ use super::{
     filter::{self, Filter, Page, Scope},
     merge,
     model::{Library, Model},
-    widgets::{action, choice, entry, field, muted, primary, rule, segments, suggest},
+    widgets::{action, choice, entry, field, muted, primary, rule, scroller, segments, suggest},
     words::{explain, say, tr},
 };
 use crate::{
@@ -690,7 +690,7 @@ pub fn shell(
     row()
         .flex_shrink(1.)
         .child(
-            scroll().flex_shrink(1.).child(
+            scroller().flex_shrink(1.).child(
                 row()
                     .gap(px(10.))
                     .px(px(18.))
