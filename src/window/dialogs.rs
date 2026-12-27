@@ -7,6 +7,7 @@
 use super::{
     agent::{self, Brief},
     checks,
+    creature::{self, Draft},
     kit::{self, Kit},
     model::Model,
     motions,
@@ -21,6 +22,7 @@ use nsh_core::prelude::*;
 pub enum Dialog {
     Notice(String, String),
     Form(Box<Form>),
+    Creature(Draft),
     Kit(Kit),
     Motions,
     Checks,
@@ -36,6 +38,7 @@ impl Dialog {
         match self {
             Self::Notice(title, _) => title.clone(),
             Self::Form(form) => form.title(),
+            Self::Creature(_) => tr().creature.title.into(),
             Self::Kit(kit) => (tr().kit.title)(&kit.name),
             Self::Motions => tr().motions.title.into(),
             Self::Checks => tr().command.check.into(),
@@ -58,6 +61,7 @@ pub fn host(model: Model) -> impl IntoElement {
             let body = match shown {
                 Dialog::Notice(_, body) => notice(&body),
                 Dialog::Form(form) => transfer::form(model, &form, busy),
+                Dialog::Creature(draft) => creature::view(model, &draft, busy),
                 Dialog::Kit(kit) => kit::view(model, kit),
                 Dialog::Motions => motions::view(model),
                 Dialog::Checks => checks::view(model),

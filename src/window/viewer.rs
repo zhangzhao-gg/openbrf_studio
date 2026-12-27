@@ -293,7 +293,7 @@ fn modes(model: Model) -> View {
     row
 }
 
-pub fn dock(model: Model, timeline: Signal<bool>) -> View {
+pub fn dock(model: Model) -> View {
     view()
         .flex_row()
         .items_center()
@@ -329,10 +329,21 @@ pub fn dock(model: Model, timeline: Signal<bool>) -> View {
                     )
                     .child(action(
                         tr().viewer.actions.to_owned(),
-                        move || timeline.get(),
-                        move || timeline.update(|v| *v = !*v),
+                        move || model.timeline.get(),
+                        move || model.timeline.update(|v| *v = !*v),
                     ))
                     .child(divider())
+            },
+        ))
+        .child(when(
+            move || !matches!(model.page.get(), Page::Material | Page::Texture),
+            move || {
+                action(
+                    tr().bones.show,
+                    move || model.rigged.get(),
+                    move || model.toggle_bones(),
+                )
+                .tooltip(hint(tr().bones.show_hint))
             },
         ))
         .child(tool(

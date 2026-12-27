@@ -5,7 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 use super::{
-    editor,
+    bones, editor,
     filter::{Page, exists, kind_name, slot_name},
     mesh,
     model::{Library, Model},
@@ -718,6 +718,9 @@ pub fn inspector(model: Model) -> View {
     let content = move || {
         if model.editing.get() {
             return editor::view(model);
+        }
+        if model.rigged.get() && !matches!(model.page.get(), Page::Material | Page::Texture) {
+            return bones::view(model);
         }
         let chosen = model.selection.get();
         let page = model.page.get();

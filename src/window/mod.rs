@@ -6,9 +6,11 @@
  */
 //! 三维画面由 openbrf-studio 的渲染器直接绘制，界面使用各平台的原生控件。
 mod agent;
+mod bones;
 mod browser;
 mod checks;
 mod commands;
+mod creature;
 mod dialogs;
 mod editor;
 mod export;
@@ -20,17 +22,18 @@ mod model;
 mod motions;
 mod selection;
 mod stage;
+mod timeline;
 mod transfer;
 mod viewer;
 mod widgets;
 mod words;
 
-use crate::viewport::Channel;
+use crate::viewport::{Channel, Grip};
 use commands::Command;
 use dialogs::Dialog;
 use filter::{Page, exists};
 use model::Model;
-use nsh_base::{SelectItem, SliderValue, Theme, slider, theme};
+use nsh_base::{SelectItem, Theme, theme};
 use nsh_core::{element::desktop::window as app_window, prelude::*};
 use nsh_gpu::GpuViewExt;
 #[cfg(target_os = "linux")]
@@ -40,13 +43,13 @@ use nsh_platform_macos as platform;
 #[cfg(target_os = "windows")]
 use nsh_platform_windows as platform;
 use serde_json::Value;
-use stage::{Stage, Viewport};
+use stage::{Spot, Stage, Viewport};
 use std::{
     path::PathBuf,
     process::{ExitCode, Termination},
     sync::{Mutex, PoisonError},
 };
-use widgets::{action, choice, hint, muted, primary, segments};
+use widgets::{action, hint, muted, primary, segments};
 use words::{Language, tr};
 
 /// 启动时打开的 MOD 与定位的记录，由命令行或测试在窗口出现前放入。
@@ -314,14 +317,28 @@ fn picture_bar(model: Model) -> View {
         ))
 }
 
-fn canvas_area(model: Model, timeline: Signal<bool>) -> View {
+fn canvas_area(model: Model) -> View {
     let stage = model.stage();
     let area = signal((1f32, 1f32));
     // 按下时的位置，移动超过几个点才算拖动
     let start = signal(None::<(f32, f32)>);
     let last = signal(None::<(f32, f32)>);
-    let (moved, wheel, pinch, picked) =
-        (stage.clone(), stage.clone(), stage.clone(), stage.clone());
+    // 正在拖动的受击范围圆点
+    let grip = signal(None::<Grip>);
+    let (moved, wheel, pinch, picked, pressed) = (
+        stage.clone(),
+        stage.clone(),
+        stage.clone(),
+        stage.clone(),
+        stage.clone(),
+    );
+    let spot = move |p: Point<Points>| {
+        let size = untracked(|| area.get());
+        Spot {
+            size,
+            at: (p.x.0 / size.0, p.y.0 / size.1),
+        }
+    };
     let source = stage;
     let details = move || {
         model.flat.with(|f| {
@@ -358,8 +375,17 @@ fn canvas_area(model: Model, timeline: Signal<bool>) -> View {
                     let at = (e.position.x.0, e.position.y.0);
                     let Some(button) = e.pressed_button else {
                         last.set(None);
+                        grip.set(None);
                         return;
                     };
+                    if let Some(grip) = untracked(|| grip.get()) {
+                        if let Some(next) = moved.drag(spot(e.position), grip) {
+                            bones::reshape(model, Some(next));
+                        }
+                        start.set(Some(at));
+                        last.set(Some(at));
+                        return;
+                    }
                     if let Some(from) = untracked(|| last.get()) {
                         let height = untracked(|| area.get()).1;
                         let (dx, dy) = ((at.0 - from.0) / height, (at.1 - from.1) / height);
@@ -386,19 +412,34 @@ fn canvas_area(model: Model, timeline: Signal<bool>) -> View {
                 .on_pinch(move |e: &PinchEvent| {
                     pinch.adjust(|camera| camera.zoom(1. / (1. + e.delta.0)));
                 })
+                .on_press_down(move |e: &PressEvent| {
+                    let held = pressed.grip(spot(e.position));
+                    // 拖动时骨骼不能继续移动
+                    if held.is_some() {
+                        model.play(false);
+                    }
+                    grip.set(held);
+                })
                 .on_press(move |e: &PressEvent| {
                     dismiss_keyboard();
+                    if untracked(|| grip.get()).is_some() {
+                        grip.set(None);
+                        return start.set(None);
+                    }
                     let at = (e.position.x.0, e.position.y.0);
                     let dragged = untracked(|| start.get())
                         .is_some_and(|s| (s.0 - at.0).hypot(s.1 - at.1) > 4.);
                     start.set(None);
                     if !dragged {
-                        let (w, h) = untracked(|| area.get());
+                        let spot = spot(e.position);
+                        if untracked(|| model.rigged.get()) {
+                            return model.bone.set(picked.bone(spot));
+                        }
                         // 平铺的贴图不是网格
                         let known = |id: &usize| {
                             model.current().is_some_and(|c| exists(&c, Page::Mesh, *id))
                         };
-                        let hit = picked.pick(at.0 / w, at.1 / h).filter(known);
+                        let hit = picked.pick(spot).filter(known);
                         model.picked.set(hit);
                         if let Some(id) =
                             hit.filter(|_| untracked(|| model.page.get()) == Page::Mesh)
@@ -428,7 +469,7 @@ fn canvas_area(model: Model, timeline: Signal<bool>) -> View {
                     .right(px(0.))
                     .pointer_events(PointerEvents::BoxNone)
                     .items_center()
-                    .child(viewer::dock(model, timeline))
+                    .child(viewer::dock(model))
             },
         ))
         .child(
@@ -483,140 +524,6 @@ fn part_card(model: Model) -> View {
         ))
 }
 
-fn transport(model: Model) -> View {
-    let stage = model.stage();
-    let (seek, clock) = (stage.clone(), stage);
-    // 播放时把渲染线程的进度显示到滑块
-    effect(move || {
-        if !model.playing.get() {
-            return;
-        }
-        let clock = clock.clone();
-        let ticker = spawn(async move {
-            loop {
-                timer(std::time::Duration::from_millis(50)).await;
-                model.phase.set(clock.read(|s| s.phase));
-            }
-        });
-        cleanup(move || ticker.cancel());
-    });
-    let play = move || model.play(!untracked(|| model.playing.get()));
-    let steed = move || {
-        model.library.with(|l| {
-            l.as_ref()
-                .and_then(|c| c.outfit(&model.outfit.get()).ok())
-                .is_some_and(|o| o.worn.contains_key("horse"))
-        })
-    };
-    view()
-        .flex_row()
-        .items_center()
-        .gap(px(10.))
-        .h(px(52.))
-        .px(px(12.))
-        .bg(move || theme().card)
-        .border_t_1()
-        .border_color(move || theme().border)
-        .child(
-            action(
-                move || {
-                    if model.playing.get() {
-                        tr().common.pause
-                    } else {
-                        tr().common.play
-                    }
-                    .to_owned()
-                },
-                move || model.playing.get(),
-                play,
-            )
-            .label(tr().app.toggle_play),
-        )
-        .child(view().w(px(170.)).child(choice(
-            tr().app.action,
-            move || model.playback.with(|p| action_items(&p.actions)),
-            move || model.playback.with(|p| p.action.clone()),
-            true,
-            move |next| model.act(next.to_owned(), None),
-        )))
-        .child(when(
-            move || model.playback.with(|p| p.variants.len() > 1),
-            move || {
-                choice(
-                    tr().app.variants,
-                    move || {
-                        model.playback.with(|p| {
-                            let rows = p.variants.iter().enumerate();
-                            rows.map(|(i, fits)| {
-                                SelectItem::new(i.to_string(), (tr().app.variant)(i + 1))
-                                    .disabled(!fits)
-                            })
-                            .collect()
-                        })
-                    },
-                    move || model.playback.with(|p| p.variant.to_string()),
-                    false,
-                    move |next| {
-                        let action = untracked(|| model.playback.with(|p| p.action.clone()));
-                        model.act(action, next.parse().ok());
-                    },
-                )
-            },
-        ))
-        .child(
-            slider()
-                .value(move || SliderValue::from(f64::from(model.phase.get())))
-                .min(0.)
-                .max(1.)
-                .step(0.001)
-                .accessibility_label(tr().app.progress)
-                .on_change(move |next: &SliderValue| {
-                    let phase = next.end() as f32;
-                    model.play(false);
-                    model.phase.set(phase);
-                    seek.update(|s| s.phase = phase);
-                })
-                .flex_1()
-                .track_style(|s| s.h(px(4.)).rounded_full().bg(move || theme().accent))
-                .range_style(|s| s.rounded_full().bg(move || theme().primary))
-                .thumb_style(|s| s.size(px(14.)).rounded_full().bg(move || theme().primary)),
-        )
-        .child(
-            muted(move || {
-                let seconds = model.playback.with(|p| p.seconds);
-                format!("{:.2} / {seconds:.2} s", model.phase.get() * seconds)
-            })
-            .tabular_nums()
-            .w(px(90.)),
-        )
-        .child(when(steed, move || {
-            action(
-                tr().app.ride.to_owned(),
-                move || model.mounted.get(),
-                move || {
-                    model.mounted.update(|v| *v = !*v);
-                    model.show(false);
-                },
-            )
-        }))
-        .child(choice(
-            tr().app.hand,
-            || {
-                [
-                    ("auto", tr().app.hand_auto),
-                    ("melee", tr().app.hand_melee),
-                    ("ranged", tr().app.hand_ranged),
-                    ("none", tr().app.hand_none),
-                ]
-                .map(|(v, t)| SelectItem::new(v, t))
-                .into()
-            },
-            move || model.outfit.with(|s| s.hand.clone()),
-            false,
-            move |next| model.dress(|s| s.hand = next.to_owned()),
-        ))
-}
-
 fn welcome(model: Model) -> View {
     let mut languages = view().flex_row().gap(px(4.));
     for language in Language::ALL {
@@ -646,7 +553,6 @@ fn welcome(model: Model) -> View {
 }
 
 fn workspace(model: Model) -> View {
-    let timeline = signal(false);
     view()
         .flex_1()
         .flex_row()
@@ -657,14 +563,14 @@ fn workspace(model: Model) -> View {
         .child(
             view()
                 .flex_1()
-                .child(canvas_area(model, timeline))
+                .child(canvas_area(model))
                 .child(when(
                     move || matches!(model.page.get(), Page::Material | Page::Texture),
                     move || picture_bar(model),
                 ))
                 .child(when(
-                    move || timeline.get() && model.playback.with(|p| p.actor),
-                    move || transport(model),
+                    move || model.timeline.get() && model.playback.with(|p| p.actor),
+                    move || timeline::view(model),
                 )),
         )
         .child(when(
@@ -708,6 +614,8 @@ pub fn App() -> impl IntoElement {
     set_color_scheme(Appearance::Dark);
     let model = Model::new(Stage::default(), Language::remembered());
     commands::bind(model);
+    bones::bind(model);
+    timeline::bind(model);
     effect(move || commands::menu_bar(model));
     let start = START.lock().unwrap_or_else(PoisonError::into_inner).take();
     if let Some(start) = start {
@@ -739,6 +647,7 @@ pub fn App() -> impl IntoElement {
             .flex_1()
             .bg(move || theme().background)
             .text_color(move || theme().foreground)
+            .on_file_drop(move |e: &FileDropEvent| commands::accept(model, e))
             .child(dynamic(move || {
                 model.language.get();
                 screen()

@@ -5,7 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 use super::{
-    agent, checks,
+    agent, checks, creature,
     dialogs::Dialog,
     editor, export,
     filter::Page,
@@ -17,6 +17,7 @@ use super::{
 };
 use crate::transfer::{Clipboard, Op, Pick, Request};
 use nsh_core::{
+    access::file_url_path,
     desktop::MenuRole,
     element::desktop::{MenuItem, set_application_menu},
     file_dialog::FileFilter,
@@ -43,6 +44,8 @@ pub enum Command {
     ImportDds,
     ImportObj,
     ImportSmd,
+    ImportModel,
+    ReplaceModel,
     ExportSmd,
     ExportMotion,
     Undo,
@@ -77,6 +80,8 @@ impl Command {
             ImportDds => tr().command.import_dds,
             ImportObj => tr().command.import_obj,
             ImportSmd => tr().command.import_smd,
+            ImportModel => tr().creature.open,
+            ReplaceModel => tr().creature.reopen,
             ExportSmd => tr().command.export_smd,
             ExportMotion => tr().command.export_motion,
             Undo => tr().command.undo,
@@ -175,6 +180,12 @@ impl Model {
                 own.push(EditMesh);
             }
             own.push(ExportSmd);
+            if self
+                .current()
+                .is_some_and(|c| creature::current(self, &c).is_some())
+            {
+                own.push(ReplaceModel);
+            }
         }
         [
             own,
@@ -186,6 +197,7 @@ impl Model {
                 ImportDds,
                 ImportObj,
                 ImportSmd,
+                ImportModel,
             ],
             vec![Undo, Redo, OpenAnother, Agent],
         ]
@@ -255,6 +267,7 @@ impl Model {
             EditMesh => batch(|| {
                 self.focus_mode.set(false);
                 self.details.set(true);
+                self.rigged.set(false);
                 self.editing.set(true);
             }),
             Kit => kit::open(self),
@@ -272,6 +285,8 @@ impl Model {
             ImportDds => self.import(Op::Dds, "dds"),
             ImportObj => self.import(Op::Obj, "obj"),
             ImportSmd => self.import(Op::Smd, "smd"),
+            ImportModel => creature::pick(self),
+            ReplaceModel => creature::reopen(self),
             ExportSmd => export::meshes(self),
             ExportMotion => export::motion(self),
             Undo => open(self, Request::new(Op::Undo), None),
@@ -354,6 +369,38 @@ impl Model {
     }
 }
 
+/// 拖进窗口的目录当作 MOD 打开，文件按类型导入。
+pub fn accept(model: Model, dropped: &FileDropEvent) {
+    let first = dropped.uris.first();
+    let Some(path) = first.and_then(|uri| file_url_path(uri)) else {
+        return;
+    };
+    if untracked(|| model.dialog.with(Option::is_some)) {
+        return;
+    }
+    if path.is_dir() {
+        return model.open(path, None, None);
+    }
+    let kind = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+    let kind = kind.to_ascii_lowercase();
+    if model.current().is_none() {
+        return;
+    }
+    let op = match kind.as_str() {
+        "dds" => Op::Dds,
+        "obj" => Op::Obj,
+        // 没有指明新骨架时，SMD 对应到已有的骨架
+        "smd" => Op::Smd,
+        _ if creature::KINDS.contains(&kind.as_str()) => return creature::open(model, path),
+        _ => return,
+    };
+    let request = Request {
+        file: Some(path),
+        ..Request::new(op)
+    };
+    open(model, request, model.target().and_then(|t| t.archive));
+}
+
 /// 测试用环境变量换掉本机共用的剪贴板，避免读写用户正在使用的内容。
 fn clipboard() -> anyhow::Result<Clipboard> {
     match std::env::var_os("OPENBRF_STUDIO_CLIPBOARD") {
@@ -424,6 +471,11 @@ pub fn bind(model: Model) {
     on_key("i", move |_| {
         if quiet() {
             model.toggle_details();
+        }
+    });
+    on_key("b", move |_| {
+        if quiet() && !matches!(page(), Page::Material | Page::Texture) {
+            model.toggle_bones();
         }
     });
     on_key("v", move |_| {
@@ -522,6 +574,8 @@ pub fn menu_bar(model: Model) {
                 item(ImportDds),
                 item(ImportObj),
                 item(ImportSmd),
+                item(ImportModel),
+                item(ReplaceModel),
                 item(ExportSmd),
                 item(ExportMotion),
                 MenuItem::separator(),

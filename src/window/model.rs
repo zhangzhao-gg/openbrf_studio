@@ -11,13 +11,15 @@ use super::{
     filter::{self, Filter, Page, Scope},
     selection::{Families, Selection},
     stage::{Actor, Motions, Stage},
+    timeline::Cut,
     words::{Language, explain, say, tr},
 };
 use crate::{
     Catalog, Entry, Material,
     resources::Info,
+    transfer::Creature,
     viewport::{Channel, Draft, Orientation, Scene},
-    warband::Selection as Outfit,
+    warband::{Bodies, Capsule, Selection as Outfit},
 };
 use nsh_core::prelude::*;
 use serde_json::Value;
@@ -28,6 +30,7 @@ struct Loaded {
     families: Families,
     /// 按编号排列的材质，列表逐行读取时不必重新排序。
     materials: Vec<Entry<Material>>,
+    creatures: Vec<Creature>,
 }
 
 /// 打开的 MOD，克隆只增加引用。
@@ -38,11 +41,17 @@ impl Library {
     fn new(catalog: Catalog) -> Self {
         let families = Families::new(catalog.mesh_families());
         let materials = catalog.materials().cloned().collect();
+        let creatures = catalog.creatures();
         Self(Arc::new(Loaded {
+            creatures,
             catalog,
             families,
             materials,
         }))
+    }
+    /// 从外来模型导入过的生物。
+    pub fn creatures(&self) -> &[Creature] {
+        &self.0.creatures
     }
     pub fn families(&self) -> &Families {
         &self.0.families
@@ -83,6 +92,40 @@ pub struct Playback {
     pub variants: Vec<bool>,
     pub variant: usize,
     pub seconds: f32,
+}
+
+/// 视口里的骨架，和还没有写入的受击范围。
+#[derive(Clone, PartialEq, Default)]
+pub struct Rig {
+    /// 骨架在资源库中的编号。
+    pub skeleton: Option<usize>,
+    /// 读取时的受击范围，文件里没有这副骨架时为空。
+    pub known: Option<Bodies>,
+    pub capsules: Vec<Option<Capsule>>,
+}
+
+impl Rig {
+    fn new(c: &Catalog, skeleton: Option<usize>) -> anyhow::Result<Self> {
+        let Some(record) = skeleton.and_then(|id| Some(&c.skeletons.get(id)?.record)) else {
+            return Ok(Self::default());
+        };
+        let known = c.bodies(&record.name)?;
+        let mut capsules = known.as_ref().map_or(vec![], |b| b.capsules.clone());
+        capsules.resize(record.bones.len(), None);
+        Ok(Self {
+            skeleton,
+            known,
+            capsules,
+        })
+    }
+
+    /// 改动过的骨骼。
+    pub fn changes(&self) -> impl Iterator<Item = usize> {
+        let old = self.known.as_ref().map_or(&[][..], |b| &b.capsules);
+        let now = self.capsules.iter().enumerate();
+        now.filter(|(i, c)| old.get(*i).copied().flatten() != **c)
+            .map(|(i, _)| i)
+    }
 }
 
 /// 平面查看的贴图。材质页可以换看各个通道。
@@ -138,6 +181,20 @@ pub struct Model {
     pub phase: Signal<f32>,
     pub angle: Signal<f32>,
     pub mounted: Signal<bool>,
+    /// 显示动作的时间轴。
+    pub timeline: Signal<bool>,
+    /// 显示骨骼。蒙皮网格此时挂上骨架，可以播放动作。
+    pub rigged: Signal<bool>,
+    /// 网格页指定的骨架，为空时按网格判断。
+    pub skeleton: Signal<Option<usize>>,
+    /// 选中的骨骼。
+    pub bone: Signal<Option<usize>>,
+    /// 正在使用的骨架和它的受击范围。
+    pub rig: Signal<Rig>,
+    /// 在视口里显示受击范围。
+    pub shells: Signal<bool>,
+    /// 正在播放的动作在动作表里的一行，和还没有写入的修改。
+    pub cut: Signal<Option<Cut>>,
     pub pinned: Signal<Option<String>>,
     pub picked: Signal<Option<usize>>,
     pub flat: Signal<Flat>,
@@ -156,6 +213,8 @@ pub struct Model {
 /// 视口要显示的内容，在后台线程装配。
 enum Subject {
     Meshes(Vec<usize>, Draft),
+    /// 挂上骨架的网格、指定的骨架和动作
+    Rigged(Vec<usize>, Option<usize>, Option<(String, Option<usize>)>),
     Texture(usize, Channel),
     Outfit(Outfit, bool, Option<(String, Option<usize>)>),
 }
@@ -164,17 +223,21 @@ struct Ready {
     scene: Scene,
     motions: Motions,
     playback: Playback,
+    rig: Rig,
+    cut: Option<Cut>,
     shown: Option<(usize, Info)>,
 }
 
-fn prepare(c: &Catalog, subject: Subject) -> anyhow::Result<Ready> {
+fn prepare(c: &Library, subject: Subject) -> anyhow::Result<Ready> {
     let still = |scene| Ready {
         scene,
         motions: (None, None),
         playback: Playback::default(),
+        rig: Rig::default(),
+        cut: None,
         shown: None,
     };
-    let (outfit, mounted, action) = match subject {
+    let (mut scene, action) = match subject {
         Subject::Meshes(ids, draft) => return Ok(still(c.mesh_scene_with(&ids, &draft)?)),
         Subject::Texture(id, channel) => {
             return Ok(Ready {
@@ -182,9 +245,17 @@ fn prepare(c: &Catalog, subject: Subject) -> anyhow::Result<Ready> {
                 ..still(c.texture_scene(id, channel)?)
             });
         }
-        Subject::Outfit(outfit, mounted, action) => (outfit, mounted, action),
+        Subject::Rigged(ids, skeleton, action) => match c.rig_scene(&ids, skeleton) {
+            Ok(scene) => (scene, action),
+            // 没有蒙皮或找不到骨架时照常显示网格，并说明原因
+            Err(e) => {
+                let mut scene = c.mesh_scene(&ids)?;
+                scene.warnings.push(format!("{e:#}"));
+                return Ok(still(scene));
+            }
+        },
+        Subject::Outfit(outfit, mounted, action) => (c.outfit_scene(&outfit, mounted)?, action),
     };
-    let mut scene = c.outfit_scene(&outfit, mounted)?;
     if !scene.is_actor() {
         return Ok(still(scene));
     }
@@ -202,9 +273,17 @@ fn prepare(c: &Catalog, subject: Subject) -> anyhow::Result<Ready> {
         .or_else(|| variants.iter().position(|&fits| fits));
     let motions = scene.motions(c, &action, variant);
     let seconds = motions.0.as_ref().map_or(0., |m| m.seconds);
+    let rig = Rig::new(c, scene.skeleton).unwrap_or_else(|e| {
+        scene.warnings.push(format!("{e:#}"));
+        Rig::default()
+    });
+    let clip = motions.0.as_ref().map(|m| &m.clip);
+    let cut = clip.and_then(|clip| Cut::new(c, scene.skeleton, &action, variant?, clip));
     Ok(Ready {
         scene,
+        cut,
         motions,
+        rig,
         shown: None,
         playback: Playback {
             actor: true,
@@ -307,6 +386,13 @@ impl Model {
             phase: signal(0.),
             angle: signal(0.),
             mounted: signal(false),
+            timeline: signal(false),
+            rigged: signal(false),
+            skeleton: signal(None),
+            bone: signal(None),
+            rig: signal(Rig::default()),
+            shells: signal(true),
+            cut: signal(None),
             pinned: signal(None),
             picked: signal(None),
             flat: signal(Flat::default()),
@@ -438,6 +524,8 @@ impl Model {
         self.pinned.set(None);
         self.editing.set(false);
         self.draft.set(Draft::default());
+        self.rig.set(Rig::default());
+        self.cut.set(None);
         self.stage().update(|s| s.actors.clear());
         self.library.set(Some(c.clone()));
         let number = |v: &Value| v.as_u64().map(|n| n as usize);
@@ -511,6 +599,7 @@ impl Model {
             self.picked.set(None);
             self.outfit.set(outfit.unwrap_or_default());
             self.mounted.set(false);
+            self.skeleton.set(None);
             self.flat.update(|f| {
                 (f.layer, f.frame, f.playing, f.shown) = (0, 0, false, None);
             });
@@ -599,6 +688,8 @@ impl Model {
                 .collect(),
         );
         self.playback.set(Playback::default());
+        self.hang(Rig::default());
+        self.cut.set(None);
         self.flat.update(|f| (f.shown, f.playing) = (None, false));
         self.stage().update(|s| s.actors.clear());
     }
@@ -634,6 +725,10 @@ impl Model {
             Some(Subject::Texture(id, flat.channel))
         };
         let subject = match page {
+            Page::Mesh if untracked(|| self.rigged.get()) => {
+                let skeleton = untracked(|| self.skeleton.get());
+                Some(Subject::Rigged(chosen.ids, skeleton, action))
+            }
             Page::Mesh => {
                 let draft = untracked(|| self.draft.get());
                 Some(Subject::Meshes(chosen.ids, draft))
@@ -702,6 +797,8 @@ impl Model {
                     self.play(false);
                 }
                 self.playback.set(ready.playback);
+                self.hang(ready.rig);
+                self.cut.set(ready.cut);
                 self.flat.update(|f| f.shown = ready.shown);
                 // 换成网格或贴图后，左侧固定的角色不再存在
                 let paired = stage.read(|s| s.actors.len() == 2);
@@ -710,6 +807,35 @@ impl Model {
                 }
             });
         });
+    }
+
+    /// 换上新的骨架。同一副骨架上还没有写入的受击范围保留。
+    fn hang(self, rig: Rig) {
+        let same = untracked(|| {
+            let old = self.rig.with(|r| (r.skeleton, r.known.clone()));
+            old == (rig.skeleton, rig.known.clone())
+        });
+        if !same {
+            let count = rig.capsules.len();
+            self.bone.update(|b| *b = b.filter(|&b| b < count));
+            self.rig.set(rig);
+        }
+    }
+
+    /// 显示或收起骨骼。蒙皮网格会挂上骨架，镜头不变。
+    pub fn toggle_bones(self) {
+        let on = !untracked(|| self.rigged.get());
+        batch(|| {
+            self.rigged.set(on);
+            if on {
+                self.editing.set(false);
+                self.focus_mode.set(false);
+                self.details.set(true);
+            }
+        });
+        if untracked(|| self.page.get()) == Page::Mesh {
+            self.show(true);
+        }
     }
 
     pub fn play(self, on: bool) {
