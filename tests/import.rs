@@ -534,6 +534,20 @@ fn action_ranges_events_and_hit_capsules_come_from_the_settings() {
     assert_eq!(now.len(), all.len());
 }
 
+#[test]
+fn a_quadruped_keeps_its_front_legs_walking() {
+    let (Some(file), Some(dir)) = (model("Fox.glb"), writable("gekokujo")) else {
+        return;
+    };
+    let c = Catalog::open(dir.path(), None).unwrap();
+    let plan = apply(&c, &request(&file, "fox", &json!({"race": true}))).unwrap();
+    let grips = &plan.report.unwrap()["grips"];
+    assert_eq!(
+        (&grips["head"], &grips["split"]),
+        (&json!("b_Head_05"), &json!(false))
+    );
+}
+
 /// 动作头的 amf 标志，低 12 位是优先级。
 fn master(root: &Path, name: &str) -> u32 {
     let text = String::from_utf8_lossy(&fs::read(root.join("actions.txt")).unwrap()).into_owned();

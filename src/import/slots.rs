@@ -297,7 +297,13 @@ pub(crate) fn arrange(model: &mut Model, grips: &Grips, person: bool, mount: boo
             body.find(grips.right_hand.as_ref(), |n| is_hand(n, true))?,
         );
         if let (Some(head), Some(left), Some(right), false) = (parts.0, parts.1, parts.2, mount) {
-            legs = body.legs(&[head, left, right]);
+            // 头不在双腿上方的是四足动物，前腿也在走路，上下半身不能分开
+            let upright = |l: &[usize; 4]| {
+                let hips = (body.world[l[0]].1 + body.world[l[2]].1) / 2.;
+                let spine = body.world[head].1 - hips;
+                spine.z > spine.truncate().length()
+            };
+            legs = body.legs(&[head, left, right]).filter(upright);
         }
     }
     if person {
