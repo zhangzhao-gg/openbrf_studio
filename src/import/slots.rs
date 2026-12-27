@@ -51,6 +51,9 @@ pub struct Found {
     pub split: bool,
     /// 骨骼已满 64 根，没有加上的定位点。
     pub missing: Vec<String>,
+    /// 模型里的全部骨骼，头和手可以从中指定。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bones: Vec<String>,
 }
 
 /// 加在一根骨骼下的定位点。
@@ -296,6 +299,9 @@ pub(crate) fn arrange(model: &mut Model, grips: &Grips, person: bool, mount: boo
         if let (Some(head), Some(left), Some(right), false) = (parts.0, parts.1, parts.2, mount) {
             legs = body.legs(&[head, left, right]);
         }
+    }
+    if person {
+        found.bones = model.bones.iter().map(|b| b.name.clone()).collect();
     }
     let label = |b: Option<usize>| b.map(|b| model.bones[b].name.clone());
     found.head = label(parts.0);

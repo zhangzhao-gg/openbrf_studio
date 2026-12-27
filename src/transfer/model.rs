@@ -126,7 +126,16 @@ impl Creature {
 impl Catalog {
     /// 导入过的生物，按名称排列。记录已损坏的不列出。
     pub fn creatures(&self) -> Vec<Creature> {
-        let folder = self.root.join("lua/creatures");
+        self.imported("lua/creatures")
+    }
+
+    /// 拆成零件导入过的机械，按名称排列。
+    pub fn machines(&self) -> Vec<Creature> {
+        self.imported("lua/machines")
+    }
+
+    fn imported(&self, folder: &str) -> Vec<Creature> {
+        let folder = self.root.join(folder);
         let files = crate::project::files(&folder, "json").unwrap_or_default();
         let read = |(name, path): (String, PathBuf)| {
             let trace: Trace = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
