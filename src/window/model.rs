@@ -452,6 +452,12 @@ impl Model {
         self.load(module, game, view, "", |_| {});
     }
 
+    /// 换成另一个 MOD，本体不变，完成后显示操作回执。
+    pub fn switch(self, module: PathBuf, note: String) {
+        let game = untracked(|| self.folders.get()).1;
+        self.load(module, game, None, note, |_| {});
+    }
+
     /// 换用另一个本体目录。
     pub fn relink(self, game: PathBuf) {
         if let Some(module) = untracked(|| self.folders.get()).0 {

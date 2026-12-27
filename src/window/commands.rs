@@ -9,7 +9,7 @@ use super::{
     dialogs::Dialog,
     editor, export,
     filter::Page,
-    kit,
+    kit, merge,
     model::{Library, Model},
     motions,
     transfer::open,
@@ -38,6 +38,8 @@ pub enum Command {
     EditMaterial,
     Kit,
     Motions,
+    MakePack,
+    InstallPack,
     New,
     SaveAs,
     NewMaterial,
@@ -52,6 +54,7 @@ pub enum Command {
     Redo,
     Open,
     OpenAnother,
+    CloneModule,
     Relink,
     Reload,
     Export,
@@ -74,6 +77,8 @@ impl Command {
             EditMaterial => tr().command.edit_material,
             Kit => tr().command.kit,
             Motions => tr().command.motions,
+            MakePack => tr().merge.make,
+            InstallPack => tr().merge.install,
             New => tr().command.new,
             SaveAs => tr().command.save_as,
             NewMaterial => tr().command.new_material,
@@ -88,6 +93,7 @@ impl Command {
             Redo => tr().command.redo,
             Open => tr().command.open,
             OpenAnother => tr().command.open_another,
+            CloneModule => tr().merge.clone,
             Relink => tr().command.relink,
             Reload => tr().command.reload,
             Export => tr().command.export,
@@ -155,13 +161,13 @@ impl Model {
     }
 
     /// 能对当前选择执行的操作，按菜单分组。
-    fn choices(self) -> [Vec<Command>; 3] {
+    fn choices(self) -> [Vec<Command>; 4] {
         let (page, count) = untracked(|| (self.page.get(), self.selection.with(|s| s.ids.len())));
         let editable = self.target().map(|t| t.archive.is_some());
         let mut own = match (page, editable) {
             (_, None) => vec![],
-            (Page::Troop, _) => vec![Kit, Motions, ExportMotion],
-            (Page::Item, _) => vec![CopyAll, Motions, ExportMotion],
+            (Page::Troop, _) => vec![Kit, Motions, MakePack, ExportMotion],
+            (Page::Item, _) => vec![CopyAll, Motions, MakePack, ExportMotion],
             (_, Some(false)) => vec![Copy, CopyAll, Duplicate],
             (_, Some(true)) => {
                 let mut list = vec![Copy, CopyAll, Cut, Duplicate];
@@ -189,8 +195,8 @@ impl Model {
         }
         [
             own,
+            vec![Paste, InstallPack],
             vec![
-                Paste,
                 New,
                 SaveAs,
                 NewMaterial,
@@ -199,7 +205,7 @@ impl Model {
                 ImportSmd,
                 ImportModel,
             ],
-            vec![Undo, Redo, OpenAnother, Agent],
+            vec![Undo, Redo, OpenAnother, CloneModule, Agent],
         ]
     }
 
@@ -271,6 +277,9 @@ impl Model {
                 self.editing.set(true);
             }),
             Kit => kit::open(self),
+            MakePack => merge::make(self),
+            InstallPack => merge::pick(self),
+            CloneModule => merge::clone(self),
             Motions => motions::open(self),
             New => open(self, Request::new(Op::New), None),
             SaveAs | NewMaterial => {
@@ -379,7 +388,12 @@ pub fn accept(model: Model, dropped: &FileDropEvent) {
         return;
     }
     if path.is_dir() {
-        return model.open(path, None, None);
+        // 内容包装进当前的 MOD，其余目录当作 MOD 打开
+        return if path.join("pack.json").is_file() && model.current().is_some() {
+            merge::install(model, path);
+        } else {
+            model.open(path, None, None);
+        };
     }
     let kind = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     let kind = kind.to_ascii_lowercase();
@@ -531,6 +545,7 @@ pub fn menu_bar(model: Model) {
             [
                 item(Open),
                 item(OpenAnother),
+                item(CloneModule),
                 item(Relink),
                 item(Reload),
                 MenuItem::separator(),
@@ -567,6 +582,8 @@ pub fn menu_bar(model: Model) {
                 item(EditMaterial),
                 item(Kit),
                 item(Motions),
+                item(MakePack),
+                item(InstallPack),
                 MenuItem::separator(),
                 item(New),
                 item(SaveAs),

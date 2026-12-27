@@ -6,11 +6,14 @@
  */
 #[path = "support/creature.rs"]
 mod creature;
+#[path = "support/merge.rs"]
+mod merge;
 #[path = "support/picture.rs"]
 mod picture;
 #[path = "support/viewer.rs"]
 mod viewer;
 use creature::*;
+use merge::*;
 use viewer::*;
 
 use nsh_core::{
@@ -68,24 +71,28 @@ impl Copy {
         Catalog::open(&self.root, None).unwrap()
     }
 
-    /// 除操作历史外全部文件的内容。
     fn files(&self) -> BTreeMap<PathBuf, Vec<u8>> {
-        fn read(folder: &Path, all: &mut BTreeMap<PathBuf, Vec<u8>>) {
-            for entry in fs::read_dir(folder).unwrap().map(Result::unwrap) {
-                if entry.file_name() == ".openbrf-studio" {
-                    continue;
-                }
-                if entry.file_type().unwrap().is_dir() {
-                    read(&entry.path(), all);
-                } else {
-                    all.insert(entry.path(), fs::read(entry.path()).unwrap());
-                }
+        contents(&self.root)
+    }
+}
+
+/// 除操作历史外全部文件的内容。
+fn contents(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    fn read(folder: &Path, all: &mut BTreeMap<PathBuf, Vec<u8>>) {
+        for entry in fs::read_dir(folder).unwrap().map(Result::unwrap) {
+            if entry.file_name() == ".openbrf-studio" {
+                continue;
+            }
+            if entry.file_type().unwrap().is_dir() {
+                read(&entry.path(), all);
+            } else {
+                all.insert(entry.path(), fs::read(entry.path()).unwrap());
             }
         }
-        let mut all = BTreeMap::new();
-        read(&self.root, &mut all);
-        all
     }
+    let mut all = BTreeMap::new();
+    read(root, &mut all);
+    all
 }
 
 fn required() -> String {
@@ -792,6 +799,13 @@ fn main() {
         ("pictures", pictures_show_channels_and_export_at_full_size),
         ("update", a_new_version_is_announced_inside_the_window),
         ("language", the_interface_follows_the_system_and_the_menu),
+        ("gear", gear_is_pasted_with_its_definition),
+        ("trigger", dropped_triggers_are_listed),
+        ("replace", gear_replaces_its_namesake),
+        ("troop", a_troop_is_renamed_or_replaces_its_namesake),
+        ("pack", a_pack_is_made_and_installed),
+        ("merge_words", the_merge_screens_are_in_english),
+        ("clone", a_module_is_copied_and_opened),
         ("creature", a_rigged_model_is_checked_imported_and_replaced),
         ("bones", bones_show_their_number_and_place),
         ("english", the_rig_screens_are_in_english),
