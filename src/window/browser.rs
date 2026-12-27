@@ -9,6 +9,7 @@ use super::{
     model::{Library, Model},
     viewer::{CUBE, icon, tool},
     widgets::{action, choice, hint, muted, segments, text_entry},
+    words::tr,
 };
 use nsh_base::{SelectItem, theme};
 use nsh_core::{element::desktop::popup_menu, prelude::*};
@@ -31,8 +32,12 @@ fn describe(c: &Library, page: Page, id: usize) -> (String, String, String) {
         }),
         Page::Texture => {
             let t = &c.images[id];
-            let from = t.source.map_or("未注册的文件".into(), file);
-            let state = if t.file.is_some() { "" } else { "缺文件" };
+            let from = t.source.map_or(tr().browser.unregistered.into(), file);
+            let state = if t.file.is_some() {
+                ""
+            } else {
+                tr().browser.no_file
+            };
             (t.name.clone(), from, state.into())
         }
         Page::Item => {
@@ -48,7 +53,10 @@ fn describe(c: &Library, page: Page, id: usize) -> (String, String, String) {
             let faction = c.roster.factions.get(t.faction);
             (
                 t.name.clone(),
-                format!("{} · #{id}", faction.map_or("无阵营", |f| &f.name)),
+                format!(
+                    "{} · #{id}",
+                    faction.map_or(tr().common.no_faction, |f| &f.name)
+                ),
                 format!("Lv.{}", t.level),
             )
         }
@@ -200,7 +208,11 @@ pub fn browser(model: Model) -> View {
         .child(filters(model))
         .child(when(
             move || model.rows.with(Vec::is_empty),
-            move || muted("没有匹配结果".to_owned()).mt(px(16.)).text_center(),
+            move || {
+                muted(tr().common.no_match.to_owned())
+                    .mt(px(16.))
+                    .text_center()
+            },
         ))
         .child(
             list(
@@ -210,7 +222,7 @@ pub fn browser(model: Model) -> View {
             .element_ref(&rows)
             .initial_scroll_index(first)
             .estimated_item_size(px(38.))
-            .label("资源列表")
+            .label(tr().browser.list)
             .flex_1(),
         )
 }
@@ -221,9 +233,9 @@ fn filters(model: Model) -> View {
     let groups = move || {
         let (page, filter) = (page(), model.filter.get());
         let all = match page {
-            Page::Item => "全部类型",
-            Page::Troop => "全部阵营",
-            _ => "所有资源包",
+            Page::Item => tr().browser.any_kind,
+            Page::Troop => tr().browser.any_faction,
+            _ => tr().browser.any_package,
         };
         let found = model.library.with(|l| {
             l.as_ref().map_or(vec![], |c| {
@@ -258,9 +270,9 @@ fn filters(model: Model) -> View {
             move || {
                 segments(
                     &[
-                        (Page::Mesh, "网格"),
-                        (Page::Material, "材质"),
-                        (Page::Texture, "贴图"),
+                        (Page::Mesh, tr().common.mesh),
+                        (Page::Material, tr().common.material),
+                        (Page::Texture, tr().common.texture),
                     ],
                     page,
                     move |next| model.go(next, None),
@@ -273,14 +285,14 @@ fn filters(model: Model) -> View {
                 .items_center()
                 .gap(px(4.))
                 .child(
-                    text_entry("搜索", "")
+                    text_entry(tr().common.search, "")
                         .placeholder(move || {
                             match page() {
-                                Page::Mesh => "搜索网格、材质或 BRF",
-                                Page::Material => "搜索材质、着色器或贴图",
-                                Page::Texture => "搜索贴图、DDS 或 BRF",
-                                Page::Item => "搜索装备、模型或编号",
-                                Page::Troop => "搜索兵种、阵营或编号",
+                                Page::Mesh => tr().browser.search_mesh,
+                                Page::Material => tr().browser.search_material,
+                                Page::Texture => tr().browser.search_texture,
+                                Page::Item => tr().browser.search_item,
+                                Page::Troop => tr().browser.search_troop,
                             }
                             .to_owned()
                         })
@@ -290,7 +302,7 @@ fn filters(model: Model) -> View {
                         .on_change(move |value: &str| model.narrow(|f| f.query = value.to_owned())),
                 )
                 .child(tool(
-                    "筛选",
+                    tr().browser.filter,
                     "M2 6H6 M10 6H18 M6 4H10V8H6Z M2 14H11 M15 14H18 M11 12H15V16H11Z",
                     move || expanded.get() || filtered(),
                     move || expanded.update(|v| *v = !*v),
@@ -303,13 +315,13 @@ fn filters(model: Model) -> View {
                     .gap(px(8.))
                     .child(dynamic(move || {
                         segments(
-                            scopes(page()),
+                            &scopes(page()),
                             move || model.filter.with(|f| f.scope),
                             move |scope| model.narrow(|f| (f.scope, f.group) = (scope, None)),
                         )
                     }))
                     .child(choice(
-                        "资源包、类型或阵营",
+                        tr().browser.group,
                         groups,
                         move || {
                             let group = model.filter.with(|f| f.group);
@@ -325,7 +337,7 @@ fn filters(model: Model) -> View {
                         move || page() == Page::Mesh,
                         move || {
                             action(
-                                "包含 LOD".to_owned(),
+                                tr().browser.lod.to_owned(),
                                 move || model.filter.with(|f| f.lod),
                                 move || model.narrow(|f| f.lod = !f.lod),
                             )
@@ -371,15 +383,15 @@ fn selection_tools(model: Model) -> View {
                 (!p.whole && p.level.parts.len() > 1).then_some(p.level.parts.len())
             })?;
             Some(
-                action(format!("整组 · {count}"), || false, move || model.group())
-                    .tooltip(hint("选择同一精度的所有分件 (G)")),
+                action((tr().browser.whole)(count), || false, move || model.group())
+                    .tooltip(hint(tr().browser.whole_hint)),
             )
         }))
         .child(when(
             move || model.selection.with(|s| s.explicit),
             move || {
                 tool(
-                    "清空选择",
+                    tr().browser.clear_selection,
                     "M5 5 15 15 M15 5 5 15",
                     || false,
                     move || model.clear(),

@@ -7,6 +7,7 @@
 use super::{
     model::{Library, Model},
     widgets::{action, choice, entry, field, muted, primary, suggest},
+    words::tr,
 };
 use crate::{
     Catalog, MAP_NAMES, Source,
@@ -17,8 +18,6 @@ use nsh_base::{SelectItem, theme};
 use nsh_core::prelude::*;
 use serde_json::Value;
 use std::sync::Arc;
-
-const SLOTS: [&str; 5] = ["底色 A", "底色 B", "法线", "环境", "高光"];
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
@@ -98,15 +97,15 @@ pub fn view(model: Model) -> View {
     let shared = s.shown.as_ref().filter(|m| m.source.editable).cloned();
     let mut kinds = vec![];
     if own {
-        kinds.push((Kind::Assign, "替换材质"));
+        kinds.push((Kind::Assign, tr().editor.assign));
     }
     if shared.is_some() {
-        kinds.push((Kind::Retexture, "替换贴图"));
+        kinds.push((Kind::Retexture, tr().editor.retexture));
     }
     if own {
-        kinds.push((Kind::Transform, "缩放与位置"));
+        kinds.push((Kind::Transform, tr().editor.transform));
     }
-    kinds.push((Kind::Revert, "回退上次修改"));
+    kinds.push((Kind::Revert, tr().editor.revert));
     let mut files: Vec<_> = [
         own.then(|| s.source.file.clone()),
         shared.as_ref().map(|m| m.source.file.clone()),
@@ -124,7 +123,7 @@ pub fn view(model: Model) -> View {
     let zero = || signal("0".to_owned());
     let rotate = [zero(), zero(), zero()];
     let offset = [zero(), zero(), zero()];
-    let note = signal("预览不会写入文件。".to_owned());
+    let note = signal(tr().editor.untouched.to_owned());
     let busy = signal(false);
     let planned = signal(None::<Arc<(Request, Plan)>>);
     let active = signal(None);
@@ -164,7 +163,7 @@ pub fn view(model: Model) -> View {
         untracked(|| {
             if planned.with(Option::is_some) {
                 planned.set(None);
-                note.set("预览不会写入文件。".into());
+                note.set(tr().editor.untouched.into());
                 if model.draft.with(|d| *d != restore) {
                     model.try_out(restore.clone());
                 }
@@ -177,7 +176,7 @@ pub fn view(model: Model) -> View {
     let request = move || -> Result<Request, &'static str> {
         let to = untracked(|| name.get()).trim().to_owned();
         let named = if to.is_empty() {
-            Err("请先选择目标名称")
+            Err(tr().editor.need_name)
         } else {
             Ok(to)
         };
@@ -195,7 +194,7 @@ pub fn view(model: Model) -> View {
                     name: material,
                     source,
                     ..
-                } = shown.clone().ok_or("当前材质不可编辑")?;
+                } = shown.clone().ok_or(tr().editor.locked)?;
                 Request {
                     archive: source.file,
                     change: Change::Retexture {
@@ -206,7 +205,7 @@ pub fn view(model: Model) -> View {
                 }
             }
             Kind::Transform => {
-                let wrong = "请填写有效数值，缩放需大于零";
+                let wrong = tr().editor.bad_numbers;
                 let scale = untracked(|| scale.get()).trim().parse::<f32>();
                 Request {
                     archive,
@@ -237,7 +236,7 @@ pub fn view(model: Model) -> View {
         };
         let (c, kept) = (library.clone(), kept.clone());
         busy.set(true);
-        note.set("正在比较原文件与修改结果…".into());
+        note.set(tr().editor.comparing.into());
         let asked = untracked(|| inputs.get());
         spawn(async move {
             let result = blocking(move || {
@@ -247,7 +246,7 @@ pub fn view(model: Model) -> View {
             .await;
             busy.set(false);
             if untracked(|| inputs.get()) != asked {
-                return note.set("内容已改变，请重新预览。".into());
+                return note.set(tr().editor.stale.into());
             }
             let (request, plan) = match result.map_err(anyhow::Error::from).flatten() {
                 Ok(done) => done,
@@ -275,9 +274,9 @@ pub fn view(model: Model) -> View {
             };
             note.set(
                 if draft.is_some() {
-                    "尚未保存。确认后将原件保留在 Resource/.openbrf-studio/。"
+                    tr().editor.unsaved
                 } else {
-                    "仅恢复下方差异，确认前仍显示当前模型。"
+                    tr().editor.only_revert
                 }
                 .into(),
             );
@@ -293,7 +292,7 @@ pub fn view(model: Model) -> View {
         };
         let c = c.clone();
         busy.set(true);
-        note.set("正在核对文件并写入…".into());
+        note.set(tr().editor.writing.into());
         model.task(async move {
             let result = blocking(move || {
                 let (module, game) = c.directories();
@@ -302,10 +301,7 @@ pub fn view(model: Model) -> View {
             .await;
             match result.map_err(anyhow::Error::from).flatten() {
                 Ok(plan) => model.reload(
-                    format!(
-                        "已保存 {}　·　{}　·　原件备份位于 Resource/.openbrf-studio/",
-                        plan.archive, plan.difference.target
-                    ),
+                    (tr().editor.saved)(&plan.archive, &plan.difference.target),
                     |_| {},
                 ),
                 Err(e) => {
@@ -329,7 +325,7 @@ pub fn view(model: Model) -> View {
         let (own, mesh) = (s.source.file.clone(), s.mesh.clone());
         let shared = shared.clone();
         move || match kind.get() {
-            Kind::Revert => "从以下资源包回退最近一次修改".to_owned(),
+            Kind::Revert => tr().editor.revert_from.to_owned(),
             Kind::Retexture => shared
                 .as_ref()
                 .map_or(String::new(), |m| format!("{}　{}", m.source.file, m.name)),
@@ -348,7 +344,7 @@ pub fn view(model: Model) -> View {
                     .map(|(_, n)| n.clone())
             }),
         };
-        format!("当前 · {}", now.unwrap_or("无".into()))
+        (tr().editor.current)(now.as_deref().unwrap_or(tr().common.none))
     };
     let current = computed(current);
     let naming = move || matches!(kind.get(), Kind::Assign | Kind::Retexture);
@@ -367,7 +363,7 @@ pub fn view(model: Model) -> View {
         .test_id("editor")
         .gap(px(10.))
         .child(choice(
-            "修改类型",
+            tr().editor.kind,
             move || {
                 options.with(|o| {
                     o.iter()
@@ -401,7 +397,7 @@ pub fn view(model: Model) -> View {
             move || kind.get() == Kind::Revert,
             move || {
                 choice(
-                    "需要回退的资源包",
+                    tr().editor.revert_package,
                     move || {
                         files
                             .get()
@@ -419,9 +415,9 @@ pub fn view(model: Model) -> View {
             move || kind.get() == Kind::Retexture,
             move || {
                 choice(
-                    "贴图通道",
+                    tr().inspector.channels,
                     || {
-                        let slots = SLOTS.iter().enumerate();
+                        let slots = tr().common.slots.iter().enumerate();
                         slots
                             .map(|(i, t)| SelectItem::new(i.to_string(), *t))
                             .collect()
@@ -437,9 +433,9 @@ pub fn view(model: Model) -> View {
                 .gap(px(6.))
                 .child(muted(move || current.get()))
                 .child(suggest(
-                    "新名称",
+                    tr().editor.new_name,
                     name,
-                    "输入或选择名称",
+                    tr().editor.new_name_hint,
                     move || {
                         names.with(|n| {
                             if kind.get() == Kind::Assign {
@@ -457,9 +453,12 @@ pub fn view(model: Model) -> View {
             move || {
                 nsh_core::prelude::view()
                     .gap(px(8.))
-                    .child(field("缩放", entry("缩放", scale, "1")))
-                    .child(axes("旋转 XYZ", ["X 角度", "Y 角度", "Z 角度"], rotate))
-                    .child(axes("位移 XYZ", ["X 位移", "Y 位移", "Z 位移"], offset))
+                    .child(field(
+                        tr().editor.scale,
+                        entry(tr().editor.scale, scale, "1"),
+                    ))
+                    .child(axes(tr().editor.rotate, tr().editor.angles, rotate))
+                    .child(axes(tr().editor.offset, tr().editor.offsets, offset))
             },
         ))
         .child(dynamic(move || planned.get().map(|p| difference(&p.1))))
@@ -472,7 +471,7 @@ pub fn view(model: Model) -> View {
                     move || planned.with(Option::is_none),
                     move || {
                         primary(
-                            || "预览变更".to_owned(),
+                            || tr().common.preview_changes.to_owned(),
                             move || !busy.get(),
                             preview.clone(),
                         )
@@ -484,9 +483,9 @@ pub fn view(model: Model) -> View {
                         primary(
                             move || {
                                 if kind.get() == Kind::Revert {
-                                    "确认回退"
+                                    tr().editor.confirm_revert
                                 } else {
-                                    "写入并备份"
+                                    tr().editor.write
                                 }
                                 .to_owned()
                             },
@@ -495,20 +494,25 @@ pub fn view(model: Model) -> View {
                         )
                     },
                 ))
-                .child(action("取消".to_owned(), || false, cancel)),
+                .child(action(tr().common.cancel.to_owned(), || false, cancel)),
         )
 }
 
 fn difference(plan: &Plan) -> View {
     let d = &plan.difference;
     let label = match MAP_NAMES.iter().position(|n| *n == d.field) {
-        Some(i) => SLOTS[i],
-        None if d.field == "geometry" => "空间范围",
-        None => "材质",
+        Some(i) => tr().common.slots[i],
+        None if d.field == "geometry" => tr().editor.extent,
+        None => tr().common.material,
     };
     let value = |text: &str| {
         if d.field != "geometry" {
-            return if text.is_empty() { "无" } else { text }.to_owned();
+            return if text.is_empty() {
+                tr().common.none
+            } else {
+                text
+            }
+            .to_owned();
         }
         let Ok(bounds) = serde_json::from_str::<Value>(text) else {
             return text.to_owned();
@@ -518,7 +522,7 @@ fn difference(plan: &Plan) -> View {
             let all = all.filter_map(Value::as_f64).map(|v| format!("{v:.4}"));
             all.collect::<Vec<_>>().join("  ")
         };
-        format!("尺寸 {}\n中心 {}", numbers("size"), numbers("center"))
+        (tr().editor.extent_value)(&numbers("size"), &numbers("center"))
     };
     let i = &plan.impact;
     nsh_core::prelude::view()
@@ -535,10 +539,9 @@ fn difference(plan: &Plan) -> View {
         .child(text(value(&d.before)).text_xs())
         .child(muted("↓".to_owned()))
         .child(text(value(&d.after)).text_xs())
-        .child(muted(format!(
-            "可能影响 {} 网格 · {} 物品 · {} 兵种",
+        .child(muted((tr().editor.impact)(
             i.meshes.len(),
             i.items.len(),
-            i.troops.len()
+            i.troops.len(),
         )))
 }

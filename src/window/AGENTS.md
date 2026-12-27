@@ -21,6 +21,7 @@
 - `export.rs` 导出视口画面、原尺寸贴图，以及网格和动画的 SMD。
 - `dialogs.rs` 各对话框共用的外壳。
 - `widgets.rs` 各面板共用的控件，支持直接绑定筛选文本。
+- `words.rs` 界面文字的定义和语言选择，缺一条文字就无法编译。译文在 [words/](words/AGENTS.md)。
 - `theme.json` 深色主题的颜色与圆角。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md

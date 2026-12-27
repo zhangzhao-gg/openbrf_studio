@@ -4,6 +4,7 @@
  * [POS]: 各面板共用的控件外观
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
+use super::words::tr;
 use nsh_base::{SelectEntry, SelectItem, input, select, theme};
 use nsh_core::prelude::*;
 use std::sync::Arc;
@@ -252,7 +253,7 @@ pub fn choice(
         })
         .accessibility_label(label)
         .searchable(searchable)
-        .search_placeholder("搜索")
+        .search_placeholder(tr().common.search)
         .offset(px(4.))
         .popup_style(|s| {
             s.p_1()

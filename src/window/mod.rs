@@ -23,6 +23,7 @@ mod stage;
 mod transfer;
 mod viewer;
 mod widgets;
+mod words;
 
 use crate::viewport::Channel;
 use commands::Command;
@@ -46,6 +47,7 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 use widgets::{action, choice, hint, muted, primary, segments};
+use words::{Language, tr};
 
 /// 启动时打开的 MOD 与定位的记录，由命令行或测试在窗口出现前放入。
 #[derive(Default)]
@@ -118,53 +120,60 @@ pub fn launch(start: Start) -> anyhow::Result<()> {
     Ok(())
 }
 
-const ACTIONS: [(&str, &str); 26] = [
-    ("stand", "站立"),
-    ("stand_unarmed", "徒手待机"),
-    ("stand_single", "单手待机"),
-    ("stand_greatsword", "双手待机"),
-    ("stand_staff", "长杆待机"),
-    ("stand_crossbow", "长枪待机"),
-    ("walk_forward", "向前行走"),
-    ("run_forward", "向前跑动"),
-    ("ready_musket", "步枪瞄准"),
-    ("release_musket", "步枪射击"),
-    ("reload_musket", "步枪装填"),
-    ("ready_pistol", "手枪瞄准"),
-    ("release_pistol", "手枪射击"),
-    ("reload_pistol", "手枪装填"),
-    ("ready_bow", "拉弓"),
-    ("release_bow", "放箭"),
-    ("ready_crossbow", "弩瞄准"),
-    ("ready_slashright_twohanded", "双手举刀"),
-    ("release_slashright_twohanded", "双手挥刀"),
-    ("ready_slashright_onehanded", "单手举刀"),
-    ("release_slashright_onehanded", "单手挥刀"),
-    ("ride_0", "骑乘站立"),
-    ("ride_1", "缓行"),
-    ("ride_2", "小跑"),
-    ("ride_3", "快跑"),
-    ("ride_4", "冲刺"),
+/// 界面给出译名的动作，顺序与文字表的 `actions` 相同。
+const ACTIONS: [&str; 26] = [
+    "stand",
+    "stand_unarmed",
+    "stand_single",
+    "stand_greatsword",
+    "stand_staff",
+    "stand_crossbow",
+    "walk_forward",
+    "run_forward",
+    "ready_musket",
+    "release_musket",
+    "reload_musket",
+    "ready_pistol",
+    "release_pistol",
+    "reload_pistol",
+    "ready_bow",
+    "release_bow",
+    "ready_crossbow",
+    "ready_slashright_twohanded",
+    "release_slashright_twohanded",
+    "ready_slashright_onehanded",
+    "release_slashright_onehanded",
+    "ride_0",
+    "ride_1",
+    "ride_2",
+    "ride_3",
+    "ride_4",
 ];
 
-/// 常用动作显示中文名和原名，其余只有原名。
-fn action_title(name: &str) -> String {
-    let known = ACTIONS.iter().find(|(key, _)| *key == name);
-    known.map_or(name.to_owned(), |(_, title)| format!("{title}  {name}"))
+/// 常用动作的译名。
+fn action_label(name: &str) -> Option<&'static str> {
+    let at = ACTIONS.iter().position(|key| *key == name)?;
+    Some(tr().app.actions[at])
 }
 
-/// 常用动作在前并使用中文名，其余按动作表列出。
+/// 常用动作显示译名和原名，其余只有原名。
+fn action_title(name: &str) -> String {
+    action_label(name).map_or(name.to_owned(), |title| format!("{title}  {name}"))
+}
+
+/// 常用动作在前并使用译名，其余按动作表列出。
 fn action_items(names: &[String]) -> Vec<SelectItem> {
     let common = ACTIONS
         .iter()
-        .filter(|(key, _)| names.iter().any(|n| n == key))
-        .map(|&(key, title)| SelectItem::new(key, title).group("常用"));
+        .filter(|key| names.iter().any(|n| n == *key))
+        .filter_map(|&key| Some(SelectItem::new(key, action_label(key)?)))
+        .map(|item| item.group(tr().app.common_actions));
     let rest = names
         .iter()
-        .filter(|n| !n.starts_with("unused") && !ACTIONS.iter().any(|(key, _)| n == key))
-        .map(|n| SelectItem::new(n.clone(), n.clone()).group("动作表"));
+        .filter(|n| !n.starts_with("unused") && !ACTIONS.contains(&n.as_str()))
+        .map(|n| SelectItem::new(n.clone(), n.clone()).group(tr().app.all_actions));
     common
-        .chain(std::iter::once(SelectItem::new("bind", "绑定姿势")))
+        .chain(std::iter::once(SelectItem::new("bind", tr().app.bind)))
         .chain(rest)
         .collect()
 }
@@ -227,9 +236,9 @@ fn picture_bar(model: Model) -> View {
                 &[
                     (Channel::Rgba, "RGBA"),
                     (Channel::Rgb, "RGB"),
-                    (Channel::Red, "红"),
-                    (Channel::Green, "绿"),
-                    (Channel::Blue, "蓝"),
+                    (Channel::Red, tr().app.red),
+                    (Channel::Green, tr().app.green),
+                    (Channel::Blue, tr().app.blue),
                     (Channel::Alpha, "Alpha"),
                 ],
                 move || model.flat.with(|f| f.channel),
@@ -238,13 +247,13 @@ fn picture_bar(model: Model) -> View {
             .w(px(330.)),
         )
         .child(action(
-            "适合窗口".to_owned(),
+            tr().app.fit.to_owned(),
             move || !exact.get(),
             move || zoom(false),
         ))
         .child(
             action("1∶1".to_owned(), move || exact.get(), move || zoom(true))
-                .tooltip(hint("一个像素对应屏幕上的一个像素")),
+                .tooltip(hint(tr().app.exact)),
         )
         .child(when(
             move || frames().is_some(),
@@ -258,16 +267,16 @@ fn picture_bar(model: Model) -> View {
                         action(
                             move || {
                                 if model.flat.with(|f| f.playing) {
-                                    "暂停"
+                                    tr().common.pause
                                 } else {
-                                    "播放"
+                                    tr().common.play
                                 }
                                 .to_owned()
                             },
                             move || model.flat.with(|f| f.playing),
                             move || model.look(|f| f.playing = !f.playing),
                         )
-                        .label("播放贴图序列"),
+                        .label(tr().app.play_frames),
                     )
                     .child(
                         action(
@@ -281,7 +290,7 @@ fn picture_bar(model: Model) -> View {
                                 });
                             },
                         )
-                        .label("上一帧"),
+                        .label(tr().app.previous),
                     )
                     .child(
                         action(
@@ -295,10 +304,10 @@ fn picture_bar(model: Model) -> View {
                                 });
                             },
                         )
-                        .label("下一帧"),
+                        .label(tr().app.next),
                     )
                     .child(
-                        muted(move || format!("帧 {} / {}", model.flat.with(|f| f.frame), last()))
+                        muted(move || (tr().app.frame)(model.flat.with(|f| f.frame), last()))
                             .tabular_nums(),
                     )
             },
@@ -323,12 +332,12 @@ fn canvas_area(model: Model, timeline: Signal<bool>) -> View {
                 .library
                 .with(|l| l.as_ref()?.images.get(*id)?.file.clone());
             format!(
-                "{}　·　{}　·　{} × {}　·　{} 级",
+                "{}　·　{}　·　{} × {}　·　{}",
                 file.unwrap_or_default(),
                 info.format,
                 info.width,
                 info.height,
-                info.levels
+                (tr().app.levels)(info.levels)
             )
         })
     };
@@ -341,7 +350,7 @@ fn canvas_area(model: Model, timeline: Signal<bool>) -> View {
                 .renderer(move || Viewport::new(source.clone()))
                 .absolute()
                 .inset_0()
-                .label("三维视口")
+                .label(tr().app.viewport)
                 .on_layout(move |b: &Bounds<Points>| {
                     area.set((b.size.width.0.max(1.), b.size.height.0.max(1.)));
                 })
@@ -438,7 +447,7 @@ fn canvas_area(model: Model, timeline: Signal<bool>) -> View {
                 .child(
                     text(move || {
                         if model.loading.get() {
-                            "载入中…".to_owned()
+                            tr().app.loading.to_owned()
                         } else {
                             model.warnings.with(|w| w.join("\n"))
                         }
@@ -512,19 +521,19 @@ fn transport(model: Model) -> View {
             action(
                 move || {
                     if model.playing.get() {
-                        "暂停"
+                        tr().common.pause
                     } else {
-                        "播放"
+                        tr().common.play
                     }
                     .to_owned()
                 },
                 move || model.playing.get(),
                 play,
             )
-            .label("播放或暂停动作"),
+            .label(tr().app.toggle_play),
         )
         .child(view().w(px(170.)).child(choice(
-            "动作",
+            tr().app.action,
             move || model.playback.with(|p| action_items(&p.actions)),
             move || model.playback.with(|p| p.action.clone()),
             true,
@@ -534,12 +543,12 @@ fn transport(model: Model) -> View {
             move || model.playback.with(|p| p.variants.len() > 1),
             move || {
                 choice(
-                    "动作变体",
+                    tr().app.variants,
                     move || {
                         model.playback.with(|p| {
                             let rows = p.variants.iter().enumerate();
                             rows.map(|(i, fits)| {
-                                SelectItem::new(i.to_string(), format!("变体 {}", i + 1))
+                                SelectItem::new(i.to_string(), (tr().app.variant)(i + 1))
                                     .disabled(!fits)
                             })
                             .collect()
@@ -560,7 +569,7 @@ fn transport(model: Model) -> View {
                 .min(0.)
                 .max(1.)
                 .step(0.001)
-                .accessibility_label("动作进度")
+                .accessibility_label(tr().app.progress)
                 .on_change(move |next: &SliderValue| {
                     let phase = next.end() as f32;
                     model.play(false);
@@ -582,7 +591,7 @@ fn transport(model: Model) -> View {
         )
         .child(when(steed, move || {
             action(
-                "骑乘".to_owned(),
+                tr().app.ride.to_owned(),
                 move || model.mounted.get(),
                 move || {
                     model.mounted.update(|v| *v = !*v);
@@ -591,13 +600,13 @@ fn transport(model: Model) -> View {
             )
         }))
         .child(choice(
-            "手持状态",
+            tr().app.hand,
             || {
                 [
-                    ("auto", "自动持械"),
-                    ("melee", "近战"),
-                    ("ranged", "远程"),
-                    ("none", "收起武器"),
+                    ("auto", tr().app.hand_auto),
+                    ("melee", tr().app.hand_melee),
+                    ("ranged", tr().app.hand_ranged),
+                    ("none", tr().app.hand_none),
                 ]
                 .map(|(v, t)| SelectItem::new(v, t))
                 .into()
@@ -609,25 +618,31 @@ fn transport(model: Model) -> View {
 }
 
 fn welcome(model: Model) -> View {
+    let mut languages = view().flex_row().gap(px(4.));
+    for language in Language::ALL {
+        languages = languages.child(action(
+            language.name(),
+            move || model.language.get() == language,
+            move || model.speak(language),
+        ));
+    }
     view()
         .flex_1()
         .items_center()
         .justify_center()
         .gap(px(14.))
         .child(
-            text("预览战团兵种与装备")
+            text(tr().app.welcome)
                 .text_2xl()
                 .font_weight(FontWeight::BOLD),
         )
-        .child(muted(
-            "选择包含 module.ini 的 MOD 文件夹，在本地检查模型、试穿装备、对比兵种与动作。"
-                .to_owned(),
-        ))
+        .child(muted(tr().app.welcome_hint.to_owned()))
         .child(primary(
-            || "打开 MOD".to_owned(),
+            || tr().app.open.to_owned(),
             move || !model.opening.get(),
             move || model.run(Command::Open),
         ))
+        .child(languages)
 }
 
 fn workspace(model: Model) -> View {
@@ -671,19 +686,15 @@ fn announce(model: Model, check: fn() -> anyhow::Result<Value>) {
         let word = |key: &str| info[key].as_str().unwrap_or_default();
         let changes = info["changes"].as_array().into_iter().flatten();
         let changes: Vec<_> = changes.filter_map(Value::as_str).collect();
-        let body = format!(
-            "{} → {}\n\n{}\n\n复制提示词给 Agent，确认后再更新。当前版本可以继续使用。",
-            word("current"),
-            word("latest"),
-            changes.join("\n")
-        );
+        let body =
+            (tr().app.new_version_body)(word("current"), word("latest"), &changes.join("\n"));
         // 不打断正在填写或阅读的对话框
         while untracked(|| model.dialog.with(Option::is_some)) {
             timer(std::time::Duration::from_secs(1)).await;
         }
         model
             .dialog
-            .set(Some(Dialog::notice("oh-my-openbrf 有新版本", body)));
+            .set(Some(Dialog::notice(tr().app.new_version, body)));
     });
 }
 
@@ -695,7 +706,7 @@ pub fn App() -> impl IntoElement {
         Err(e) => log::error!("主题无法读取 {e}"),
     }
     set_color_scheme(Appearance::Dark);
-    let model = Model::new(Stage::default());
+    let model = Model::new(Stage::default(), Language::remembered());
     commands::bind(model);
     effect(move || commands::menu_bar(model));
     let start = START.lock().unwrap_or_else(PoisonError::into_inner).take();
@@ -707,11 +718,9 @@ pub fn App() -> impl IntoElement {
             model.open(module, start.game, start.view);
         }
     }
-    let content = move || {
+    let screen = move || {
         view()
             .flex_1()
-            .bg(move || theme().background)
-            .text_color(move || theme().foreground)
             .child(viewer::header(model))
             .child(when(
                 move || model.library.with(Option::is_some),
@@ -723,6 +732,17 @@ pub fn App() -> impl IntoElement {
             ))
             .child(viewer::feedback(model))
             .child(dialogs::host(model))
+    };
+    // 换语言时重新建立全部界面，选择和填写的内容保存在 model 里
+    let content = move || {
+        view()
+            .flex_1()
+            .bg(move || theme().background)
+            .text_color(move || theme().foreground)
+            .child(dynamic(move || {
+                model.language.get();
+                screen()
+            }))
     };
     app_window()
         .id("main")

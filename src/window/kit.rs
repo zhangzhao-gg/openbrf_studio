@@ -9,6 +9,7 @@ use super::{
     filter::slot_name,
     model::Model,
     widgets::{action, muted, primary, rule},
+    words::tr,
 };
 use crate::transfer::{Op, Pick};
 use nsh_base::theme;
@@ -99,7 +100,7 @@ pub fn view(model: Model, kit: Kit) -> View {
                         .child(text(item.name.clone()).text_sm().number_of_lines(1))
                         .child(
                             muted(if models.is_empty() {
-                                "未声明模型".to_owned()
+                                tr().kit.no_model.to_owned()
                             } else {
                                 models.join(" · ")
                             })
@@ -108,9 +109,9 @@ pub fn view(model: Model, kit: Kit) -> View {
                 )
                 .child(muted(
                     if kit.worn.contains(&id) {
-                        "穿戴中"
+                        tr().kit.worn
                     } else {
-                        "备选"
+                        tr().kit.spare
                     }
                     .to_owned(),
                 )),
@@ -126,9 +127,9 @@ pub fn view(model: Model, kit: Kit) -> View {
                 .gap(px(6.))
                 .px(px(14.))
                 .py(px(8.))
-                .child(preset(format!("当前穿戴 · {}", worn.len()), worn))
-                .child(preset(format!("全部库存 · {}", stock.len()), stock))
-                .child(preset("清空".to_owned(), BTreeSet::new())),
+                .child(preset((tr().kit.all_worn)(worn.len()), worn))
+                .child(preset((tr().kit.all_stock)(stock.len()), stock))
+                .child(preset(tr().common.clear.to_owned(), BTreeSet::new())),
         )
         .child(rule())
         .child(scroll().flex_shrink(1.).child(list))
@@ -140,15 +141,9 @@ pub fn view(model: Model, kit: Kit) -> View {
                 .gap(px(14.))
                 .px(px(18.))
                 .py(px(12.))
-                .child(
-                    muted(
-                        "复制模型分件、已有 LOD、材质及 DDS。物品和兵种定义由你的 Agent 按需添加。"
-                            .to_owned(),
-                    )
-                    .flex_1(),
-                )
+                .child(muted(tr().kit.hint.to_owned()).flex_1())
                 .child(primary(
-                    move || format!("完整复制 {} 件装备的资源", chosen.with(BTreeSet::len)),
+                    move || (tr().kit.copy)(chosen.with(BTreeSet::len)),
                     move || chosen.with(|c| !c.is_empty()),
                     move || {
                         let picked = untracked(|| chosen.get());

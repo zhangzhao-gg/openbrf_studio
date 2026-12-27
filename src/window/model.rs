@@ -11,6 +11,7 @@ use super::{
     filter::{self, Filter, Page, Scope},
     selection::{Families, Selection},
     stage::{Actor, Motions, Stage},
+    words::{Language, tr},
 };
 use crate::{
     Catalog, Entry, Material,
@@ -114,6 +115,8 @@ struct Kept {
 #[derive(Clone, Copy)]
 pub struct Model {
     pub library: Signal<Option<Library>>,
+    /// 界面语言，改变时整个窗口重新建立。
+    pub language: Signal<Language>,
     /// 正在读取 MOD，期间不接受新的写入。
     pub opening: Signal<bool>,
     /// 正在装配视口内容。
@@ -281,9 +284,11 @@ impl Kept {
 }
 
 impl Model {
-    pub fn new(stage: Stage) -> Self {
+    pub fn new(stage: Stage, language: Language) -> Self {
+        language.apply();
         Self {
             library: signal(None),
+            language: signal(language),
             opening: signal(false),
             loading: signal(false),
             status: signal(String::new()),
@@ -319,6 +324,13 @@ impl Model {
     /// 在主窗口名下运行。由对话框启动的任务在对话框关闭后继续。
     pub fn task(self, work: impl Future<Output = ()> + 'static) {
         self.owner.run(|| drop(spawn(work)));
+    }
+
+    /// 换用另一种语言，下次启动时沿用。
+    pub fn speak(self, language: Language) {
+        language.apply();
+        language.remember();
+        self.language.set(language);
     }
 
     pub fn stage(&self) -> Stage {
@@ -386,7 +398,7 @@ impl Model {
             .and_then(|c| untracked(|| self.selection.with(|s| Kept::new(&c, self.page.get(), s))));
         let before = untracked(|| self.status.get());
         self.opening.set(true);
-        self.status.set("正在读取资源…".into());
+        self.status.set(tr().state.reading.into());
         self.task(async move {
             let path = (module.clone(), game.clone());
             let result =
@@ -400,7 +412,7 @@ impl Model {
                     batch(|| {
                         self.status
                             .set(if note.is_empty() && !library.summary.game_found {
-                                "未关联本体，可在「更多」中选择本体目录".into()
+                                tr().state.no_game.into()
                             } else {
                                 note
                             });
@@ -413,7 +425,8 @@ impl Model {
                 Err(e) => e.to_string(),
             };
             self.status.set(before);
-            self.dialog.set(Some(Dialog::notice("读取失败", error)));
+            self.dialog
+                .set(Some(Dialog::notice(tr().state.failed, error)));
         });
     }
 
@@ -606,9 +619,9 @@ impl Model {
         };
         let Some(first) = chosen.current else {
             return self.empty(if untracked(|| self.rows.with(Vec::is_empty)) {
-                "没有匹配结果"
+                tr().common.no_match
             } else {
-                "请选择网格"
+                tr().state.choose_mesh
             });
         };
         let action = action.or_else(|| {
@@ -635,9 +648,9 @@ impl Model {
         };
         let Some(subject) = subject else {
             return self.empty(if page == Page::Material {
-                "这个材质没有可显示的贴图"
+                tr().state.no_texture
             } else {
-                "未匹配到 DDS 文件"
+                tr().state.no_dds
             });
         };
         let ticket = untracked(|| self.ticket.get()) + 1;
@@ -741,16 +754,15 @@ impl Model {
 
 pub(super) fn overview(c: &Catalog) -> String {
     let s = &c.summary;
-    format!(
-        "{} BRF　·　{} 网格　·　{} 物品　·　{} 兵种　·　{}",
+    (tr().state.overview)(
         s.archives.len(),
         s.mesh_count,
         s.item_count,
         s.troop_count,
         if s.game_found {
-            "已关联本体"
+            tr().state.linked
         } else {
-            "未关联本体，请选本体目录"
-        }
+            tr().state.unlinked
+        },
     )
 }

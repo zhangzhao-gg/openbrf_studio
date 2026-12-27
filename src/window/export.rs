@@ -4,7 +4,7 @@
  * [POS]: 窗口的文件导出
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-use super::{dialogs::Dialog, model::Model};
+use super::{dialogs::Dialog, model::Model, words::tr};
 use crate::{Catalog, resources, viewport::Offscreen};
 use nsh_core::{file_dialog::FileFilter, prelude::*};
 use std::{io::Write, path::PathBuf};
@@ -23,9 +23,10 @@ pub fn export(model: Model) {
     });
     let stage = model.stage();
     if stage.read(|s| s.actors.is_empty()) || (flat && shown.is_none()) {
-        return model
-            .dialog
-            .set(Some(Dialog::notice("无法导出", "请先选中可预览的资源。")));
+        return model.dialog.set(Some(Dialog::notice(
+            tr().export.cannot,
+            tr().export.nothing,
+        )));
     }
     let name = match &shown {
         Some((id, _)) => library.images[*id].file.clone().map_or(name, |file| {
@@ -35,7 +36,7 @@ pub fn export(model: Model) {
         None => name,
     };
     let answer = file_dialog()
-        .title("导出新的 PNG 文件")
+        .title(tr().export.png)
         .file_name(resources::png_name(&name))
         .filter(FileFilter::new("PNG", ["png"]))
         .save_file();
@@ -65,10 +66,12 @@ pub fn export(model: Model) {
         })
         .await;
         match result.map_err(anyhow::Error::from).flatten() {
-            Ok(()) => model.status.set(format!("已导出 {}", path.display())),
+            Ok(()) => model
+                .status
+                .set((tr().common.exported)(&path.display().to_string())),
             Err(e) => model
                 .dialog
-                .set(Some(Dialog::notice("导出失败", format!("{e:#}")))),
+                .set(Some(Dialog::notice(tr().export.failed, format!("{e:#}")))),
         }
     });
 }
@@ -88,9 +91,10 @@ pub fn motion(model: Model) {
     let action = c.roster.actions.iter().find(|a| a.name == name);
     let clip = action.and_then(|a| a.variants.get(variant)?.clip);
     let Some(clip) = clip else {
-        return model
-            .dialog
-            .set(Some(Dialog::notice("无法导出", "请先选择一个动作。")));
+        return model.dialog.set(Some(Dialog::notice(
+            tr().export.cannot,
+            tr().export.no_action,
+        )));
     };
     let title = c.animations[clip].record.name.clone();
     save_smd(model, title, move |c| {
@@ -107,7 +111,7 @@ fn save_smd(
         return;
     };
     let answer = file_dialog()
-        .title("导出新的 SMD 文件")
+        .title(tr().export.smd)
         .file_name(format!("{name}.smd"))
         .filter(FileFilter::new("SMD", ["smd"]))
         .save_file();
@@ -125,10 +129,12 @@ fn save_smd(
         })
         .await;
         match result.map_err(anyhow::Error::from).flatten() {
-            Ok(()) => model.status.set(format!("已导出 {}", path.display())),
+            Ok(()) => model
+                .status
+                .set((tr().common.exported)(&path.display().to_string())),
             Err(e) => model
                 .dialog
-                .set(Some(Dialog::notice("导出失败", format!("{e:#}")))),
+                .set(Some(Dialog::notice(tr().export.failed, format!("{e:#}")))),
         }
     });
 }

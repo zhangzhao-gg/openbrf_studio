@@ -13,6 +13,7 @@ use super::{
     model::{Library, Model},
     motions,
     transfer::open,
+    words::{Language, tr},
 };
 use crate::transfer::{Clipboard, Op, Pick, Request};
 use nsh_core::{
@@ -59,34 +60,34 @@ use Command::*;
 impl Command {
     pub fn title(self) -> &'static str {
         match self {
-            Copy => "复制",
-            CopyAll => "完整复制",
-            Cut => "剪切",
-            Paste => "粘贴到资源包…",
-            Duplicate => "创建副本…",
-            Rename => "重命名…",
-            Delete => "删除记录…",
-            EditMesh => "编辑资源…",
-            EditMaterial => "编辑材质参数…",
-            Kit => "选择要复制的装备…",
-            Motions => "选择要复制的动作…",
-            New => "新建 BRF…",
-            SaveAs => "另存 BRF…",
-            NewMaterial => "新建材质…",
-            ImportDds => "导入 DDS…",
-            ImportObj => "导入静态 OBJ…",
-            ImportSmd => "导入 SMD…",
-            ExportSmd => "导出 SMD…",
-            ExportMotion => "导出当前动画为 SMD…",
-            Undo => "撤销资源操作…",
-            Redo => "重做资源操作…",
-            Open => "打开 MOD…",
-            OpenAnother => "在新窗口打开 MOD…",
-            Relink => "本体目录…",
-            Reload => "重新扫描",
-            Export => "导出 PNG…",
-            Check => "资源检查",
-            Agent => "复制给 Agent",
+            Copy => tr().command.copy,
+            CopyAll => tr().command.copy_all,
+            Cut => tr().command.cut,
+            Paste => tr().command.paste,
+            Duplicate => tr().command.duplicate,
+            Rename => tr().command.rename,
+            Delete => tr().command.delete,
+            EditMesh => tr().command.edit_mesh,
+            EditMaterial => tr().command.edit_material,
+            Kit => tr().command.kit,
+            Motions => tr().command.motions,
+            New => tr().command.new,
+            SaveAs => tr().command.save_as,
+            NewMaterial => tr().command.new_material,
+            ImportDds => tr().command.import_dds,
+            ImportObj => tr().command.import_obj,
+            ImportSmd => tr().command.import_smd,
+            ExportSmd => tr().command.export_smd,
+            ExportMotion => tr().command.export_motion,
+            Undo => tr().command.undo,
+            Redo => tr().command.redo,
+            Open => tr().command.open,
+            OpenAnother => tr().command.open_another,
+            Relink => tr().command.relink,
+            Reload => tr().command.reload,
+            Export => tr().command.export,
+            Check => tr().command.check,
+            Agent => tr().command.agent,
         }
     }
 
@@ -207,6 +208,17 @@ impl Model {
         items
     }
 
+    /// 界面语言的选项。
+    pub fn languages(self) -> Vec<MenuItem> {
+        let now = untracked(|| self.language.get());
+        let item = |language: Language| {
+            MenuItem::new(language.name())
+                .checked(language == now)
+                .on_select(move || self.speak(language))
+        };
+        Language::ALL.map(item).into()
+    }
+
     fn available(self, command: Command) -> bool {
         let ready = self.current().is_some() && !untracked(|| self.opening.get());
         match command {
@@ -264,16 +276,18 @@ impl Model {
             ExportMotion => export::motion(self),
             Undo => open(self, Request::new(Op::Undo), None),
             Redo => open(self, Request::new(Op::Redo), None),
-            Open => choose_folder("选择含 module.ini 的 MOD 目录", move |path| {
+            Open => choose_folder(tr().command.pick_module, move |path| {
                 self.open(path, None, None);
             }),
-            OpenAnother => choose_folder("选择要在新窗口打开的 MOD 目录", move |path| {
+            OpenAnother => choose_folder(tr().command.pick_another, move |path| {
                 if let Err(e) = open_window(&path) {
-                    self.dialog
-                        .set(Some(Dialog::notice("无法打开 MOD", format!("{e:#}"))));
+                    self.dialog.set(Some(Dialog::notice(
+                        tr().command.cannot_open,
+                        format!("{e:#}"),
+                    )));
                 }
             }),
-            Relink => choose_folder("选择含 CommonRes 的战团本体目录", move |path| {
+            Relink => choose_folder(tr().command.pick_game, move |path| {
                 self.relink(path);
             }),
             Reload => self.reload("", |_| {}),
@@ -295,17 +309,17 @@ impl Model {
             match result.map_err(anyhow::Error::from).flatten() {
                 Ok(()) => self.status.set(
                     match op {
-                        Op::Cut => "已标记剪切，确认粘贴前保留源记录",
-                        Op::Action => "已复制动作和动画",
-                        Op::Full => "已完整复制，粘贴时带上材质和贴图",
-                        _ => "已复制",
+                        Op::Cut => tr().command.copied_cut,
+                        Op::Action => tr().command.copied_actions,
+                        Op::Full => tr().command.copied_all,
+                        _ => tr().command.copied,
                     }
-                    .to_owned()
-                        + "　·　切到目标窗口后粘贴",
+                    .to_owned(),
                 ),
-                Err(e) => self
-                    .dialog
-                    .set(Some(Dialog::notice("无法复制", format!("{e:#}")))),
+                Err(e) => self.dialog.set(Some(Dialog::notice(
+                    tr().command.cannot_copy,
+                    format!("{e:#}"),
+                ))),
             }
         });
     }
@@ -319,16 +333,17 @@ impl Model {
                 let archive = self.target().and_then(|t| t.archive).filter(|_| here);
                 open(self, request, archive);
             }
-            Err(e) => self
-                .dialog
-                .set(Some(Dialog::notice("无法粘贴", format!("{e:#}")))),
+            Err(e) => self.dialog.set(Some(Dialog::notice(
+                tr().command.cannot_paste,
+                format!("{e:#}"),
+            ))),
         }
     }
 
     fn import(self, op: Op, extension: &'static str) {
         let archive = self.target().and_then(|t| t.archive);
         let picker = file_dialog()
-            .title(format!("选择 {} 文件", extension.to_uppercase()))
+            .title((tr().command.pick_file)(&extension.to_uppercase()))
             .filter(FileFilter::new(extension.to_uppercase(), [extension]));
         let answer = picker.open_file();
         self.task(async move {
@@ -353,7 +368,7 @@ fn clipboard() -> anyhow::Result<Clipboard> {
 
 /// 每个 MOD 使用自己的进程，读取和写入互不影响。
 fn open_window(module: &Path) -> anyhow::Result<()> {
-    anyhow::ensure!(module.join("module.ini").is_file(), "缺少 module.ini");
+    anyhow::ensure!(module.join("module.ini").is_file(), tr().command.no_ini);
     let mut child = std::process::Command::new(std::env::current_exe()?)
         .arg("--module")
         .arg(module)
@@ -444,6 +459,8 @@ pub fn menu_bar(model: Model) {
     if !cfg!(target_os = "macos") {
         return;
     }
+    // 换语言后重新生成
+    model.language.get();
     let item = move |command: Command| {
         let item = MenuItem::new(command.title()).on_select(move || model.run(command));
         match command.shortcut().filter(|_| !command.edits_text()) {
@@ -462,7 +479,7 @@ pub fn menu_bar(model: Model) {
             ],
         ),
         MenuItem::submenu(
-            "文件",
+            tr().command.file_menu,
             [
                 item(Open),
                 item(OpenAnother),
@@ -472,10 +489,12 @@ pub fn menu_bar(model: Model) {
                 item(Export),
                 item(Check),
                 item(Agent),
+                MenuItem::separator(),
+                MenuItem::submenu(tr().viewer.language, model.languages()),
             ],
         ),
         MenuItem::submenu(
-            "编辑",
+            tr().command.edit_menu,
             [
                 MenuItem::role(MenuRole::Undo),
                 MenuItem::role(MenuRole::Redo),
@@ -487,7 +506,7 @@ pub fn menu_bar(model: Model) {
             ],
         ),
         MenuItem::submenu(
-            "资源",
+            tr().command.asset_menu,
             [
                 item(Copy),
                 item(CopyAll),
@@ -515,7 +534,7 @@ pub fn menu_bar(model: Model) {
             ],
         ),
         MenuItem::submenu(
-            "窗口",
+            tr().command.window_menu,
             [
                 MenuItem::role(MenuRole::Minimize),
                 MenuItem::role(MenuRole::Zoom),
