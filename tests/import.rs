@@ -7,7 +7,7 @@
 #[path = "support/module.rs"]
 mod module;
 
-use glam::{DMat3, DQuat, DVec3};
+use glam::{DMat3, DMat4, DQuat, DVec3};
 use module::{apply, changed, sample, snapshot, undo, writable};
 use openbrf_studio::{
     Catalog,
@@ -333,6 +333,7 @@ models! {
     a_soldier_moves_like_the_source: "Soldier",
     a_model_with_too_many_bones_moves_like_the_source: "Xbot",
     a_model_whose_head_becomes_the_root_moves_like_the_source: "shark",
+    a_model_stored_as_integers_moves_like_the_source: "Bee",
 }
 
 /// 动作表里每个动作的名称，和第一个变体用的动画、起止帧。
@@ -1023,6 +1024,66 @@ impl Kind {
     }
 }
 
+/// 位置的整数由蒙皮矩阵还原，贴图坐标的由 KHR_texture_transform 还原，写法与 gltfpack 相同。
+#[test]
+fn skinned_vertices_can_be_stored_as_integers() {
+    let Some(file) = model("CesiumMan.glb") else {
+        return;
+    };
+    for kind in Kind::all() {
+        let mut g = Source::open(&file);
+        let old = g.json["meshes"][0]["primitives"][0]["attributes"].clone();
+        let (rows, scale, shift) = kind.fill(&g.floats::<3>(&old["POSITION"]));
+        let position = g.integers(kind, &rows);
+        let restore = DMat4::from_translation(DVec3::from_array(shift))
+            * DMat4::from_scale(DVec3::splat(scale));
+        let inverse = g.floats::<16>(&g.json["skins"][0]["inverseBindMatrices"].clone());
+        let changed = inverse.iter().map(|m| DMat4::from_cols_array(m) * restore);
+        let bytes: Vec<u8> = changed
+            .flat_map(|m| m.as_mat4().to_cols_array())
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        let view = g.view(&bytes, None);
+        let matrices = json!({"bufferView": view, "componentType": 5126, "count": inverse.len(), "type": "MAT4"});
+        g.json["skins"][0]["inverseBindMatrices"] = g.accessor(matrices);
+
+        let (rows, scale, shift) = kind.fill(&g.floats::<2>(&old["TEXCOORD_0"]));
+        let uv = g.integers(kind, &rows);
+        let change = json!({"scale": [scale, scale], "offset": shift});
+        let texture = &mut g.json["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"];
+        texture["extensions"] = json!({"KHR_texture_transform": change});
+
+        // 法线只能是有符号的，权重只能是无符号的，都要 normalized
+        let like = |signed: bool| {
+            let mut all = Kind::all().filter(|k| k.normalized && k.size == kind.size);
+            all.find(|k| k.signed == signed).unwrap()
+        };
+        let (small, unsigned) = (like(true), like(false));
+        let normals = g.floats::<3>(&old["NORMAL"]);
+        let normals: Vec<_> = normals
+            .iter()
+            .map(|n| n.map(|v| v * small.most()))
+            .collect();
+        let normals = g.integers(small, &normals);
+        let weights = g.floats::<4>(&old["WEIGHTS_0"]);
+        let weights: Vec<_> = weights
+            .iter()
+            .map(|w| w.map(|v| v * unsigned.most()))
+            .collect();
+        let weights = g.integers(unsigned, &weights);
+
+        let new = &mut g.json["meshes"][0]["primitives"][0]["attributes"];
+        (new["POSITION"], new["TEXCOORD_0"]) = (position, uv);
+        (new["NORMAL"], new["WEIGHTS_0"]) = (normals, weights);
+        g.json["extensionsUsed"] = json!(["KHR_mesh_quantization", "KHR_texture_transform"]);
+        g.json["extensionsRequired"] = json!(["KHR_mesh_quantization", "KHR_texture_transform"]);
+        let (_folder, file) = g.save(&format!("{}-{}", kind.code, kind.normalized));
+        // 8 位整数的一格是身高的 1/255
+        let rough = if kind.size == 1 { HEIGHT / 255. } else { 0. };
+        compare(&file, &facts("CesiumMan"), &json!({}), false, rough);
+    }
+}
+
 /// 没有蒙皮的零件由节点的缩放还原，形变和位置用同一个倍率。
 #[test]
 fn morphs_can_be_stored_as_integers() {
@@ -1075,6 +1136,29 @@ fn morphs_can_be_stored_as_integers() {
         let (_folder, file) = g.save(&format!("morph-{}", kind.normalized));
         compare(&file, &facts("RobotExpressive"), &json!({}), false, 0.);
     }
+}
+
+/// 平移、转动、不等比缩放和另一组贴图坐标同时写在扩展里。
+#[test]
+fn a_moved_texture_keeps_its_place_on_the_model() {
+    let Some(file) = model("CesiumMan.glb") else {
+        return;
+    };
+    let mut facts = facts("CesiumMan");
+    let moved = facts["moved"].take();
+    facts["corners"] = moved["corners"].clone();
+    let mut g = Source::open(&file);
+    let own = g.json["meshes"][0]["primitives"][0]["attributes"].as_object_mut();
+    let own = own.unwrap();
+    let uv = own.remove("TEXCOORD_0").unwrap();
+    own.insert("TEXCOORD_1".into(), uv);
+    let texture = &mut g.json["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"];
+    texture["extensions"] = json!({"KHR_texture_transform": {
+        "offset": moved["offset"], "rotation": moved["rotation"], "scale": moved["scale"], "texCoord": 1
+    }});
+    g.json["extensionsRequired"] = json!(["KHR_texture_transform"]);
+    let (_folder, file) = g.save("moved");
+    compare(&file, &facts, &json!({}), false, 0.);
 }
 
 /// 一根两节的棍子。change 在写出前改动 glTF 的内容。
@@ -1416,10 +1500,10 @@ fn close(found: &[f64], want: &Value) -> bool {
         .all(|(want, found)| (want.as_f64().unwrap() - found).abs() < 4.)
 }
 
-/// PNG 和 JPEG 贴图转成 DDS 后颜色不变，参照值由 Pillow 算出。
+/// PNG 和 JPEG 贴图转成 DDS 后颜色不变，参照值由 Pillow 算出。鲨鱼和蜜蜂的贴图写在旧式材质扩展里。
 #[test]
 fn textures_keep_their_colours() {
-    for name in ["Fox", "CesiumMan", "Soldier"] {
+    for name in ["Fox", "CesiumMan", "Soldier", "shark", "Bee"] {
         let Some(file) = model(&format!("{name}.glb")) else {
             return;
         };

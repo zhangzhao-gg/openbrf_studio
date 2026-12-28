@@ -1,5 +1,5 @@
 /*
- * [INPUT]: GLB 或带外部文件的 glTF 2.0，可以用整数保存顶点
+ * [INPUT]: GLB 或带外部文件的 glTF 2.0，可以带材质、贴图和整数顶点的扩展
  * [OUTPUT]: 含节点、蒙皮、材质贴图与取样动画的 Scene
  * [POS]: glTF 读取层，坐标换算在 model.rs
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -17,6 +17,7 @@ use gltf::{
     buffer, image,
     material::AlphaMode,
     mesh::{Mode, Semantic},
+    texture,
 };
 use std::path::Path;
 
@@ -178,15 +179,23 @@ fn nodes(document: &Document, scene: &mut Scene) {
     }
 }
 
-fn paint(material: &gltf::Material<'_>, data: &Data, file: &Path) -> Result<Paint> {
+/// 底色贴图和底色系数。Sketchfab 等导出的旧式材质写在扩展里，规范要求以扩展为准。
+fn base<'a>(material: &gltf::Material<'a>) -> (Option<texture::Info<'a>>, [f32; 4]) {
+    if let Some(old) = material.pbr_specular_glossiness() {
+        return (old.diffuse_texture(), old.diffuse_factor());
+    }
     let pbr = material.pbr_metallic_roughness();
-    let texture = pbr.base_color_texture();
+    (pbr.base_color_texture(), pbr.base_color_factor())
+}
+
+fn paint(material: &gltf::Material<'_>, data: &Data, file: &Path) -> Result<Paint> {
+    let (texture, color) = base(material);
     let image = texture.map(|t| picture(&t.texture().source(), data, file));
     let name = material.name().map(str::to_owned);
     Ok(Paint {
         name: name.unwrap_or_else(|| format!("material_{}", material.index().unwrap_or(0))),
         image: image.transpose()?,
-        color: pbr.base_color_factor(),
+        color,
         cutout: material.alpha_mode() != AlphaMode::Opaque,
         lost: None,
     })
@@ -213,6 +222,36 @@ impl Shape<'_> {
         );
         read(accessor, data)
     }
+}
+
+/// 底色贴图的坐标。KHR_texture_transform 先缩放，再绕左上角逆时针转动，最后平移。
+fn coordinates(
+    primitive: &gltf::Primitive<'_>,
+    data: &Data,
+    shape: Shape<'_>,
+) -> Result<Vec<[f32; 2]>> {
+    let (texture, _) = base(&primitive.material());
+    let change = texture.as_ref().and_then(|t| t.texture_transform());
+    let set = change.as_ref().and_then(|c| c.tex_coord());
+    let set = set.or_else(|| Some(texture.as_ref()?.tex_coord()));
+    let Some(uv) = primitive.get(&Semantic::TexCoords(set.unwrap_or(0))) else {
+        return Ok(vec![[0.; 2]; shape.count]);
+    };
+    let uv = shape.read::<2>(&uv, data)?.into_iter();
+    let Some(change) = change else {
+        return Ok(uv.map(|p| p.map(|v| v as f32)).collect());
+    };
+    let [offset, scale] = [change.offset(), change.scale()].map(|v| v.map(f64::from));
+    let (sin, cos) = f64::from(change.rotation()).sin_cos();
+    let moved = uv.map(|[u, v]| {
+        let (u, v) = (u * scale[0], v * scale[1]);
+        // V 轴向下，逆时针的符号与通常的写法相反
+        [
+            (cos * u + sin * v + offset[0]) as f32,
+            (cos * v - sin * u + offset[1]) as f32,
+        ]
+    });
+    Ok(moved.collect())
 }
 
 /// 一个网格读进来占多少内存。
@@ -281,13 +320,7 @@ fn part(
         Some(normals) => vectors(shape.read(&normals, data)?),
         None => smooth(&positions, &faces),
     };
-    let uv: Vec<[f32; 2]> = match primitive.get(&Semantic::TexCoords(0)) {
-        Some(uv) => {
-            let uv = shape.read::<2>(&uv, data)?;
-            uv.into_iter().map(|p| p.map(|v| v as f32)).collect()
-        }
-        None => vec![[0.; 2]; count],
-    };
+    let uv = coordinates(primitive, data, shape)?;
     let mut weights: Vec<Vec<(usize, f64)>> = vec![vec![]; count];
     let skin = node.skin().map(|s| s.index());
     // 每组四个，有的文件用第二组存放第五根以后的骨骼
