@@ -8,7 +8,7 @@ use super::{Camera, Grip, Motion, Scene};
 use crate::brf::bracket;
 use crate::{
     Catalog,
-    import::Options,
+    import::{BONES, Options, WIDE},
     transfer::{Import, Op, Request, transfer},
     warband::{Capsule, Selection},
 };
@@ -240,6 +240,29 @@ fn a_rigged_model_keeps_its_shape_until_it_moves() {
     let pairs = still.iter().zip(points(&rigged));
     let moved = pairs.map(|(a, b)| a.distance(b)).fold(0., f32::max);
     assert!(moved > 0.1 * still.iter().map(|p| p.y).fold(0., f32::max));
+}
+
+/// 装有 limits 插件时才能用的骨架也能预览。
+#[test]
+fn a_model_with_more_bones_than_the_engine_is_shown() {
+    let options = Options {
+        max_bones: WIDE,
+        ..Options::default()
+    };
+    let Some((_folder, c)) = imported("Bee.glb", "bee", options) else {
+        return;
+    };
+    let ids: Vec<_> = (0..c.meshes.len()).collect();
+    let still = points(&c.mesh_scene(&ids).unwrap());
+    let rigged = c.rig_scene(&ids, None).unwrap();
+    assert!(rigged.joints().len() > BONES);
+    let size = still.iter().map(|p| p.length()).fold(0., f32::max);
+    let pairs = still.iter().zip(points(&rigged));
+    let worst = pairs.map(|(a, b)| a.distance(b)).fold(0., f32::max);
+    assert!(
+        worst < size * 1e-4,
+        "绑定姿势下偏离 {worst}，模型大小 {size}"
+    );
 }
 
 #[test]

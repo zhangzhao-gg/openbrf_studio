@@ -8,8 +8,8 @@ use crate::{Bone, Clip};
 use anyhow::{Context, Result, ensure};
 use glam::{Mat4, Vec3};
 
-/// 着色器调色板的骨骼上限。
-pub(super) const BONES: usize = 64;
+/// 着色器调色板的骨骼上限，与 shader.wgsl 里的 pose 相同。
+pub(super) const BONES: usize = 255;
 
 pub(super) struct Rig {
     bones: Vec<(String, i32, Vec3)>,

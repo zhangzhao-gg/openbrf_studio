@@ -622,6 +622,8 @@ pub struct Creature {
     pub in_place_hint: &'static str,
     pub reduce: &'static str,
     pub reduce_hint: &'static str,
+    pub wide: &'static str,
+    pub wide_hint: &'static str,
     pub race: &'static str,
     pub race_hint: &'static str,
     pub machine: &'static str,

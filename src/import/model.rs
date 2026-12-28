@@ -4,7 +4,7 @@
  * [POS]: 外来模型的换算层。BRF 的骨骼只保存旋转，位移只有根骨骼一条，这里算出由此丢掉多少
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-use super::{BONES, PALETTE, Paint, Part, Scene, Take};
+use super::{BONES, PALETTE, Paint, Part, Scene, Take, WIDE};
 use crate::{Bone, smd::Corner};
 use anyhow::{Context, Result, bail, ensure};
 use glam::{DMat3, DMat4, DQuat, DVec3, Mat3};
@@ -25,6 +25,8 @@ pub struct Options {
     pub in_place: bool,
     /// 骨骼超过上限时，把影响最小的末端骨骼并入父骨骼。
     pub reduce: bool,
+    /// 骨骼上限，32 到 255。超过 64 时游戏要装有插件加载器的 limits 插件。
+    pub max_bones: usize,
     /// 只导入这些动画，空表示全部。
     pub clips: Vec<String>,
 }
@@ -38,6 +40,7 @@ impl Default for Options {
             fps: 30.,
             in_place: false,
             reduce: false,
+            max_bones: BONES,
             clips: vec![],
         }
     }
@@ -776,6 +779,11 @@ pub(super) fn label(name: &str, used: &mut BTreeSet<String>) -> String {
 impl Model {
     /// `spare` 是合并骨骼时要空出来的位置，留给以后加的定位点。
     pub fn new(mut scene: Scene, opt: &Options, spare: usize) -> Result<Self> {
+        let limit = opt.max_bones;
+        ensure!(
+            (PALETTE..=WIDE).contains(&limit),
+            "骨骼上限需要在 {PALETTE} 到 {WIDE} 之间"
+        );
         opt.choose(&mut scene)?;
         let basis = opt.basis(&scene);
         let world: Vec<_> = scene.rest().iter().map(|m| basis * *m).collect();
@@ -847,14 +855,18 @@ impl Model {
             .iter()
             .map(|&b| names[b].to_owned())
             .collect();
-        let gone = tree.reduce(if opt.reduce { BONES - spare } else { BONES });
+        let gone = tree.reduce(if opt.reduce { limit - spare } else { limit });
         if !gone.is_empty() && !opt.reduce {
             let list: Vec<_> = gone.iter().map(|&b| names[b]).collect();
+            let (count, list) = (tree.alive().count() + gone.len(), list.join("、"));
+            ensure!(
+                limit >= WIDE || count > WIDE,
+                "模型有 {count} 根骨骼，上限是 {limit}。游戏装有 limits 插件时可以把 max_bones 设为 {WIDE}，保留全部骨骼。也可以打开 reduce，把影响最小的 {} 根并入父骨骼：{list}",
+                gone.len()
+            );
             bail!(
-                "模型有 {} 根骨骼，上限是 {BONES}。打开 reduce 可以把影响最小的 {} 根并入父骨骼：{}",
-                tree.alive().count() + gone.len(),
-                gone.len(),
-                list.join("、")
+                "模型有 {count} 根骨骼，上限是 {limit}。打开 reduce 可以把影响最小的 {} 根并入父骨骼：{list}",
+                gone.len()
             );
         }
         report.merged = gone.iter().map(|&b| names[b].to_owned()).collect();

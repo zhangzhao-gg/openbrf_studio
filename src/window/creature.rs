@@ -13,7 +13,7 @@ use super::{
     words::{explain, say, tr},
 };
 use crate::{
-    import::{Found, Grips, Report, Track},
+    import::{BONES, Found, Grips, Report, Track, WIDE},
     transfer::{Act, Creature, Import, Op, Plan, Request, transfer as plan},
 };
 use nsh_base::{SelectItem, theme};
@@ -326,6 +326,8 @@ struct State {
     fps: Signal<f64>,
     in_place: Signal<bool>,
     reduce: Signal<bool>,
+    /// 骨骼上限放宽到 64 根以上。
+    wide: Signal<bool>,
     race: Signal<bool>,
     /// 拆成零件，不能与种族和坐骑同时用。
     machine: Signal<bool>,
@@ -355,6 +357,7 @@ impl State {
             fps: signal(30.),
             in_place: signal(false),
             reduce: signal(false),
+            wide: signal(false),
             race: signal(false),
             machine: signal(false),
             mount: signal(String::new()),
@@ -393,6 +396,7 @@ impl State {
             self.fps.set(options.fps);
             self.in_place.set(options.in_place);
             self.reduce.set(options.reduce);
+            self.wide.set(options.max_bones > BONES);
             self.race.set(settings.race);
             self.machine.set(settings.machine);
             let Grips {
@@ -424,6 +428,11 @@ impl State {
         options.scale = amount.filter(|_| self.sizing.get() == Sizing::Scale);
         (options.turn, options.fps) = (self.turn.get(), self.fps.get());
         (options.in_place, options.reduce) = (self.in_place.get(), self.reduce.get());
+        // 设置文件里写了别的上限时，开关没有改动就保持原样
+        let wide = self.wide.get();
+        if wide != (options.max_bones > BONES) {
+            options.max_bones = if wide { WIDE } else { BONES };
+        }
         let off = lines.iter().any(|l| !l.on);
         let kept = lines.iter().filter(|l| l.on);
         options.clips = kept
@@ -768,6 +777,7 @@ fn options(state: State, c: &Library) -> View {
                 line = line
                     .child(toggle(words.in_place, words.in_place_hint, state.in_place))
                     .child(toggle(words.reduce, words.reduce_hint, state.reduce))
+                    .child(toggle(words.wide, words.wide_hint, state.wide))
                     .child(toggle(words.race, words.race_hint, state.race));
             }
             if fresh {

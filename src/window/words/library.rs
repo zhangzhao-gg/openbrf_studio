@@ -217,6 +217,12 @@ mod tests {
             "The model has 67 bones, the limit is 64. Turn on “Merge extra bones” to merge the 3 with the least effect into their parents: a, b, c"
         );
         assert_eq!(
+            read(
+                "模型有 67 根骨骼，上限是 64。游戏装有 limits 插件时可以把 max_bones 设为 255，保留全部骨骼。也可以打开 reduce，把影响最小的 3 根并入父骨骼：a、b、c"
+            ),
+            "The model has 67 bones, the limit is 64. If the game has the limits plugin, turn on “Raise bone limit” to keep them all, up to 255. Or turn on “Merge extra bones” to merge the 3 with the least effect into their parents: a, b, c"
+        );
+        assert_eq!(
             read("无法读取 D:\\模型\\fox.glb: GLB 缺少数据块"),
             "Cannot read D:\\模型\\fox.glb: The GLB has no data chunk"
         );

@@ -23,6 +23,8 @@ use std::path::{Component, Path, PathBuf};
 
 /// 引擎能容纳的骨骼数。WSE2 1.1.1.8 起为 64，原版战团为 32。
 pub const BONES: usize = 64;
+/// 装有插件加载器的 limits 插件时能容纳的骨骼数，也是顶点格式能表示的上限。
+pub const WIDE: usize = 255;
 /// 着色器一次能用的骨骼数。编号更大的骨骼由 CPU 计算蒙皮。
 pub const PALETTE: usize = 32;
 

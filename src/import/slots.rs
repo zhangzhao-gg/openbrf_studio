@@ -5,7 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 //! 引擎按编号而不是名称使用骨骼，编号写在程序里。骨骼不够多时它会读写到数组外面。
-use super::{BONES, Model};
+use super::Model;
 use crate::Bone;
 use anyhow::{Context, Result};
 use glam::{DMat3, DQuat, DVec3};
@@ -49,7 +49,7 @@ pub struct Found {
     pub turn: Option<f64>,
     /// 双腿排在下半身的编号里，可以边走边攻击。
     pub split: bool,
-    /// 骨骼已满 64 根，没有加上的定位点。
+    /// 骨骼已到上限，没有加上的定位点。
     pub missing: Vec<String>,
     /// 模型里的全部骨骼，头和手可以从中指定。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -208,6 +208,7 @@ struct Queue<'a> {
     skinned: Vec<bool>,
     mount: bool,
     least: usize,
+    most: usize,
 }
 
 impl Queue<'_> {
@@ -225,7 +226,7 @@ impl Queue<'_> {
         // 站在固定编号上的骨骼不参加普通排队
         let fixed: Vec<usize> = wanted.values().filter_map(real).collect();
         let points = wanted.len() - fixed.len();
-        let mut room = BONES.checked_sub(count + points)?;
+        let mut room = self.most.checked_sub(count + points)?;
         let mut placed = vec![false; count];
         let mut order: Vec<Item> = vec![];
         loop {
@@ -272,8 +273,14 @@ impl Queue<'_> {
     }
 }
 
-/// 把各部位放到引擎要用的编号上。
-pub(crate) fn arrange(model: &mut Model, grips: &Grips, person: bool, mount: bool) -> Result<()> {
+/// 把各部位放到引擎要用的编号上，加上定位点后不超过 `most` 根。
+pub(crate) fn arrange(
+    model: &mut Model,
+    grips: &Grips,
+    person: bool,
+    mount: bool,
+    most: usize,
+) -> Result<()> {
     let count = model.bones.len();
     let mut skinned = vec![false; count];
     let corners = model.pieces.iter().flat_map(|p| p.triangles.iter());
@@ -336,7 +343,7 @@ pub(crate) fn arrange(model: &mut Model, grips: &Grips, person: bool, mount: boo
             let Some(bone) = bone else { continue };
             let points = out.values().filter(|i| matches!(i, Item::Point(_))).count();
             let point = body.hand(bone, right);
-            if count + points < BONES {
+            if count + points < most {
                 out.insert(slot, Item::Point(point));
             } else {
                 // 没有空位时让手自己站在这个编号上，位置差一点，朝向不一定对。根骨骼不能挪开 0 号
@@ -359,6 +366,7 @@ pub(crate) fn arrange(model: &mut Model, grips: &Grips, person: bool, mount: boo
         } else {
             0
         },
+        most,
     };
     let mut order = None;
     if legs.is_some() {

@@ -883,6 +883,32 @@ fn a_root_named_head_stays_the_root() {
     }
 }
 
+/// 装有 limits 插件的游戏能用 255 根骨骼，全部留下时动作和原模型一样。
+#[test]
+fn a_raised_limit_keeps_every_bone() {
+    let Some(file) = model("Bee.glb") else {
+        return;
+    };
+    for race in [false, true] {
+        let plan = compare(&file, &facts("Bee"), &json!({"max_bones": 255}), race, 0.);
+        if plan.is_null() {
+            return;
+        }
+        let report = &plan["report"];
+        // 文件里有 107 个关节，多出的是不带动皮肤的控制骨骼
+        assert!(report["bones"].as_u64() > Some(64), "{report}");
+        assert_eq!(report["merged"], json!([]));
+        let warnings = plan["warnings"].to_string();
+        assert!(warnings.contains("limits 插件"), "{warnings}");
+    }
+    let (_dir, c) = empty();
+    for limit in [31, 256] {
+        let settings = json!({"options": {"max_bones": limit}});
+        let why = transfer(&c, &request(&file, "bee", &settings), None);
+        assert!(why.is_err(), "接受了上限 {limit}");
+    }
+}
+
 /// 公开模型的内容，改写后另存成 glTF。
 struct Source {
     json: Value,

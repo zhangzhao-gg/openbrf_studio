@@ -126,7 +126,9 @@ glTF 数据不完整	The glTF data is incomplete
 模型没有高度，请改用 scale	The model has no height. Use Scale instead
 大小倍率必须大于 0	The scale must be above 0
 动画含有无效数值	The animation has invalid numbers
-模型有 {} 根骨骼，上限是 {BONES}。打开 reduce 可以把影响最小的 {} 根并入父骨骼：{}	The model has {0} bones, the limit is {BONES}. Turn on “Merge extra bones” to merge the {2} with the least effect into their parents: {3}
+骨骼上限需要在 {PALETTE} 到 {WIDE} 之间	The bone limit must be between {PALETTE} and {WIDE}
+模型有 {count} 根骨骼，上限是 {limit}。打开 reduce 可以把影响最小的 {} 根并入父骨骼：{list}	The model has {count} bones, the limit is {limit}. Turn on “Merge extra bones” to merge the {2} with the least effect into their parents: {list}
+模型有 {count} 根骨骼，上限是 {limit}。游戏装有 limits 插件时可以把 max_bones 设为 {WIDE}，保留全部骨骼。也可以打开 reduce，把影响最小的 {} 根并入父骨骼：{list}	The model has {count} bones, the limit is {limit}. If the game has the limits plugin, turn on “Raise bone limit” to keep them all, up to {WIDE}. Or turn on “Merge extra bones” to merge the {3} with the least effect into their parents: {list}
 骨架层级不完整	The bone hierarchy is incomplete
 动画没有帧	The animation has no frames
 SMD 没有骨架姿势	The SMD has no skeleton pose
@@ -301,6 +303,7 @@ SMD 没有骨骼	The SMD has no bones
 请指定骨架	Choose a skeleton
 请提供要修改的受击范围	Choose the hit capsules to change
 找不到 Data/skeleton_bodies.xml	Cannot find Data/skeleton_bodies.xml
+骨架有 {} 根骨骼，超过 WSE2 的 {BONES} 根。游戏要装有插件加载器 1.1 的 limits 插件，没有装会报 Too many bones in mesh 后退出	The skeleton has {0} bones, more than the {BONES} of WSE2. The game needs the limits plugin of warband-plugin-loader 1.1. Without it, the game quits with Too many bones in mesh
 骨架有 {} 根骨骼，只能用于 WSE2，原版战团上限是 32 根	The skeleton has {} bones and needs WSE2. The original Warband allows 32
 并入父骨骼：{}	Merged into their parents: {}
 {} 个顶点受 4 根以上骨骼影响，只保留最大的 4 个权重，最多丢掉 {:.0}%	{} vertices follow more than 4 bones. Only the 4 largest weights are kept, losing at most {}%

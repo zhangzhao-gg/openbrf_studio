@@ -12,7 +12,7 @@ use super::{
 use crate::{
     Clip, Skeleton,
     brf::encoded,
-    import::{Grips, Lost, Machine, Model, Motion, Options, PALETTE, Paint, Scene, arrange},
+    import::{BONES, Grips, Lost, Machine, Model, Motion, Options, PALETTE, Paint, Scene, arrange},
     key,
     smd::Corner,
     warband::{ActionBlock, ActionTable, Capsule, bodies, rows},
@@ -415,7 +415,13 @@ impl Work<'_> {
         let scene = self.scene(file, options)?;
         let mut model = Model::new(scene, options, spare)?;
         if person || mount {
-            arrange(&mut model, &settings.grips, person, mount)?;
+            arrange(
+                &mut model,
+                &settings.grips,
+                person,
+                mount,
+                options.max_bones,
+            )?;
         }
         let split = model.report.grips.as_ref().is_some_and(|g| g.split);
         let skeleton = format!("skel_{name}");
@@ -760,7 +766,12 @@ impl Work<'_> {
 
     fn advise(&mut self, report: &crate::import::Report, person: bool) {
         let mut say = |text: String| self.plan.warnings.insert(text);
-        if report.bones > 32 {
+        if report.bones > BONES {
+            say(format!(
+                "骨架有 {} 根骨骼，超过 WSE2 的 {BONES} 根。游戏要装有插件加载器 1.1 的 limits 插件，没有装会报 Too many bones in mesh 后退出",
+                report.bones
+            ));
+        } else if report.bones > 32 {
             say(format!(
                 "骨架有 {} 根骨骼，只能用于 WSE2，原版战团上限是 32 根",
                 report.bones

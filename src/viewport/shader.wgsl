@@ -12,7 +12,7 @@ struct Draw {
   options: vec4f,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
-@group(1) @binding(0) var<uniform> pose: array<mat4x4f, 64>;
+@group(1) @binding(0) var<uniform> pose: array<mat4x4f, 255>;
 @group(2) @binding(0) var<uniform> draw: Draw;
 @group(2) @binding(1) var linear: sampler;
 @group(2) @binding(2) var diffuse: texture_2d<f32>;

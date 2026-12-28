@@ -43,9 +43,12 @@ pub struct Import {
     /// 去掉动画里的水平前进
     #[arg(long)]
     in_place: bool,
-    /// 骨骼超过 64 根时并入父骨骼
+    /// 骨骼超过上限时，把影响最小的并入父骨骼
     #[arg(long)]
     reduce: bool,
+    /// 骨骼上限，默认 64，最多 255。超过 64 根的骨架要在装有 limits 插件的游戏里才能用
+    #[arg(long, value_name = "COUNT")]
+    max_bones: Option<usize>,
     /// 拆成硬零件，做成一组场景物件，适合坦克、投石机和机关
     #[arg(long, conflicts_with_all = ["race", "mount"])]
     machine: bool,
@@ -114,6 +117,9 @@ impl Import {
         }
         options.in_place |= self.in_place;
         options.reduce |= self.reduce;
+        if let Some(most) = self.max_bones {
+            options.max_bones = most;
+        }
         settings.machine |= self.machine;
         settings.race |= self.race;
         settings.replace |= self.replace;

@@ -190,6 +190,7 @@ pub(super) fn the_rig_screens_are_in_english(corpus: &Path) {
     english(&app);
     pictures.take(&mut app, "english-machine");
     app.press("text:Split into parts").unwrap();
+    app.wait_for("text:Raise bone limit").unwrap();
     app.press("text:Register as race").unwrap();
     app.wait_for("id:grips").unwrap();
     english(&app);
@@ -208,19 +209,33 @@ pub(super) fn the_rig_screens_are_in_english(corpus: &Path) {
     pictures.take(&mut app, "english-bones");
 }
 
-/// 骨骼过多时说明原因，打开合并后可以导入。
+/// 骨骼过多时说明原因，打开合并或放宽上限后可以导入。
 pub(super) fn too_many_bones_are_merged_on_request(corpus: &Path) {
     let Some(file) = rig("Xbot.glb") else { return };
     let copy = Copy::new(corpus);
     let (mut app, pictures) = open(&copy.root, None);
     app.on_open_dialog(vec![file]).unwrap();
     more(&mut app, "编辑与迁移 > 导入带骨骼的模型…");
-    app.wait_for("text:/67 根骨骼，上限是 64。打开「合并多余骨骼」/")
+    app.wait_for("text:/67 根骨骼，上限是 64。.*「放宽骨骼上限」.*「合并多余骨骼」/")
         .unwrap();
+    pictures.take(&mut app, "too-many");
     app.press("id:dialog >> text:合并多余骨骼").unwrap();
     app.wait_for("id:report >> text:/^64 根骨骼/").unwrap();
     app.wait_for("id:report >> text:/只能用于 WSE2/").unwrap();
     pictures.take(&mut app, "merged");
+    app.press("id:dialog >> text:合并多余骨骼").unwrap();
+    app.press("id:dialog >> text:放宽骨骼上限").unwrap();
+    app.wait_for("id:report >> text:/^67 根骨骼/").unwrap();
+    app.wait_for("id:report >> text:/limits 插件/").unwrap();
+    pictures.take(&mut app, "raised");
+    // 导入后能看到会动的模型，再次导入时沿用这个上限
+    app.press("text:预览变更").unwrap();
+    confirm(&mut app);
+    app.wait_for("label:播放或暂停动作").unwrap();
+    app.wait_for("id:bones").unwrap();
+    pictures.take(&mut app, "raised-view");
+    let saved = copy.open().creatures().remove(0).settings;
+    assert_eq!(saved.options.max_bones, 255);
 }
 
 /// 按窗口的取景方式算出骨骼在视口里的位置，再从窗口点中它。
