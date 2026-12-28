@@ -55,10 +55,11 @@ description: 用本机 OpenBRF Studio 检查、跨 MOD 迁移或调整《骑马�
 openbrf-studio --module "$MOD" --game "$GAME" --json import model.glb --name wolf --height 1.2 --race
 ```
 
-1. 先看 `report`：`bones` 超过 64 时加 `--reduce`；`grips.turn` 有值时在现有 `--turn` 上再加这么多度；`grips.head`、`left_hand`、`right_hand` 为空而模型是人形时，用 `--head`、`--left-hand`、`--right-hand` 指定骨骼；每段动画的 `error_cm` 是皮肤最多偏离多少厘米，超过几厘米要告诉用户。
-2. 用途决定登记方式：怪物和人形用 `--race`，坐骑用 `--mount 现有坐骑的编号`，坦克和机关用 `--machine`，三者之一都不写时只写入资源。
-3. 切动作、加事件、调受击范围写进 `--settings` 的 JSON，格式见 [Agent 与 CLI](https://github.com/zhangzhao-gg/openbrf_studio/blob/main/docs/cli.md)。
-4. 改设置后用同一个 `--name` 加 `--replace` 重新导入，编号不变。
+1. 先看 `report`：报错说骨骼超过 64 根时加 `--reduce`，用户的游戏装有插件加载器 1.1 的 `limits` 插件时改用 `--max-bones 255` 保留全部骨骼，没有装时游戏会报错退出，不确定就先问；`grips.turn` 有值时在现有 `--turn` 上再加这么多度；`grips.head`、`left_hand`、`right_hand` 为空而模型是人形时，用 `--head`、`--left-hand`、`--right-hand` 指定骨骼；每段动画的 `error_cm` 是皮肤最多偏离多少厘米，超过几厘米要告诉用户。
+2. 报错说模型用了 Draco、meshopt 或 Basis Universal 压缩时，请用户在 Blender 里打开，重新导出 GLB，不勾选压缩。`warnings` 里用纯色代替的贴图和没有导入的动画要告诉用户。
+3. 用途决定登记方式：怪物和人形用 `--race`，坐骑用 `--mount 现有坐骑的编号`，坦克和机关用 `--machine`，三者之一都不写时只写入资源。
+4. 切动作、加事件、调受击范围写进 `--settings` 的 JSON，格式见 [Agent 与 CLI](https://github.com/zhangzhao-gg/openbrf_studio/blob/main/docs/cli.md)。
+5. 改设置后用同一个 `--name` 加 `--replace` 重新导入，编号不变。
 
 把另一个 MOD 或内容包里的物品和兵种连同定义搬过来：
 

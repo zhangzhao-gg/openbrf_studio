@@ -101,7 +101,7 @@ The same index links `outfit.parts`, `references` and `materials`. The reverse l
 
 ## Rigged models and actions
 
-1. Choose **⋯ → Edit and transfer → Import rigged model** or drop a GLB, glTF or FBX file on the window. The report lists bones and limits, lost weights and the skin error of each animation, and updates while you change size, direction, frame rate or the action names.
+1. Choose **⋯ → Edit and transfer → Import rigged model** or drop a GLB, glTF or FBX file on the window. The report lists bones and limits, lost weights and the skin error of each animation, and updates while you change size, direction, frame rate or the action names. Skeletons stop at 64 bones. If the game has the [limits plugin](https://github.com/Fldicoahkiin/warband-plugin-loader/blob/main/docs/limits.md), **Raise bone limit** keeps up to 255.
 2. Turn on **Bones** below the view. Click a bone in the view or in the list to see its number, parent and position at this moment of the action, which scripts need. Color shows how much of the skin it moves.
 3. Select a bone and change its hit capsule with numbers or by dragging the dots. Open **Actions → Edit action** to change the frame range, duration, blend and sound points of any action of the mod. Imported models can also have named events for scripts.
 

@@ -57,7 +57,8 @@ openbrf-studio --module "$MOD" --game "$GAME" --json import tank.glb --name tank
 | `--turn` | 绕竖直轴转动的度数。模型要面朝前方，没有朝前时 `warnings` 会说还要转多少 |
 | `--clip` | 只导入指定的动画，可重复 |
 | `--in-place` | 去掉走跑动作里的水平前进，由游戏移动人物 |
-| `--reduce` | 骨骼超过 64 根时，把影响最小的末端骨骼并入父骨骼 |
+| `--reduce` | 骨骼超过上限时，把影响最小的末端骨骼并入父骨骼 |
+| `--max-bones` | 骨骼上限，32 到 255，默认 64。超过 64 根的骨架要在装有[limits 插件](https://github.com/Fldicoahkiin/warband-plugin-loader/blob/main/docs/zh-CN/limits.md)（随插件加载器 1.1 提供）的游戏里才能用，没有装时引擎报 `Too many bones in mesh` 后退出 |
 | `--race` | 登记成新种族，写入 `skins.txt` |
 | `--mount ITEM` | 登记成新坐骑，属性复制自一件现有坐骑。`--seat` 指定背高，骑手的动作会按它调整 |
 | `--head`、`--left-hand`、`--right-hand` | 哪根骨骼是头和手，用来挂头盔和武器。省略时按名称猜，结果在 `report.grips` |
@@ -66,6 +67,10 @@ openbrf-studio --module "$MOD" --game "$GAME" --json import tank.glb --name tank
 | `--replace` | 替换上次用同一名称导入的内容，动作、种族和物品的编号不变。没有写的参数沿用上次的设置，写了 `--settings` 时以文件为准 |
 | `--settings` | JSON 设置文件，见下文 |
 
+- 贴图可以是 PNG、JPEG、WebP 或 DDS。glTF 支持用整数保存的顶点（`KHR_mesh_quantization`）、旧式材质（`KHR_materials_pbrSpecularGlossiness`）、贴图变换（`KHR_texture_transform`）和 `EXT_texture_webp`。其他格式的贴图用纯色代替，`warnings` 会列出。
+- 用 Draco、meshopt 或 Basis Universal（KTX2）压缩的 GLB 读不了。在 Blender 里打开它，重新导出 GLB，不要勾选压缩。meshopt 需要 Blender 5.2 以上，Basis Universal 需要 5.3 以上。
+- 动作靠骨骼或会动的零件带动。只改变形变的动画不导入，没有骨架又只有这种动画的模型要先在 Blender 里绑上骨架。
+- 头要挂在 9 号骨骼上，本身就是根骨骼的头不能当作头盔的挂点，这时 `grips.head` 为空，可以用 `--head` 指定别的骨骼。
 - 骨骼只能转动。原动画用位移或缩放带动的部分会有误差，`report.clips` 里的 `error_cm` 是每段动画皮肤最多偏离多少厘米，`error_bone` 指出在哪根骨骼附近。IK 控制骨会自动去掉，靠它带动的手脚改挂到相邻的骨骼。
 - 登记成种族或坐骑时，骨骼按引擎写死的编号重新排列：9 号是头，14 和 19 号是左右手拿的东西，0 到 6 号是下半身。种族至少 20 根，坐骑至少 23 根，不够时自动补上不带皮肤的骨骼。
 - 外来骨架只能用于 [WSE2](https://www.wse2.com) 1.1.5.7 以上。生物的动作、事件和攻击由游戏里的插件驱动，需要另装[插件加载器](https://github.com/Fldicoahkiin/warband-plugin-loader)，它读取这里写出的 `lua/creatures/<名称>.lua` 和 `lua/machines/<名称>.lua`。
