@@ -106,7 +106,7 @@ pub fn launch(start: Start) -> anyhow::Result<()> {
     #[cfg(windows)]
     detach_console();
     let options = platform::AppOptions {
-        title: "oh-my-openbrf".to_owned(),
+        title: "OpenBRF Studio".to_owned(),
         app_id: "studio.openbrf.desktop".to_owned(),
         size: (1280, 820),
         limits: platform::Limits::standalone(),
@@ -683,7 +683,7 @@ fn announce(model: Model, check: fn() -> anyhow::Result<Value>) {
         }
         model
             .dialog
-            .set(Some(Dialog::notice("oh-my-openbrf 有新版本", body)));
+            .set(Some(Dialog::notice("OpenBRF Studio 有新版本", body)));
     });
 }
 
@@ -726,6 +726,6 @@ pub fn App() -> impl IntoElement {
     };
     app_window()
         .id("main")
-        .title("oh-my-openbrf")
+        .title("OpenBRF Studio")
         .content(content)
 }

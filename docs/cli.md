@@ -1,6 +1,6 @@
 # Agent 与 CLI
 
-[oh-my-openbrf](../README.md) · [桌面指南](desktop.md) · **Agent 与 CLI** · [预览约定](rendering.md)
+[OpenBRF Studio](../README.md) · [桌面指南](desktop.md) · **Agent 与 CLI** · [预览约定](rendering.md)
 
 通用 [SKILL.md](../skills/openbrf-studio/SKILL.md) 和桌面内置版本来自同一份文件。可以将 `skills/openbrf-studio` 安装到 Agent 的技能目录，或用 `openbrf-studio --skill` 输出完整正文。安装 Skill 只提供调用规范，仍需本机可执行文件和 MOD 访问权限。
 
@@ -43,7 +43,7 @@ openbrf-studio --module "$TARGET" --json transfer --request '{"op":"undo"}'
 
 ## 常驻服务
 
-连续查询时，让 Agent 通过 [MCP](https://modelcontextprotocol.io) 连接常驻的 oh-my-openbrf。从 v0.2.2 起，官网安装包已包含 `serve` 命令。首次查询时打开 MOD，后续查询复用索引。
+连续查询时，让 Agent 通过 [MCP](https://modelcontextprotocol.io) 连接常驻的 OpenBRF Studio。从 v0.2.2 起，官网安装包已包含 `serve` 命令。首次查询时打开 MOD，后续查询复用索引。
 
 ```sh
 claude mcp add openbrf-studio -- openbrf-studio --module "$MOD" --game "$GAME" serve

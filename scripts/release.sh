@@ -47,4 +47,4 @@ done < <(jq -r '.packages[] | [.path, .sha256, .bytes] | @tsv' "$stage/payload")
   printf '\n安装包与[官网](%s/#download)相同，可用 SHA256SUMS 核对。macOS 版未经 Apple 公证。\n' "$origin"
 } >"$stage/notes.md"
 
-gh release create "$tag" "$stage"/files/* --title "oh-my-openbrf $version" --notes-file "$stage/notes.md" "$@"
+gh release create "$tag" "$stage"/files/* --title "OpenBRF Studio $version" --notes-file "$stage/notes.md" "$@"

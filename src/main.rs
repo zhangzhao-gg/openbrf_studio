@@ -13,7 +13,7 @@ use std::path::PathBuf;
 mod update;
 
 #[derive(Parser)]
-#[command(version, about = "oh-my-openbrf · 战团资源浏览器")]
+#[command(version, about = "OpenBRF Studio · 战团资源浏览器")]
 struct Args {
     /// 输出通用 SKILL.md，省略本地路径和选择
     #[arg(long, exclusive = true)]
