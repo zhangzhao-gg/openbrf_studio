@@ -64,6 +64,12 @@ fn read(p: &Path) -> Result<Option<Vec<u8>>> {
 fn hash(v: &Option<Vec<u8>>) -> Option<String> {
     v.as_deref().map(digest)
 }
+
+/// 语言文件夹的名称，例如 cn、pt-PT。
+pub(super) fn is_language(name: &str) -> bool {
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
+    !name.is_empty() && name.bytes().all(plain)
+}
 fn relative(name: &str) -> Result<()> {
     if matches!(
         name,
@@ -96,11 +102,7 @@ fn relative(name: &str) -> Result<()> {
         .and_then(|rest| rest.split_once('/'))
     {
         ensure!(
-            matches!(table, "item_kinds.csv" | "troops.csv")
-                && !language.is_empty()
-                && language
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'_'),
+            matches!(table, "item_kinds.csv" | "troops.csv") && is_language(language),
             "无效资源路径"
         );
         return Ok(());

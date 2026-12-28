@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashMap},
     fs,
-    path::Path,
+    path::{Path, PathBuf},
     process::Command,
 };
 
@@ -284,9 +284,17 @@ fn eighteen_sixty_six_joins_pendor() {
     merges_cleanly("1866", "pendor");
 }
 
+/// 有的内容用到本体的模型，设置了游戏目录才能搬。
+fn game() -> Option<PathBuf> {
+    std::env::var_os("WARBAND_DIR").map(PathBuf::from)
+}
+
 fn tool(root: &Path, args: &[&str]) -> Value {
+    let game = game();
+    let game = game.iter().flat_map(|g| ["--game".as_ref(), g.as_os_str()]);
     let out = Command::new(env!("CARGO_BIN_EXE_openbrf-studio"))
         .args(["--module", root.to_str().unwrap(), "--json"])
+        .args(game)
         .args(args)
         .output()
         .unwrap();
@@ -352,6 +360,117 @@ fn a_pack_carries_everything_it_needs() {
         text(packed.path(), "item_kinds1.txt"),
         text(direct.path(), "item_kinds1.txt")
     );
+}
+
+/// 第 `index` 条记录，同名的记录只能按编号取。
+fn nth<'a>(all: &'a str, prefix: &str, index: usize) -> Vec<&'a str> {
+    let starts = |l: &str| {
+        l.split_whitespace()
+            .next()
+            .is_some_and(|w| w.starts_with(prefix))
+    };
+    let mut seen = 0;
+    let own = all.lines().filter(|l| {
+        seen += usize::from(starts(l));
+        seen == index + 1 && !l.trim().is_empty()
+    });
+    own.collect()
+}
+
+/// 触发器里的引用换成名称。
+fn triggers(d: &Decoder, rows: &[&str]) -> Vec<Vec<String>> {
+    let lines = rows[1..].iter().map(|l| d.line(l));
+    lines.filter(|w| w.len() > 3).collect()
+}
+
+fn merge(root: &Path, args: &[&str]) -> Value {
+    let args = [&["merge"], args].concat();
+    let token = tool(root, &args)["token"].as_str().unwrap().to_owned();
+    tool(root, &[&args[..], &["--apply", &token]].concat())
+}
+
+/// 触发器互相引用的两本书，直接合并和经过内容包都要指向搬过去的那两本。
+#[test]
+fn items_that_name_each_other_still_do_after_the_move() {
+    const BOOKS: [&str; 2] = ["itm_book_f", "itm_book_f_open"];
+    let Some(source) = sample("corpus/persistent-kingdoms", "persistent-kingdoms") else {
+        return;
+    };
+    if game().is_none() {
+        return println!("跳过，书的模型在本体里，设置 WARBAND_DIR 后再测");
+    }
+    let there = Decoder::new(&source);
+    let all = text(&source, "item_kinds1.txt");
+    let kit = tempfile::tempdir().unwrap();
+    let kit = kit.path().join("kit");
+    let list = BOOKS.map(|b| ["--item", b]).concat();
+    let pack = ["pack", "--name", "kit", "--out", kit.to_str().unwrap()];
+    tool(&source, &[&pack[..], &list].concat());
+    for (origin, list) in [(&source, &list[..]), (&kit, &[][..])] {
+        let target = writable("gekokujo").unwrap();
+        let from = ["--from", origin.to_str().unwrap()];
+        merge(target.path(), &[&from[..], list].concat());
+        let new = text(target.path(), "item_kinds1.txt");
+        let here = Decoder::new(target.path());
+        for book in BOOKS {
+            let wanted = triggers(&there, &record(&all, book, "itm_"));
+            assert!(wanted.iter().flatten().any(|w| BOOKS.contains(&w.as_str())));
+            let own = triggers(&here, &record(&new, book, "itm_"));
+            assert_eq!(own, wanted, "{book} 来自 {}", origin.display());
+        }
+    }
+}
+
+#[test]
+fn a_pack_remembers_the_race_of_a_troop() {
+    let (Some(source), Some(dir)) = (
+        sample("corpus/undead-calradia", "undead-calradia"),
+        writable("undead-calradia"),
+    ) else {
+        return;
+    };
+    let race = |rows: &[&str]| {
+        rows[0]
+            .split_whitespace()
+            .nth(4)
+            .unwrap()
+            .parse::<u64>()
+            .unwrap()
+            & 15
+    };
+    let all = text(&source, "troops.txt");
+    let ids = names(&source, "troops.txt", "trp_");
+    let out = tempfile::tempdir().unwrap();
+    let packed = ids
+        .iter()
+        .filter(|id| race(&record(&all, id, "trp_")) > 1)
+        .find(|id| {
+            let kit = out.path().join(id.as_str());
+            let args = [
+                "pack",
+                "--name",
+                "kit",
+                "--out",
+                kit.to_str().unwrap(),
+                "--troop",
+                id,
+            ];
+            let done = Command::new(env!("CARGO_BIN_EXE_openbrf-studio"))
+                .args(["--module", source.to_str().unwrap(), "--json"])
+                .args(args)
+                .output()
+                .unwrap();
+            done.status.success()
+        });
+    let Some(id) = packed else {
+        return println!("跳过，异族兵种都要用到本体的资源");
+    };
+    let kit = out.path().join(id);
+    merge(dir.path(), &["--from", kit.to_str().unwrap()]);
+    let new = text(dir.path(), "troops.txt");
+    let last = names(dir.path(), "troops.txt", "trp_").len() - 1;
+    let wanted = race(&record(&all, id, "trp_"));
+    assert_eq!(race(&nth(&new, "trp_", last)), wanted, "{id}");
 }
 
 #[test]

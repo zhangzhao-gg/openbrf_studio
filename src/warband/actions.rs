@@ -140,6 +140,26 @@ impl Block {
         Ok(())
     }
 
+    /// 改写动作头的两组标志，没有指定的保持原样。
+    pub fn mark(&mut self, flags: Option<u32>, master: Option<u32>) -> Result<()> {
+        let mut words: Vec<String> = self.lines[0]
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect();
+        ensure!(
+            words.len() == 4 || master.is_none(),
+            "骑砍 1 的动作表没有 master 这一列"
+        );
+        for (at, value) in [(1, flags), (2, master)] {
+            if let Some(value) = value {
+                words[at] = value.to_string();
+            }
+        }
+        let (head, count) = words.split_at(words.len() - 1);
+        self.lines[0] = format!(" {}  {}", head.join(" "), count[0]);
+        Ok(())
+    }
+
     /// 骑砍 1 的动作头是名称、标志、变体数，战团在标志后多一列主标志。
     pub fn columns(&self) -> usize {
         self.lines[0].split_whitespace().count()

@@ -64,16 +64,31 @@ impl Rows {
         Ok(())
     }
 
-    /// 一条记录的编号。
-    pub fn position(&self, id: &str) -> Option<usize> {
-        let prefix = id.split_inclusive('_').next().unwrap_or(id);
-        let names = self
+    /// 全部记录的名称，次序就是编号。
+    pub fn names(&self, prefix: &str) -> Vec<&str> {
+        let words = self
             .body
             .lines()
             .filter_map(|l| l.split_whitespace().next());
-        names
-            .filter(|w| w.starts_with(prefix))
-            .position(|w| w == id)
+        words.filter(|w| w.starts_with(prefix)).collect()
+    }
+
+    /// 第 `index` 条记录。模组里会有同名的记录，只能按编号区分。
+    pub fn nth(&self, prefix: &str, index: usize) -> Result<&str> {
+        let mut starts = vec![];
+        let mut at = 0;
+        for line in self.body.split_inclusive('\n') {
+            let word = line.split_whitespace().next().unwrap_or("");
+            if word.starts_with(prefix) {
+                starts.push(at);
+            }
+            at += line.len();
+        }
+        let start = *starts
+            .get(index)
+            .with_context(|| format!("编译表没有第 {index} 条记录"))?;
+        let end = starts.get(index + 1).copied().unwrap_or(self.body.len());
+        Ok(&self.body[start..end])
     }
 
     /// 原位换掉同名记录，编号不变。
@@ -147,4 +162,18 @@ fn appends_without_touching_existing_rows() {
     assert!(out.starts_with("itemsfile version 3\r\n3\r\n itm_a A A 1 m 0 1 2\r\n"));
     assert!(out.ends_with(" itm_c New_One New_One 1  mesh 0  1 2\r\n 0\r\n0\r\n\r\n"));
     assert!(mount(rows.record("itm_b").unwrap(), "itm_d", "D", "d").is_err());
+}
+
+/// Pendor 有两件不同的物品都叫 itm_helmet_knight_helm_black。
+#[test]
+fn records_with_the_same_name_are_told_apart_by_number() {
+    let text = "itemsfile version 3\n3\n itm_a A A 1 m 0 1\n 0\n0\n\n itm_b B B 1 n 0 2\n 0\n0\n\n itm_b C C 1 o 0 3\n 0\n0\n";
+    let rows = Rows::parse(text.as_bytes(), 1).unwrap();
+    assert_eq!(rows.names("itm_"), ["itm_a", "itm_b", "itm_b"]);
+    assert_eq!(
+        rows.nth("itm_", 1).unwrap(),
+        " itm_b B B 1 n 0 2\n 0\n0\n\n"
+    );
+    assert_eq!(rows.nth("itm_", 2).unwrap(), " itm_b C C 1 o 0 3\n 0\n0\n");
+    assert!(rows.nth("itm_", 3).is_err());
 }

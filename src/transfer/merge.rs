@@ -125,19 +125,41 @@ type Ledger = BTreeMap<String, BTreeMap<String, String>>;
 struct Tables {
     from: Ids,
     to: Ids,
-    /// 来源名称到目标编号。
-    placed: HashMap<String, usize>,
-    /// 来源名称到目标名称。
-    names: BTreeMap<String, String>,
+    /// 类型和来源编号，到目标编号。
+    placed: HashMap<(u8, usize), usize>,
+    /// 新内容的来源名称和目标名称。
+    names: Vec<(String, String)>,
+}
+
+/// 两边的同一张编译表。
+struct Sheet {
+    kind: u8,
+    file: &'static str,
+    prefix: &'static str,
+    source: Rows,
+    rows: Rows,
+    bytes: Vec<u8>,
+}
+
+/// 要写进目标的一条记录，名称和编号已经定好。
+struct Fresh {
+    /// 在来源里的编号。
+    id: usize,
+    from: String,
+    to: String,
+    at: usize,
 }
 
 impl Work<'_> {
     pub fn merge(&mut self) -> Result<()> {
         let wanted = self.req.merge.clone().context("请选择要合并的物品或兵种")?;
         let roster = &self.src.roster;
-        let mut troops = vec![];
+        let mut troops: Vec<usize> = vec![];
         for id in &wanted.troops {
-            troops.push(roster.troop_id(id)?);
+            let troop = roster.troop_id(id)?;
+            if !troops.contains(&troop) {
+                troops.push(troop);
+            }
         }
         let mut items: BTreeSet<usize> = BTreeSet::new();
         for id in &wanted.items {
@@ -146,67 +168,58 @@ impl Work<'_> {
         for &troop in &troops {
             items.extend(&roster.troops[troop].inventory);
         }
-        // 目标已有且完全相同的物品不重复添加
+        let items: Vec<usize> = items.into_iter().collect();
         let label = wanted.label.clone();
         let label = label.unwrap_or_else(|| crate::filename(&self.src.root));
-        let (mut item_rows, item_bytes) = self.rows_of("item_kinds1.txt", 1)?;
-        let source_items = fs::read(self.src.root.join("item_kinds1.txt"))?;
-        let source_items = Rows::parse(&source_items, 1)?;
         let mut tables = Tables {
             from: Ids::open(&self.src.root)?,
             to: Ids::open(&self.dst.root)?,
             placed: HashMap::new(),
-            names: BTreeMap::new(),
+            names: vec![],
         };
         let mut ledger = self.ledger();
-        let before = ledger.remove(&label).unwrap_or_default();
-        let mut fresh = vec![];
-        for id in items {
-            let item = &self.src.roster.items[id];
-            // 同一个包装过的不再加一份，要更新时用 replace
-            if let Some((name, at)) = installed(&before, &item.id, &item_rows)
-                && !wanted.replace
-            {
-                tables.placed.insert(item.id.clone(), at);
-                self.map("item", &item.id, name, "reuse");
-                continue;
-            }
-            let known = self.dst.roster.items.iter().find(|i| i.id == item.id);
-            if let Some(known) = known.filter(|_| !wanted.replace) {
-                let ours = item_rows.record(&item.id)?.split_whitespace();
-                let theirs = source_items.record(&item.id)?.split_whitespace();
-                if ours.eq(theirs) {
-                    tables.placed.insert(item.id.clone(), known.index);
-                    self.map("item", &item.id, &item.id, "reuse");
-                    continue;
-                }
-            }
-            fresh.push(id);
-        }
-        if !fresh.is_empty() {
-            self.copy_items(&fresh)?;
-        }
-        let mut added = before.clone();
-        for &id in &fresh {
-            let item = &self.src.roster.items[id];
-            let exists = |name: &str| self.dst.roster.items.iter().any(|i| i.id == name);
-            let name = match before.get(&item.id) {
-                Some(name) => name.clone(),
-                None => vacant(&item.id, wanted.replace, &tables.names, exists),
-            };
-            let row = self.item_row(source_items.record(&item.id)?, &name, &mut tables)?;
-            let at = self.put(&mut item_rows, &item.id, &name, &row, &ledger, &label)?;
-            tables.placed.insert(item.id.clone(), at);
-            tables.names.insert(item.id.clone(), name.clone());
-            added.insert(item.id.clone(), name);
-        }
-        if !fresh.is_empty() {
-            self.save("item_kinds1.txt", &item_bytes, &item_rows)?;
-        }
+        let mut added = ledger.remove(&label).unwrap_or_default();
+
+        // 物品和兵种会在触发器里互相引用，先定好全部名称和编号，再写内容
+        let mut goods = self.sheet(ids::ITEM, "item_kinds1.txt", "itm_")?;
+        let new_items = self.assign(&goods, &items, wanted.replace, &mut added, &mut tables)?;
+        let mut people = None;
         if !troops.is_empty() {
-            self.troops(&troops, &wanted, &label, &mut tables, &ledger, &mut added)?;
+            let sheet = self.sheet(ids::TROOP, "troops.txt", "trp_")?;
+            let new = self.assign(&sheet, &troops, wanted.replace, &mut added, &mut tables)?;
+            people = Some((sheet, new));
         }
-        self.languages(&tables.names)?;
+        if tables.to.pack().is_some() {
+            let filled = |s: &Sheet| s.rows.len() > 0;
+            ensure!(
+                !filled(&goods) && !people.as_ref().is_some_and(|p| filled(&p.0)),
+                "这个内容包已经做好，请重新做一个"
+            );
+            let names = |new: &[Fresh]| new.iter().map(|f| f.to.clone()).collect();
+            tables.to.seed(ids::ITEM, names(&new_items));
+            let new = people.as_ref().map_or(vec![], |p| names(&p.1));
+            tables.to.seed(ids::TROOP, new);
+        }
+
+        if !new_items.is_empty() {
+            let picked: Vec<usize> = new_items.iter().map(|f| f.id).collect();
+            self.copy_items(&picked)?;
+            for item in &new_items {
+                let row = goods.source.nth(goods.prefix, item.id)?.to_owned();
+                let row = self.item_row(&row, &item.to, &mut tables)?;
+                self.put(&mut goods, item, &row, &ledger, &label)?;
+            }
+            self.save(&goods)?;
+        }
+        if let Some((mut sheet, new)) = people.filter(|p| !p.1.is_empty()) {
+            for troop in &new {
+                let row = sheet.source.nth(sheet.prefix, troop.id)?.to_owned();
+                let row = self.troop_row(&row, &troop.to, &mut tables)?;
+                self.put(&mut sheet, troop, &row, &ledger, &label)?;
+            }
+            self.save(&sheet)?;
+        }
+        self.languages(&tables.names, tables.to.pack().is_some())?;
         if let Some(pack) = tables.to.pack() {
             let path = self.dst.root.join(ids::FILE);
             let before = fs::read(path)?;
@@ -230,44 +243,123 @@ impl Work<'_> {
         Ok(())
     }
 
+    fn sheet(&self, kind: u8, file: &'static str, prefix: &'static str) -> Result<Sheet> {
+        let bytes =
+            fs::read(self.dst.root.join(file)).with_context(|| format!("目标没有 {file}"))?;
+        let source =
+            fs::read(self.src.root.join(file)).with_context(|| format!("来源没有 {file}"))?;
+        Ok(Sheet {
+            kind,
+            file,
+            prefix,
+            source: Rows::parse(&source, 1)?,
+            rows: Rows::parse(&bytes, 1)?,
+            bytes,
+        })
+    }
+
+    /// 给每条记录定好目标里的名称和编号，返回需要写入的。
+    fn assign(
+        &mut self,
+        sheet: &Sheet,
+        picked: &[usize],
+        replace: bool,
+        added: &mut BTreeMap<String, String>,
+        tables: &mut Tables,
+    ) -> Result<Vec<Fresh>> {
+        let theirs = sheet.source.names(sheet.prefix);
+        let mut ours: HashMap<&str, usize> = HashMap::new();
+        for (at, name) in sheet.rows.names(sheet.prefix).into_iter().enumerate() {
+            ours.entry(name).or_insert(at);
+        }
+        let mut taken: BTreeSet<String> = BTreeSet::new();
+        let mut next = sheet.rows.len();
+        let mut fresh = vec![];
+        for &id in picked {
+            let from = *theirs.get(id).context("来源的编译表与索引不一致")?;
+            // 来源里有同名的记录时，后面的记成 itm_x#2
+            let same = theirs[..id].iter().filter(|n| **n == from).count();
+            let key = match same {
+                0 => from.to_owned(),
+                n => format!("{from}#{}", n + 1),
+            };
+            let old = added.get(&key).filter(|n| ours.contains_key(n.as_str()));
+            let mut reuse = None;
+            if let Some(name) = old.filter(|_| !replace) {
+                // 同一个包装过的不再加一份，要更新时用 replace
+                let (new, known) = (
+                    sheet.source.nth(sheet.prefix, id)?,
+                    sheet.rows.record(name)?,
+                );
+                if !alike(new, known) {
+                    self.plan.warnings.insert(format!(
+                        "{name} 已经装过，和这次的内容不同。要更新请替换同名内容"
+                    ));
+                }
+                reuse = Some(name.clone());
+            } else if !replace && same == 0 && ours.contains_key(from) && sheet.kind == ids::ITEM {
+                // 目标已有且完全相同的物品不重复添加
+                let new = sheet.source.nth(sheet.prefix, id)?.split_whitespace();
+                if new.eq(sheet.rows.record(from)?.split_whitespace()) {
+                    reuse = Some(from.to_owned());
+                }
+            }
+            if let Some(name) = reuse {
+                let at = ours[name.as_str()];
+                tables.placed.insert((sheet.kind, id), at);
+                self.map(word(sheet.kind), from, &name, "reuse");
+                taken.insert(name);
+                continue;
+            }
+            let to = match old {
+                Some(name) => name.clone(),
+                None => vacant(from, replace, &taken, |n| ours.contains_key(n)),
+            };
+            let at = ours.get(to.as_str()).copied().unwrap_or_else(|| {
+                next += 1;
+                next - 1
+            });
+            tables.placed.insert((sheet.kind, id), at);
+            tables.names.push((from.to_owned(), to.clone()));
+            added.insert(key, to.clone());
+            taken.insert(to.clone());
+            fresh.push(Fresh {
+                id,
+                from: from.to_owned(),
+                to,
+                at,
+            });
+        }
+        Ok(fresh)
+    }
+
     fn ledger(&self) -> Ledger {
         let bytes = fs::read(self.dst.root.join("Resource").join(LEDGER)).ok();
         let read = bytes.and_then(|b| serde_json::from_slice(&b).ok());
         read.unwrap_or_default()
     }
 
-    fn rows_of(&self, file: &str, lines: usize) -> Result<(Rows, Vec<u8>)> {
-        let bytes =
-            fs::read(self.dst.root.join(file)).with_context(|| format!("目标没有 {file}"))?;
-        Ok((Rows::parse(&bytes, lines)?, bytes))
-    }
-
-    fn save(&mut self, file: &str, before: &[u8], rows: &Rows) -> Result<()> {
+    fn save(&mut self, sheet: &Sheet) -> Result<()> {
         self.job.add(
             false,
-            file.into(),
-            Some(&digest(before)),
-            Some(rows.bytes()),
+            sheet.file.into(),
+            Some(&digest(&sheet.bytes)),
+            Some(sheet.rows.bytes()),
         )
     }
 
-    /// 加在表尾，或在原位替换同名记录。返回编号。
+    /// 加在表尾，或在原位替换同名记录。
     fn put(
         &mut self,
-        rows: &mut Rows,
-        from: &str,
-        to: &str,
+        sheet: &mut Sheet,
+        new: &Fresh,
         row: &str,
         ledger: &Ledger,
         label: &str,
-    ) -> Result<usize> {
-        let kind = if to.starts_with("itm_") {
-            "item"
-        } else {
-            "troop"
-        };
-        let at = rows.position(to);
-        if let Some(at) = at {
+    ) -> Result<()> {
+        let (from, to) = (&new.from, &new.to);
+        let kind = word(sheet.kind);
+        if new.at < sheet.rows.len() {
             let mut owners = ledger
                 .iter()
                 .filter(|(who, ids)| *who != label && ids.values().any(|id| id == to));
@@ -276,9 +368,9 @@ impl Work<'_> {
                     .warnings
                     .insert(format!("{to} 原来由 {who} 加入，现在换成 {label} 的版本"));
             }
-            rows.overwrite(to, row)?;
+            sheet.rows.overwrite(to, row)?;
             self.map(kind, from, to, "update");
-            return Ok(at);
+            return Ok(());
         }
         if from != to {
             self.plan
@@ -286,7 +378,8 @@ impl Work<'_> {
                 .insert(format!("目标已有不同的 {from}，新加入的改名为 {to}"));
         }
         self.map(kind, from, to, "insert");
-        Ok(rows.push(row))
+        ensure!(sheet.rows.push(row) == new.at, "编译表的编号不连续");
+        Ok(())
     }
 
     /// 合并后的模型名。重名时整组会加上同一个前缀。
@@ -374,56 +467,6 @@ impl Work<'_> {
         Ok(out)
     }
 
-    fn troops(
-        &mut self,
-        picked: &[usize],
-        wanted: &Merge,
-        label: &str,
-        tables: &mut Tables,
-        ledger: &Ledger,
-        added: &mut BTreeMap<String, String>,
-    ) -> Result<()> {
-        let (mut rows, bytes) = self.rows_of("troops.txt", 1)?;
-        let source = fs::read(self.src.root.join("troops.txt"))?;
-        let source = Rows::parse(&source, 1)?;
-        // 先定好全部名称和编号，升级关系可以互相引用
-        let mut next = rows.len();
-        let mut fresh = vec![];
-        for &id in picked {
-            let old = &self.src.roster.troops[id].id;
-            if let Some((name, at)) = installed(added, old, &rows) {
-                tables.placed.insert(old.clone(), at);
-                if wanted.replace {
-                    tables.names.insert(old.clone(), name.to_owned());
-                    fresh.push(id);
-                } else {
-                    self.map("troop", old, name, "reuse");
-                }
-                continue;
-            }
-            fresh.push(id);
-            let exists = |name: &str| self.dst.roster.troops.iter().any(|t| t.id == name);
-            let name = vacant(old, wanted.replace, &tables.names, exists);
-            let at = rows.position(&name).unwrap_or_else(|| {
-                next += 1;
-                next - 1
-            });
-            tables.placed.insert(old.clone(), at);
-            tables.names.insert(old.clone(), name);
-        }
-        if fresh.is_empty() {
-            return Ok(());
-        }
-        for id in fresh {
-            let old = self.src.roster.troops[id].id.clone();
-            let name = tables.names[&old].clone();
-            let row = self.troop_row(source.record(&old)?, &name, tables)?;
-            self.put(&mut rows, &old, &name, &row, ledger, label)?;
-            added.insert(old, name);
-        }
-        self.save("troops.txt", &bytes, &rows)
-    }
-
     fn troop_row(&mut self, row: &str, name: &str, tables: &mut Tables) -> Result<String> {
         let mut lines: Vec<String> = row.lines().map(str::to_owned).collect();
         let mut head: Vec<String> = lines[0].split_whitespace().map(str::to_owned).collect();
@@ -432,20 +475,19 @@ impl Work<'_> {
         // 种族按名称对应
         let flags: u64 = head[4].parse()?;
         let race = (flags & 15) as usize;
-        let skins = &self.src.roster.skins;
-        if let Some(skin) = skins.get(race).filter(|_| race > 1) {
-            let same = self
-                .dst
-                .roster
-                .skins
-                .iter()
-                .position(|s| s.name == skin.name);
+        let skin = self.src.roster.skins.get(race).map(|s| s.name.as_str());
+        let skin = tables.from.race(race).or(skin).map(str::to_owned);
+        if let Some(skin) = skin.filter(|_| race > 1) {
+            let mut all = self.dst.roster.skins.iter();
+            let same = tables
+                .to
+                .put_race(&skin)
+                .or_else(|| all.position(|s| s.name == skin));
             let new = same.filter(|&s| s < 16);
             if new.is_none() {
-                self.plan.warnings.insert(format!(
-                    "{name}：目标没有种族 {}，改用第一个种族",
-                    skin.name
-                ));
+                self.plan
+                    .warnings
+                    .insert(format!("{name}：目标没有种族 {skin}，改用第一个种族"));
             }
             head[4] = (flags & !15 | new.unwrap_or(0) as u64).to_string();
         }
@@ -481,21 +523,15 @@ impl Work<'_> {
             }
             // 只有一起合并的兵种之间保留升级关系
             let old: usize = head[slot].parse()?;
-            let target = self.src.roster.troops.get(old).map(|t| t.id.as_str());
-            let placed = target.and_then(|t| tables.placed.get(t));
+            let placed = tables.placed.get(&(ids::TROOP, old));
             head[slot] = placed.map_or("0".into(), usize::to_string);
         }
         lines[0] = head.join(" ");
         let mut bag: Vec<String> = lines[1].split_whitespace().map(str::to_owned).collect();
         for pair in bag.chunks_mut(2) {
             if let Ok(old) = pair[0].parse::<usize>() {
-                let item = self
-                    .src
-                    .roster
-                    .items
-                    .get(old)
-                    .context("兵种引用了不存在的物品")?;
-                let at = tables.placed.get(&item.id).context("缺少兵种的物品")?;
+                let at = tables.placed.get(&(ids::ITEM, old));
+                let at = at.context("兵种引用了不存在的物品")?;
                 pair[0] = at.to_string();
             }
         }
@@ -508,25 +544,29 @@ impl Work<'_> {
         Ok(out)
     }
 
-    /// 两边都有的语言，把名称也带过去。
-    fn languages(&mut self, names: &BTreeMap<String, String>) -> Result<()> {
-        let folder = self.dst.root.join("languages");
-        let Ok(entries) = fs::read_dir(&folder) else {
+    /// 两边都有的语言，把名称也带过去。内容包带上来源的全部语言。
+    fn languages(&mut self, names: &[(String, String)], packing: bool) -> Result<()> {
+        let holder = if packing { &self.src } else { &self.dst };
+        let Ok(entries) = fs::read_dir(holder.root.join("languages")) else {
             return Ok(());
         };
         let mut languages: Vec<String> = entries
             .filter_map(|e| Some(e.ok()?.file_name().to_str()?.to_owned()))
+            .filter(|name| journal::is_language(name))
             .collect();
         languages.sort();
         for language in languages {
             for (table, prefix) in [("item_kinds.csv", "itm_"), ("troops.csv", "trp_")] {
                 let path = format!("languages/{language}/{table}");
-                let (Ok(source), Ok(target)) = (
-                    fs::read_to_string(self.src.root.join(&path)),
-                    fs::read_to_string(self.dst.root.join(&path)),
-                ) else {
+                let Ok(source) = fs::read_to_string(self.src.root.join(&path)) else {
                     continue;
                 };
+                let target = fs::read_to_string(self.dst.root.join(&path)).ok();
+                if target.is_none() && !packing {
+                    continue;
+                }
+                let before = target.as_ref().map(|t| digest(t.as_bytes()));
+                let target = target.unwrap_or_default();
                 let lines: HashMap<&str, &str> = source
                     .trim_start_matches('\u{feff}')
                     .lines()
@@ -544,7 +584,7 @@ impl Work<'_> {
                         if let Some(value) = lines.get(format!("{old}{tail}").as_str())
                             && !known.contains(key.as_str())
                         {
-                            if !text.ends_with('\n') {
+                            if !text.is_empty() && !text.ends_with('\n') {
                                 text.push('\n');
                             }
                             text.push_str(&format!("{key}|{value}\n"));
@@ -552,12 +592,8 @@ impl Work<'_> {
                     }
                 }
                 if text != target {
-                    self.job.add(
-                        false,
-                        path,
-                        Some(&digest(target.as_bytes())),
-                        Some(text.into_bytes()),
-                    )?;
+                    self.job
+                        .add(false, path, before.as_deref(), Some(text.into_bytes()))?;
                 }
             }
         }
@@ -565,25 +601,43 @@ impl Work<'_> {
     }
 }
 
-/// 这个包以前加进来的记录，现在的名称和编号。
-fn installed<'a>(
-    added: &'a BTreeMap<String, String>,
-    id: &str,
-    rows: &Rows,
-) -> Option<(&'a str, usize)> {
-    let name = added.get(id)?;
-    Some((name, rows.position(name)?))
+const fn word(kind: u8) -> &'static str {
+    if kind == ids::ITEM { "item" } else { "troop" }
+}
+
+/// 除了名称、模型名和随模组变化的编号，两条记录是否相同。
+fn alike(a: &str, b: &str) -> bool {
+    let plain = |row: &str| -> Vec<String> {
+        let mut lines = row.lines().filter(|l| !l.trim().is_empty());
+        let head: Vec<&str> = lines.next().unwrap_or("").split_whitespace().collect();
+        if head.first().is_some_and(|id| id.starts_with("itm_")) {
+            let models = head.get(3).and_then(|n| n.parse().ok()).unwrap_or(0);
+            let rest = head.get(4 + 2usize.saturating_mul(models)..);
+            return rest
+                .unwrap_or(&[])
+                .iter()
+                .map(|w| (*w).to_owned())
+                .collect();
+        }
+        // 兵种的第二行是装备编号，之后是属性、熟练度、技能和脸型
+        lines
+            .skip(1)
+            .flat_map(str::split_whitespace)
+            .map(str::to_owned)
+            .collect()
+    };
+    plain(a) == plain(b)
 }
 
 /// 目标里没人用的名称。替换时沿用原名。
 fn vacant(
     id: &str,
     replace: bool,
-    taken: &BTreeMap<String, String>,
+    taken: &BTreeSet<String>,
     exists: impl Fn(&str) -> bool,
 ) -> String {
-    let free = |name: &str| !exists(name) && !taken.values().any(|t| t == name);
-    if replace || free(id) {
+    let free = |name: &str| !exists(name) && !taken.contains(name);
+    if free(id) || replace && !taken.contains(id) {
         return id.to_owned();
     }
     let mut n = 2;
