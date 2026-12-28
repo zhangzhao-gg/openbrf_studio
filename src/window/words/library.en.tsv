@@ -44,7 +44,8 @@ BRF 末尾有额外字节	The BRF has extra bytes at the end
 PNG 过大	The PNG is too large
 PNG 调色板没有展开	The PNG palette was not expanded
 DDS 不完整	The DDS is incomplete
-贴图需要是 PNG、JPEG 或 DDS	Textures must be PNG, JPEG or DDS
+WebP 过大	The WebP is too large
+贴图需要是 PNG、JPEG、WebP 或 DDS	Textures must be PNG, JPEG, WebP or DDS
 JPEG 文件过大	The JPEG is too large
 JPEG 缺少尺寸	The JPEG has no size
 JPEG 输出格式不匹配	Unexpected JPEG output format
@@ -508,7 +509,8 @@ pack.json 格式不对	pack.json has the wrong format
 编译表的编号不连续	The numbers in the compiled table are not continuous
 上次登记的种族和坐骑保留了下来。要去掉请撤销那次导入	The race and mount from the last import were kept. To remove them, undo that import
 上次导入写在 {home} 里，请改为这个资源包	The last import is in {home}. Choose that archive
-没有找到材质 {} 的贴图 {file}，用纯色代替。请把贴图放在模型旁边	The texture {file} of material {0} was not found and a plain color is used. Put the texture next to the model
+材质 {name} 的贴图格式 {kind} 读不了，用纯色代替。请把贴图换成 PNG 或 JPEG 再导出模型	The texture of material {name} is in the format {kind}, which cannot be read, and a plain color is used. Change the texture to PNG or JPEG and export the model again
+没有找到材质 {name} 的贴图 {file}，用纯色代替。请把贴图放在模型旁边	The texture {file} of material {name} was not found and a plain color is used. Put the texture next to the model
 骑砍 1 的动作表没有 master 这一列	The action table of the first Mount & Blade has no master column
 全局变量	global variables
 队伍	parties

@@ -12,7 +12,7 @@ use super::{
 use crate::{
     Clip, Skeleton,
     brf::encoded,
-    import::{Grips, Machine, Model, Motion, Options, PALETTE, Paint, Scene, arrange},
+    import::{Grips, Lost, Machine, Model, Motion, Options, PALETTE, Paint, Scene, arrange},
     key,
     smd::Corner,
     warband::{ActionBlock, ActionTable, Capsule, bodies, rows},
@@ -821,11 +821,16 @@ impl Work<'_> {
             if !used.contains(&i) {
                 continue;
             }
-            if let Some(file) = paint.lost.as_ref().filter(|_| self.req.material.is_none()) {
-                self.plan.warnings.insert(format!(
-                    "没有找到材质 {} 的贴图 {file}，用纯色代替。请把贴图放在模型旁边",
-                    paint.name
-                ));
+            if let Some(lost) = paint.lost.as_ref().filter(|_| self.req.material.is_none()) {
+                let name = &paint.name;
+                self.plan.warnings.insert(match lost {
+                    Lost::File(file) => format!(
+                        "没有找到材质 {name} 的贴图 {file}，用纯色代替。请把贴图放在模型旁边"
+                    ),
+                    Lost::Kind(kind) => format!(
+                        "材质 {name} 的贴图格式 {kind} 读不了，用纯色代替。请把贴图换成 PNG 或 JPEG 再导出模型"
+                    ),
+                });
             }
             if let Some(known) = &self.req.material {
                 ensure!(

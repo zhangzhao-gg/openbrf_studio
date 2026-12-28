@@ -61,12 +61,19 @@ pub(crate) struct Offsets {
 
 pub(crate) struct Paint {
     pub name: String,
-    /// PNG、JPEG 或 DDS 的原始字节。
+    /// PNG、JPEG、WebP 或 DDS 的原始字节。
     pub image: Option<Vec<u8>>,
     pub color: [f32; 4],
     pub cutout: bool,
-    /// 模型写了贴图，但文件不在旁边。
-    pub lost: Option<String>,
+    /// 模型写了贴图，却没有读到图片。
+    pub lost: Option<Lost>,
+}
+
+pub(crate) enum Lost {
+    /// 不在模型旁边的文件。
+    File(String),
+    /// 读不了的图片格式，写扩展名。
+    Kind(String),
 }
 
 /// 按固定帧率取样的一段动画，每帧保存全部节点的局部变换。

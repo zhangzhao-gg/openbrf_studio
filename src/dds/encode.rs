@@ -1,5 +1,5 @@
 /*
- * [INPUT]: PNG、JPEG、DDS 字节或单一颜色
+ * [INPUT]: PNG、JPEG、WebP、DDS 字节或单一颜色
  * [OUTPUT]: 带完整 mip 的 DXT1 或 DXT5 贴图
  * [POS]: 外来模型的贴图转换
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
@@ -36,6 +36,26 @@ fn png(bytes: &[u8]) -> Result<Picture> {
             pairs.map(|&[v, a]| [v, v, v, a]).collect()
         }
         png::ColorType::Indexed => bail!("PNG 调色板没有展开"),
+    };
+    Ok(Picture {
+        width: width as usize,
+        height: height as usize,
+        pixels,
+    })
+}
+
+fn webp(bytes: &[u8]) -> Result<Picture> {
+    let mut decoder = image_webp::WebPDecoder::new(std::io::Cursor::new(bytes))?;
+    let (width, height) = decoder.dimensions();
+    super::size(width, height)?;
+    let mut data = vec![0; decoder.output_buffer_size().context("WebP 过大")?];
+    decoder.set_memory_limit(data.len().saturating_mul(4));
+    decoder.read_image(&mut data)?;
+    let pixels = if decoder.has_alpha() {
+        data.as_chunks::<4>().0.to_vec()
+    } else {
+        let rgb = data.as_chunks::<3>().0.iter();
+        rgb.map(|&[r, g, b]| [r, g, b, 255]).collect()
     };
     Ok(Picture {
         width: width as usize,
@@ -157,7 +177,10 @@ pub(crate) fn encode(image: Option<&[u8]>, color: [f32; 4], alpha: bool) -> Resu
         }
         Some(bytes) if bytes.starts_with(&[0x89, b'P', b'N', b'G']) => png(bytes)?,
         Some(bytes) if bytes.starts_with(&[0xff, 0xd8, 0xff]) => Picture::jpeg(bytes)?,
-        Some(_) => bail!("贴图需要是 PNG、JPEG 或 DDS"),
+        Some(bytes) if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") => {
+            webp(bytes)?
+        }
+        Some(_) => bail!("贴图需要是 PNG、JPEG、WebP 或 DDS"),
         None => Picture {
             width: 4,
             height: 4,

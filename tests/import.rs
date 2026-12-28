@@ -1525,6 +1525,76 @@ fn textures_keep_their_colours() {
     }
 }
 
+/// 把 Fox 的贴图改成别的写法，返回导入结果和导入后的 MOD。
+fn repainted(
+    file: &Path,
+    texture: &Value,
+    picture: &[u8],
+) -> (tempfile::TempDir, Catalog, Vec<String>) {
+    let mut g = Source::open(file);
+    let view = g.view(picture, None);
+    let images = g.json["images"].as_array_mut().unwrap();
+    assert_eq!(images.len(), 1);
+    images.push(json!({"bufferView": view, "mimeType": "image/webp"}));
+    g.json["textures"] = json!([texture]);
+    let (_folder, file) = g.save("fox");
+    let (dir, c) = empty();
+    let plan = apply(&c, &request(&file, "it", &json!({}))).unwrap();
+    let c = Catalog::open(dir.path(), None).unwrap();
+    (dir, c, plan.warnings.into_iter().collect())
+}
+
+/// 三张真实的 WebP 图片，参照值由 Pillow 算出。
+#[test]
+fn webp_textures_keep_their_colours() {
+    let (Some(fox), Some(camera)) = (model("Fox.glb"), model("steampunk_camera.glb")) else {
+        return;
+    };
+    let source = Source::open(&camera);
+    let images = source.json["images"].as_array().unwrap().iter();
+    let webp = images.filter(|i| i["mimeType"] == "image/webp");
+    let facts = facts("steampunk_camera");
+    let wanted = facts["webp"].as_array().unwrap();
+    let mut count = 0;
+    for (image, want) in webp.zip(wanted) {
+        let view = &source.json["bufferViews"][image["bufferView"].as_u64().unwrap() as usize];
+        let start = view["byteOffset"].as_u64().unwrap() as usize;
+        let length = view["byteLength"].as_u64().unwrap() as usize;
+        let texture = json!({"extensions": {"EXT_texture_webp": {"source": 1}}});
+        let picture = &source.data[start..start + length];
+        let (_dir, c, _) = repainted(&fox, &texture, picture);
+        let found = colours(&c);
+        assert!(close(&found[0], want), "{found:?} 应为 {want}");
+        count += 1;
+    }
+    assert_eq!(count, 3);
+}
+
+/// 只有读不了的贴图时用纯色代替并说明，同时带有 PNG 时用 PNG。
+#[test]
+fn a_texture_in_an_unknown_format_is_the_only_thing_left_out() {
+    let Some(fox) = model("Fox.glb") else {
+        return;
+    };
+    let packed = json!({"KHR_texture_basisu": {"source": 1}});
+    let (_dir, c, warnings) = repainted(&fox, &json!({"extensions": packed}), b"KTX 20");
+    assert_eq!(c.meshes.len(), 1);
+    assert!(
+        warnings.iter().any(|w| w.contains("KHR_texture_basisu")),
+        "{warnings:?}"
+    );
+    let texture = json!({"source": 0, "extensions": packed});
+    let (_dir, c, warnings) = repainted(&fox, &texture, b"KTX 20");
+    let found = colours(&c);
+    let want = facts("Fox")["pictures"].clone();
+    let want = want.as_object().unwrap().values().next().unwrap();
+    assert!(close(&found[0], want), "{found:?} 应为 {want}");
+    assert!(
+        !warnings.iter().any(|w| w.contains("贴图格式")),
+        "{warnings:?}"
+    );
+}
+
 /// 加一段只改变形变的动画。
 fn morphing(g: &mut Value) {
     let all = g["accessors"].as_array_mut().unwrap();

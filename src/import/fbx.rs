@@ -4,7 +4,7 @@
  * [POS]: FBX 读取层，单位和坐标轴由 ufbx 统一成米与 Y 轴向上
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-use super::{Budget, Node, Offsets, Paint, Part, Scene, Skin, Take, beside, upright};
+use super::{Budget, Lost, Node, Offsets, Paint, Part, Scene, Skin, Take, beside, upright};
 use anyhow::{Context, Result, anyhow};
 use glam::{DMat4, DQuat, DVec3, DVec4};
 use std::path::Path;
@@ -150,7 +150,7 @@ fn paint(material: &ufbx::Material, file: &Path) -> Paint {
         },
         image,
         cutout: material.fbx.transparency_color.texture.is_some(),
-        lost,
+        lost: lost.map(Lost::File),
     }
 }
 

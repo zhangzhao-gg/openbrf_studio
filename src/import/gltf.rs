@@ -5,7 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 use super::{
-    Budget, Node, Offsets, Paint, Part, Scene, Skin, Take,
+    Budget, Lost, Node, Offsets, Paint, Part, Scene, Skin, Take,
     accessor::{Data, read},
     beside, upright,
 };
@@ -135,7 +135,7 @@ pub(super) fn open(file: &Path, fps: f64) -> Result<Scene> {
         scene.skins.push(Skin { joints });
     }
     for material in document.materials() {
-        let paint = paint(&material, &data, file)?;
+        let paint = paint(&material, &document, &data, file)?;
         budget.spend(paint.image.as_ref().map_or(0, Vec::len), 1)?;
         scene.paints.push(paint);
     }
@@ -188,17 +188,38 @@ fn base<'a>(material: &gltf::Material<'a>) -> (Option<texture::Info<'a>>, [f32; 
     (pbr.base_color_texture(), pbr.base_color_factor())
 }
 
-fn paint(material: &gltf::Material<'_>, data: &Data, file: &Path) -> Result<Paint> {
+fn paint(
+    material: &gltf::Material<'_>,
+    document: &Document,
+    data: &Data,
+    file: &Path,
+) -> Result<Paint> {
     let (texture, color) = base(material);
-    let image = texture.map(|t| picture(&t.texture().source(), data, file));
-    let name = material.name().map(str::to_owned);
-    Ok(Paint {
-        name: name.unwrap_or_else(|| format!("material_{}", material.index().unwrap_or(0))),
-        image: image.transpose()?,
+    let mut paint = Paint {
+        name: material.name().map_or_else(
+            || format!("material_{}", material.index().unwrap_or(0)),
+            str::to_owned,
+        ),
+        image: None,
         color,
         cutout: material.alpha_mode() != AlphaMode::Opaque,
         lost: None,
-    })
+    };
+    if let Some(texture) = texture.map(|t| t.texture()) {
+        // WebP 写在扩展里，同时带有 PNG 或 JPEG 时用后者
+        let webp = || {
+            let source = texture.extension_value("EXT_texture_webp")?["source"].as_u64()?;
+            document.images().nth(usize::try_from(source).ok()?)
+        };
+        match texture.source().or_else(webp) {
+            Some(image) => paint.image = Some(picture(&image, data, file)?),
+            None => {
+                let kind = texture.extensions().and_then(|e| e.keys().next());
+                paint.lost = Some(Lost::Kind(kind.map_or("?", String::as_str).into()));
+            }
+        }
+    }
+    Ok(paint)
 }
 
 fn vectors(rows: Vec<[f64; 3]>) -> Vec<DVec3> {
