@@ -41,6 +41,7 @@ pub(super) fn open(file: &Path, fps: f64) -> Result<Scene> {
                 image: None,
                 color: [1.; 4],
                 cutout: false,
+                lost: None,
             });
             scene.parts.push(Part {
                 node: 0,

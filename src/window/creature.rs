@@ -97,22 +97,15 @@ async fn source(c: &Library, key: &str, file: &str) -> Option<PathBuf> {
 
 /// 沿用上次设置的重新导入，还没有指定文件。
 fn again(c: &Library, creature: &Creature) -> Request {
-    let mesh = creature.records.get("mesh").and_then(|m| m.first());
-    let mesh = mesh.and_then(|name| {
-        let mut all = c.meshes.iter();
-        all.find(|m| m.record.name == *name && c.summary.archives[m.source].editable)
-    });
-    let archive = mesh.map(|m| c.summary.archives[m.source].file.clone());
-    // 当时用了已有的材质，记录里就没有材质
-    let material = mesh.filter(|_| !creature.records.contains_key("material"));
-    let material = material.map(|m| m.record.material.clone());
+    let archive = creature.archive(c);
     let mut settings = creature.settings.clone();
     settings.replace = true;
     Request {
         create: archive.is_none(),
         archive: archive.unwrap_or_else(|| format!("{}.brf", creature.name)),
         name: Some(creature.name.clone()),
-        material,
+        material: creature.material.clone(),
+        shader: creature.shader.clone(),
         import: Some(settings),
         ..Request::new(Op::Model)
     }

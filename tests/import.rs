@@ -486,6 +486,90 @@ fn importing_again_updates_in_place() {
     assert!(transfer(&c, &request, None).is_err());
 }
 
+/// 命令行重新导入时只写要改的参数，其余沿用上次的，种族和坐骑不会丢。
+#[test]
+fn importing_again_changes_only_what_is_said() {
+    let (Some(file), Some(dir)) = (model("Fox.glb"), writable("gekokujo")) else {
+        return;
+    };
+    let root = dir.path();
+    let run = |args: &[&str]| -> Value {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_openbrf-studio"))
+            .args(["--module", root.to_str().unwrap(), "--json", "import"])
+            .args([file.to_str().unwrap(), "--name", "fox"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let write = |args: &[&str]| {
+        let token = run(args)["token"].as_str().unwrap().to_owned();
+        run(&[args, &["--apply", &token]].concat())
+    };
+    write(&["--race", "--height", "1.2", "--archive", "animals.brf"]);
+    let skins = fs::read(root.join("skins.txt")).unwrap();
+    let again = write(&["--turn", "90", "--replace"]);
+    // 仍写在原来的资源包，高度没有回到原大小
+    let files = again["files"].to_string();
+    assert!(files.contains("Resource/animals.brf"), "{files}");
+    assert!(!files.contains("fox.brf"), "{files}");
+    let c = Catalog::open(root, None).unwrap();
+    let fox = &c.creatures()[0];
+    let options = &fox.settings.options;
+    assert_eq!((options.height, options.turn), (Some(1.2), 90.));
+    assert!(fox.settings.race);
+    // 种族那一行没有动，它用到的模型都还在
+    assert_eq!(fs::read(root.join("skins.txt")).unwrap(), skins);
+    let all: Vec<_> = c.meshes.iter().map(|m| m.record.name.as_str()).collect();
+    for part in ["fox", "fox_no_head", "fox_no_handL"] {
+        assert!(all.contains(&part), "缺少 {part}");
+    }
+
+    // 界面和请求里去掉种族、写错资源包时
+    let mut other = request(
+        &file,
+        "fox",
+        &json!({"options": {"height": 1.0}, "replace": true}),
+    );
+    other.create = false;
+    other.archive = "animals.brf".into();
+    let plan = apply(&c, &other).unwrap();
+    assert!(plan.warnings.iter().any(|w| w.contains("保留了下来")));
+    other.archive = "fox.brf".into();
+    other.create = true;
+    let c = Catalog::open(root, None).unwrap();
+    let why = transfer(&c, &other, None).err().unwrap().to_string();
+    assert!(why.contains("animals.brf"), "{why}");
+}
+
+#[test]
+fn animations_named_in_chinese_get_a_number() {
+    let (_dir, c) = empty();
+    let model = stick(|g| {
+        // 时刻取自顶点里的 0 和 1，朝向取自单位矩阵的前两列
+        let all = g["accessors"].as_array_mut().unwrap();
+        all.push(
+            json!({"bufferView": 0, "byteOffset": 24, "componentType": 5126, "count": 2,
+            "type": "SCALAR", "min": [0], "max": [1]}),
+        );
+        all.push(json!({"bufferView": 1, "componentType": 5126, "count": 2, "type": "VEC4"}));
+        let clip = json!({"name": "行走", "samplers": [{"input": 4, "output": 5}],
+            "channels": [{"sampler": 0, "target": {"node": 2, "path": "rotation"}}]});
+        g["animations"] = json!([clip, clip]);
+    });
+    let file = model.path().join("stick.gltf");
+    let plan = transfer(&c, &request(&file, "stick", &json!({})), None).unwrap();
+    let names = plan.mapping.iter().filter(|m| m["kind"] == "animation");
+    let names: Vec<_> = names.map(|m| m["to"].as_str().unwrap()).collect();
+    // 第二段同名的动画叫“行走 2”
+    assert_eq!(names, ["stick_1", "stick_2"]);
+}
+
 #[test]
 fn action_ranges_events_and_hit_capsules_come_from_the_settings() {
     let (Some(file), Some(dir)) = (model("Fox.glb"), writable("gekokujo")) else {
@@ -775,7 +859,7 @@ fn files_outside_the_model_folder_are_never_read() {
 fn broken_models_are_refused() {
     let (_dir, c) = empty();
     type Change = fn(&mut Value);
-    let cases: [(&str, Change); 4] = [
+    let cases: [(&str, Change); 6] = [
         ("互为父子的节点", |g| {
             g["nodes"][2]["children"] = json!([1])
         }),
@@ -786,6 +870,20 @@ fn broken_models_are_refused() {
             g["skins"][0]["joints"] = json!([1, 9])
         }),
         ("没有模型", |g| g["nodes"][0] = json!({"name": "empty"})),
+        ("比顶点少的法线", |g| {
+            let position = g["meshes"][0]["primitives"][0]["attributes"]["POSITION"].clone();
+            let mut short = g["accessors"][position.as_u64().unwrap() as usize].clone();
+            short["count"] = json!(1);
+            let all = g["accessors"].as_array_mut().unwrap();
+            all.push(short);
+            let last = json!(all.len() - 1);
+            g["meshes"][0]["primitives"][0]["attributes"]["NORMAL"] = last;
+        }),
+        ("只有长度的稀疏数据", |g| {
+            let accessor = &mut g["accessors"][0];
+            accessor["count"] = json!(4_000_000_000_u32);
+            accessor.as_object_mut().unwrap().remove("bufferView");
+        }),
     ];
     for (what, change) in cases {
         let model = stick(change);

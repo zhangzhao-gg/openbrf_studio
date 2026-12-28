@@ -110,6 +110,11 @@ pub(super) fn open(file: &Path, fps: f64) -> Result<Scene> {
         basis: upright(),
         ..Scene::default()
     };
+    // 稀疏数据只写长度，不受文件大小限制
+    ensure!(
+        document.accessors().all(|a| a.count() <= 10_000_000),
+        "数据块过长"
+    );
     nodes(&document, &mut scene);
     for skin in document.skins() {
         let reader = skin.reader(|b| data.bytes(b));
@@ -172,6 +177,7 @@ fn paint(material: &gltf::Material<'_>, data: &Data, file: &Path) -> Result<Pain
         image: image.transpose()?,
         color: pbr.base_color_factor(),
         cutout: material.alpha_mode() != AlphaMode::Opaque,
+        lost: None,
     })
 }
 
@@ -225,14 +231,21 @@ fn part(
             .collect(),
         _ => index.as_chunks::<3>().0.to_vec(),
     };
-    let normals = match reader.read_normals() {
+    // 各项数据的长度写在文件里，可能对不上
+    let same = |found: usize| -> Result<()> {
+        ensure!(found == count, "{name} 的顶点数据长度不一致");
+        Ok(())
+    };
+    let normals: Vec<DVec3> = match reader.read_normals() {
         Some(normals) => normals.map(vectors).collect(),
         None => smooth(&positions, &faces),
     };
-    let uv = match reader.read_tex_coords(0) {
+    let uv: Vec<[f32; 2]> = match reader.read_tex_coords(0) {
         Some(uv) => uv.into_f32().collect(),
         None => vec![[0.; 2]; count],
     };
+    same(normals.len())?;
+    same(uv.len())?;
     let mut weights: Vec<Vec<(usize, f64)>> = vec![vec![]; count];
     let skin = node.skin().map(|s| s.index());
     // 每组四个，有的文件用第二组存放第五根以后的骨骼
@@ -261,17 +274,21 @@ fn part(
         .unwrap_or_default();
     let mut shapes = vec![];
     for (i, (offsets, turns, _)) in reader.read_morph_targets().enumerate() {
-        let list = |v: Option<gltf::accessor::Iter<'_, [f32; 3]>>| match v {
-            Some(v) => v.map(vectors).collect(),
-            None => vec![DVec3::ZERO; count],
+        let list = |v: Option<gltf::accessor::Iter<'_, [f32; 3]>>| -> Result<Vec<DVec3>> {
+            let Some(v) = v else {
+                return Ok(vec![DVec3::ZERO; count]);
+            };
+            let v: Vec<_> = v.map(vectors).collect();
+            same(v.len())?;
+            Ok(v)
         };
         shapes.push(Offsets {
             name: labels
                 .get(i)
                 .cloned()
                 .unwrap_or_else(|| format!("shape_{i}")),
-            positions: list(offsets),
-            normals: list(turns),
+            positions: list(offsets)?,
+            normals: list(turns)?,
         });
     }
     let paint = primitive.material().index().unwrap_or_else(|| {
@@ -283,6 +300,7 @@ fn part(
                 image: None,
                 color: [0.8, 0.8, 0.8, 1.],
                 cutout: false,
+                lost: None,
             });
             paints.len() - 1
         })

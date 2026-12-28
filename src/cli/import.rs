@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use clap::Args;
 use openbrf_studio::{
     Catalog,
-    transfer::{Import as Settings, Op, Plan, Request, transfer},
+    transfer::{Creature, Import as Settings, Op, Plan, Request, transfer},
 };
 use std::path::PathBuf;
 
@@ -67,7 +67,7 @@ pub struct Import {
     /// 哪根骨骼是右手，武器挂在这里
     #[arg(long, value_name = "BONE")]
     right_hand: Option<String>,
-    /// 替换上次用同一名称导入的内容。没有其他参数时沿用上次的设置
+    /// 替换上次用同一名称导入的内容。没有写的参数沿用上次的设置
     #[arg(long)]
     replace: bool,
     /// 使用已有材质，不转换贴图
@@ -88,12 +88,16 @@ impl Import {
     }
 
     pub fn run(&self, c: &Catalog) -> Result<Plan> {
-        let mut settings = match &self.settings {
-            Some(path) => {
+        // 重新导入时在上次的设置上改，没有提到的保持原样
+        let mut all = c.creatures().into_iter().chain(c.machines());
+        let saved = all.find(|x| self.replace && x.name == self.name);
+        let mut settings = match (&self.settings, &saved) {
+            (Some(path), _) => {
                 let text = std::fs::read(path).context("无法读取设置文件")?;
                 serde_json::from_slice(&text).context("设置文件格式不对")?
             }
-            None => Settings::default(),
+            (None, Some(saved)) => saved.settings.clone(),
+            (None, None) => Settings::default(),
         };
         let options = &mut settings.options;
         if self.height.is_some() || self.scale.is_some() {
@@ -128,7 +132,12 @@ impl Import {
             settings.mount.clone_from(&self.mount);
         }
         let archive = self.archive.clone();
+        let archive = archive.or_else(|| saved.as_ref()?.archive(c));
         let archive = archive.unwrap_or_else(|| format!("{}.brf", self.name));
+        let past = |own: &Option<String>, old: fn(&Creature) -> &Option<String>| {
+            own.clone()
+                .or_else(|| saved.as_ref().and_then(|s| old(s).clone()))
+        };
         let known = c
             .summary
             .archives
@@ -139,8 +148,8 @@ impl Import {
             archive,
             file: Some(self.file.clone()),
             name: Some(self.name.clone()),
-            material: self.material.clone(),
-            shader: self.shader.clone(),
+            material: past(&self.material, |s| &s.material),
+            shader: past(&self.shader, |s| &s.shader),
             import: Some(settings),
             ..Request::new(Op::Model)
         };

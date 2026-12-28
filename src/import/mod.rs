@@ -64,6 +64,8 @@ pub(crate) struct Paint {
     pub image: Option<Vec<u8>>,
     pub color: [f32; 4],
     pub cutout: bool,
+    /// 模型写了贴图，但文件不在旁边。
+    pub lost: Option<String>,
 }
 
 /// 按固定帧率取样的一段动画，每帧保存全部节点的局部变换。
@@ -96,7 +98,8 @@ fn upright() -> DMat4 {
 
 /// 模型引用的旁边文件。文件里的路径不可信，只接受所在目录之内的，否则按文件名在同一目录找。
 fn beside(model: &Path, name: &str) -> Option<PathBuf> {
-    let base = model.parent()?.canonicalize().ok()?;
+    let folder = model.parent().filter(|p| !p.as_os_str().is_empty());
+    let base = folder.unwrap_or(Path::new(".")).canonicalize().ok()?;
     let name = name.replace('\\', "/");
     let inside = |path: &Path| {
         let plain = path.components().all(|c| matches!(c, Component::Normal(_)));
@@ -149,7 +152,18 @@ impl Scene {
             _ => bail!("支持 .glb、.gltf、.fbx 和 .smd，不支持 {}", file.display()),
         };
         let scene = scene.and_then(|s| s.checked().map(|()| s));
-        scene.with_context(|| format!("无法读取 {}", file.display()))
+        let mut scene = scene.with_context(|| format!("无法读取 {}", file.display()))?;
+        // 动作按动画名引用动画，同名的加上序号
+        for i in 1..scene.takes.len() {
+            let (before, rest) = scene.takes.split_at_mut(i);
+            let base = rest[0].name.clone();
+            let mut n = 2;
+            while before.iter().any(|t| t.name == rest[0].name) {
+                rest[0].name = format!("{base} {n}");
+                n += 1;
+            }
+        }
+        Ok(scene)
     }
 
     fn checked(&self) -> Result<()> {

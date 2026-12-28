@@ -109,6 +109,11 @@ pub(super) struct Trace {
     mount: Option<String>,
     #[serde(default)]
     props: Option<String>,
+    /// 当时指定的材质和着色器。
+    #[serde(default)]
+    material: Option<String>,
+    #[serde(default)]
+    shader: Option<String>,
 }
 
 /// 从外来模型导入过的生物，内容来自上次导入的记录。
@@ -121,12 +126,29 @@ pub struct Creature {
     pub actions: Vec<String>,
     /// 资源种类到名称。
     pub records: BTreeMap<String, Vec<String>>,
+    /// 当时指定的材质和着色器。
+    pub material: Option<String>,
+    pub shader: Option<String>,
 }
 
 impl Creature {
     pub fn skeleton(&self) -> String {
         format!("skel_{}", self.name)
     }
+
+    /// 模型写在哪个可以修改的资源包里。
+    pub fn archive(&self, c: &Catalog) -> Option<String> {
+        home(c, &self.records)
+    }
+}
+
+fn home(c: &Catalog, records: &BTreeMap<String, Vec<String>>) -> Option<String> {
+    let mesh = records.get("mesh")?.first()?;
+    let own = |m: &&crate::Entry<crate::Mesh>| {
+        m.record.name == *mesh && c.summary.archives[m.source].editable
+    };
+    let mesh = c.meshes.iter().find(own)?;
+    Some(c.summary.archives[mesh.source].file.clone())
 }
 
 impl Catalog {
@@ -151,6 +173,8 @@ impl Catalog {
                 settings: trace.settings,
                 actions: trace.actions,
                 records: trace.records,
+                material: trace.material,
+                shader: trace.shader,
             })
         };
         files.into_iter().filter_map(read).collect()
@@ -328,6 +352,11 @@ impl Work<'_> {
             "名称只用小写英文、数字和下划线，例如 fox"
         );
         let mut settings = self.req.import.clone().unwrap_or_default();
+        // 机械的记录单独放，重新导入时不用再说明一次
+        let saved = |folder: &str| self.dst.root.join(format!("lua/{folder}/{name}.json"));
+        if settings.replace && !saved("creatures").is_file() && saved("machines").is_file() {
+            settings.machine = true;
+        }
         let folder = if settings.machine {
             "machines"
         } else {
@@ -344,12 +373,32 @@ impl Work<'_> {
             // 只写了 replace 时沿用上次的全部设置，手工调过的区间和受击范围不会丢
             let fresh = Import {
                 replace: true,
+                machine: settings.machine,
                 ..Import::default()
             };
             if settings == fresh {
                 settings = std::mem::take(&mut old.settings);
+            } else {
+                // 种族和坐骑的编号已经被脚本和存档用着，不能随着重新导入消失
+                let race = old.race.is_some() && !settings.race;
+                let mount = old.mount.is_some() && settings.mount.is_none();
+                settings.race |= race;
+                if mount {
+                    settings.mount = old.settings.mount.take();
+                }
+                if race || mount {
+                    self.plan
+                        .warnings
+                        .insert("上次登记的种族和坐骑保留了下来。要去掉请撤销那次导入".into());
+                }
             }
             settings.replace = false;
+            if let Some(home) = home(self.dst, &old.records) {
+                ensure!(
+                    home == self.archive,
+                    "上次导入写在 {home} 里，请改为这个资源包"
+                );
+            }
             for (kind, names) in &old.records {
                 for name in names {
                     self.out.discard(kind, name);
@@ -387,8 +436,12 @@ impl Work<'_> {
         self.map("skeleton", "", &skeleton, "insert");
 
         let mut clips = BTreeMap::new();
-        for motion in &model.motions {
-            let base = format!("{name}_{}", slug(&motion.name));
+        for (i, motion) in model.motions.iter().enumerate() {
+            // 动画名可以全是中文，这时用序号
+            let base = match slug(&motion.name) {
+                s if s.is_empty() => format!("{name}_{}", i + 1),
+                s => format!("{name}_{s}"),
+            };
             let mut label = base.clone();
             let mut n = 2;
             while clips.values().any(|c| *c == label) {
@@ -466,6 +519,8 @@ impl Work<'_> {
             race: race.map(|r| r.1),
             mount: mount.map(|m| m.1),
             props: None,
+            material: self.req.material.clone(),
+            shader: self.req.shader.clone(),
         };
         let before = before
             .filter(|_| self.previous.format > 0)
@@ -532,6 +587,8 @@ impl Work<'_> {
             settings,
             records: self.records(),
             props: Some(rows),
+            material: self.req.material.clone(),
+            shader: self.req.shader.clone(),
             ..Trace::default()
         };
         let before = before.filter(|_| again).map(digest);
@@ -609,6 +666,9 @@ impl Work<'_> {
                 block.edit(act.variant, |old| {
                     line(act, &act.name, &found.record.name, &limits, Some(old))
                 })?;
+                if act.flags != 0 || act.master.is_some() {
+                    block.mark((act.flags != 0).then_some(act.flags), act.master)?;
+                }
                 "update"
             } else {
                 ensure!(
@@ -760,6 +820,12 @@ impl Work<'_> {
         for (i, paint) in paints.iter().enumerate() {
             if !used.contains(&i) {
                 continue;
+            }
+            if let Some(file) = paint.lost.as_ref().filter(|_| self.req.material.is_none()) {
+                self.plan.warnings.insert(format!(
+                    "没有找到材质 {} 的贴图 {file}，用纯色代替。请把贴图放在模型旁边",
+                    paint.name
+                ));
             }
             if let Some(known) = &self.req.material {
                 ensure!(

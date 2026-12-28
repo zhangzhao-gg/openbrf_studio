@@ -69,6 +69,7 @@ pub(super) fn open(file: &Path, fps: f64) -> Result<Scene> {
             image: None,
             color: [0.8, 0.8, 0.8, 1.],
             cutout: false,
+            lost: None,
         });
     }
     for skin in &fbx.skin_deformers {
@@ -114,6 +115,8 @@ fn paint(material: &ufbx::Material, file: &Path) -> Paint {
         }
         std::fs::read(beside(file, &texture.relative_filename)?).ok()
     });
+    let wanted = map.texture.as_ref().filter(|_| image.is_none());
+    let lost = wanted.map(|t| crate::filename(Path::new(&t.relative_filename.replace('\\', "/"))));
     Paint {
         name: material.element.name.to_string(),
         color: if image.is_some() {
@@ -123,6 +126,7 @@ fn paint(material: &ufbx::Material, file: &Path) -> Paint {
         },
         image,
         cutout: material.fbx.transparency_color.texture.is_some(),
+        lost,
     }
 }
 

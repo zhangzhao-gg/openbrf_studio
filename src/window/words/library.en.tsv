@@ -479,7 +479,7 @@ skeleton_bodies.xml 缺少 </Skeletons>	skeleton_bodies.xml lacks </Skeletons>
 {name}：目标没有阵营 {}	{name}: the target has no faction {1}
 {name} 的一个触发器用到目标没有的 {}，没有带上	A trigger of {name} was left out, the target has no {1}
 兵种记录不完整	The troop record is incomplete
-{name}：目标没有种族 {}，改用第一个种族	{name}: the target has no race {1}, the first race is used
+{name}：目标没有种族 {skin}，改用第一个种族	{name}: the target has no race {skin}, the first race is used
 {name}：目标没有原来的阵营，改为第一个阵营	{name}: the target lacks its faction, the first faction is used
 兵种引用了不存在的物品	The troop refers to an item that does not exist
 缺少兵种的物品	An item of the troop is missing
@@ -500,3 +500,19 @@ ids.json 格式不对	ids.json has the wrong format
 pack.json 格式不对	pack.json has the wrong format
 不认识的内容包版本 {}	Unknown pack version {}
 请选择内容	Choose the content
+数据块过长	A block of data is too long
+{name} 的顶点数据长度不一致	The vertex data of {name} has different lengths
+这个内容包已经做好，请重新做一个	This pack is finished, make a new one
+来源没有 {file}	The source has no {file}
+来源的编译表与索引不一致	The compiled tables of the source do not match its index
+{name} 已经装过，和这次的内容不同。要更新请替换同名内容	{name} is already installed with different content. To update it, replace content with the same name
+编译表的编号不连续	The numbers in the compiled table are not continuous
+上次登记的种族和坐骑保留了下来。要去掉请撤销那次导入	The race and mount from the last import were kept. To remove them, undo that import
+上次导入写在 {home} 里，请改为这个资源包	The last import is in {home}. Choose that archive
+没有找到材质 {} 的贴图 {file}，用纯色代替。请把贴图放在模型旁边	The texture {file} of material {0} was not found and a plain color is used. Put the texture next to the model
+骑砍 1 的动作表没有 master 这一列	The action table of the first Mount & Blade has no master column
+全局变量	global variables
+队伍	parties
+地图图标	map icons
+音乐	music tracks
+编译表没有第 {index} 条记录	The compiled table has no record {index}
