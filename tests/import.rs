@@ -896,6 +896,48 @@ fn broken_models_are_refused() {
     }
 }
 
+/// 稀疏数据只写长度，再被重复引用，几千字节的文件能展开到几百 GB。
+#[test]
+fn small_files_that_unpack_to_gigabytes_are_refused() {
+    let (_dir, c) = empty();
+    let sparse = |kind: &str| {
+        json!({
+            "componentType": 5126, "count": 9_000_000, "type": kind, "min": [-1, 0, 0], "max": [1, 2, 0],
+            "sparse": {
+                "count": 1,
+                "indices": {"bufferView": 3, "componentType": 5121},
+                "values": {"bufferView": 0}
+            }
+        })
+    };
+    let nodes = stick(|g| {
+        g["accessors"][0] = sparse("VEC3");
+        let nodes = g["nodes"].as_array_mut().unwrap();
+        nodes.extend((0..200).map(|_| json!({"mesh": 0, "skin": 0})));
+    });
+    let shapes = stick(|g| {
+        g["accessors"][0] = sparse("VEC3");
+        g["meshes"][0]["primitives"][0]["targets"] = json!(vec![json!({"POSITION": 0}); 200]);
+    });
+    let channels = stick(|g| {
+        let all = g["accessors"].as_array_mut().unwrap();
+        all.extend([sparse("SCALAR"), sparse("VEC3")]);
+        let channel = json!({"sampler": 0, "target": {"node": 1, "path": "translation"}});
+        g["animations"] = json!([{
+            "samplers": [{"input": 4, "output": 5}], "channels": vec![channel; 200]
+        }]);
+    });
+    for model in [nodes, shapes, channels] {
+        let result = transfer(
+            &c,
+            &request(&model.path().join("stick.gltf"), "stick", &json!({})),
+            None,
+        );
+        let error = format!("{:#}", result.err().unwrap());
+        assert!(error.contains("展开后过大"), "{error}");
+    }
+}
+
 /// 名称来自模型文件，写进 Lua 和 XML 时不能变成代码。
 #[test]
 fn names_from_the_model_cannot_escape_into_scripts() {

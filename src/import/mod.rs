@@ -114,12 +114,26 @@ fn beside(model: &Path, name: &str) -> Option<PathBuf> {
     inside(Path::new(&name)).or_else(|| inside(Path::new(last)))
 }
 
-/// 整个文件最多取样多少个节点姿势，每个占 128 字节。
-struct Budget(usize);
+/// 文件里的数据可以被重复引用，几千字节也能展开到耗尽内存，所以按展开后的大小限制总量。
+struct Budget {
+    /// 整个文件最多取样多少个节点姿势，每个占 128 字节。
+    poses: usize,
+    bytes: usize,
+}
 
 impl Budget {
     fn new() -> Self {
-        Self(4_000_000)
+        Self {
+            poses: 4_000_000,
+            bytes: 2 << 30,
+        }
+    }
+
+    /// 在展开之前调用。
+    fn spend(&mut self, count: usize, each: usize) -> Result<()> {
+        let left = self.bytes.checked_sub(count.saturating_mul(each));
+        self.bytes = left.context("模型展开后过大，请先减面，或拆成几个文件")?;
+        Ok(())
     }
 
     /// 含首尾两端的取样时刻。间隔略作调整，让最后一帧正好落在结尾，循环动画才接得上。
@@ -132,8 +146,8 @@ impl Budget {
         ensure!((0. ..3600.).contains(&seconds), "动画的时长无效");
         let count = (seconds * fps).round().max(1.) as usize;
         let poses = (count + 1).saturating_mul(nodes);
-        let left = self.0.checked_sub(poses);
-        self.0 = left.context("动画总长过长，请降低 fps 或拆成几个文件")?;
+        let left = self.poses.checked_sub(poses);
+        self.poses = left.context("动画总长过长，请降低 fps 或拆成几个文件")?;
         Ok((0..=count).map(move |i| seconds * i as f64 / count as f64))
     }
 }

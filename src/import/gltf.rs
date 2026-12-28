@@ -12,7 +12,7 @@ use gltf::{
     animation::{Interpolation, util::ReadOutputs},
     buffer, image,
     material::AlphaMode,
-    mesh::Mode,
+    mesh::{Mode, Semantic},
 };
 use std::path::Path;
 
@@ -130,8 +130,16 @@ pub(super) fn open(file: &Path, fps: f64) -> Result<Scene> {
         }
         scene.skins.push(Skin { joints });
     }
+    let mut budget = Budget::new();
     for material in document.materials() {
-        scene.paints.push(paint(&material, &data, file)?);
+        let paint = paint(&material, &data, file)?;
+        budget.spend(paint.image.as_ref().map_or(0, Vec::len), 1)?;
+        scene.paints.push(paint);
+    }
+    for mesh in document.nodes().filter_map(|n| n.mesh()) {
+        for primitive in mesh.primitives() {
+            spread(&primitive, &mut budget)?;
+        }
     }
     for node in document.nodes() {
         if let Some(mesh) = node.mesh() {
@@ -142,7 +150,6 @@ pub(super) fn open(file: &Path, fps: f64) -> Result<Scene> {
             }
         }
     }
-    let mut budget = Budget::new();
     for animation in document.animations() {
         scene
             .takes
@@ -179,6 +186,18 @@ fn paint(material: &gltf::Material<'_>, data: &Data, file: &Path) -> Result<Pain
         cutout: material.alpha_mode() != AlphaMode::Opaque,
         lost: None,
     })
+}
+
+/// 一个网格读进来占多少内存。
+fn spread(primitive: &gltf::Primitive<'_>, budget: &mut Budget) -> Result<()> {
+    let count = primitive.get(&Semantic::Positions).map_or(0, |a| a.count());
+    let sets = primitive
+        .attributes()
+        .filter(|(s, _)| matches!(s, Semantic::Joints(_)));
+    // 位置、法线、贴图坐标和权重表，每组骨骼四个权重，每个形变再加一份位置和法线
+    let each = 80 + 64 * sets.count() + 48 * primitive.morph_targets().count();
+    budget.spend(count, each)?;
+    budget.spend(primitive.indices().map_or(count, |a| a.count()), 16)
 }
 
 fn part(
@@ -398,6 +417,12 @@ fn take(
     let mut turns = vec![];
     let mut scales = vec![];
     let mut end = 0f32;
+    // 取样之后就释放，每段动画单独计算
+    let mut keys = Budget::new();
+    for channel in animation.channels() {
+        keys.spend(channel.sampler().input().count(), 4)?;
+        keys.spend(channel.sampler().output().count(), 32)?;
+    }
     for channel in animation.channels() {
         let node = channel.target().node().index();
         let reader = channel.reader(|b| data.bytes(b));

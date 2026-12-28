@@ -516,3 +516,4 @@ pack.json 格式不对	pack.json has the wrong format
 地图图标	map icons
 音乐	music tracks
 编译表没有第 {index} 条记录	The compiled table has no record {index}
+模型展开后过大，请先减面，或拆成几个文件	The model is too large once unpacked. Reduce its faces or split the file

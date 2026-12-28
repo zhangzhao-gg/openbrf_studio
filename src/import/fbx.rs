@@ -9,8 +9,8 @@ use anyhow::{Context, Result, anyhow};
 use glam::{DMat4, DQuat, DVec3, DVec4};
 use std::path::Path;
 use ufbx::{
-    CoordinateAxes, GeometryTransformHandling, InheritModeHandling, LoadOpts, Matrix,
-    SpaceConversion, Transform,
+    AllocatorOpts, CoordinateAxes, GeometryTransformHandling, InheritModeHandling, LoadOpts,
+    Matrix, SpaceConversion, Transform,
 };
 
 fn vector(v: ufbx::Vec3) -> DVec3 {
@@ -35,6 +35,13 @@ fn transform(t: &Transform) -> DMat4 {
     )
 }
 
+fn limit() -> AllocatorOpts {
+    AllocatorOpts {
+        memory_limit: 2 << 30,
+        ..AllocatorOpts::default()
+    }
+}
+
 pub(super) fn open(file: &Path, fps: f64) -> Result<Scene> {
     let bytes = std::fs::read(file)?;
     let opts = LoadOpts {
@@ -45,6 +52,9 @@ pub(super) fn open(file: &Path, fps: f64) -> Result<Scene> {
         inherit_mode_handling: InheritModeHandling::Compensate,
         generate_missing_normals: true,
         clean_skin_weights: true,
+        // 压缩的数据可以展开成上千倍
+        temp_allocator: limit(),
+        result_allocator: limit(),
         ..LoadOpts::default()
     };
     let fbx = ufbx::load_memory(&bytes, opts)
@@ -60,8 +70,11 @@ pub(super) fn open(file: &Path, fps: f64) -> Result<Scene> {
             local: transform(&node.local_transform),
         });
     }
+    let mut budget = Budget::new();
     for material in &fbx.materials {
-        scene.paints.push(paint(material, file));
+        let paint = paint(material, file);
+        budget.spend(paint.image.as_ref().map_or(0, Vec::len), 1)?;
+        scene.paints.push(paint);
     }
     if scene.paints.is_empty() {
         scene.paints.push(Paint {
@@ -82,12 +95,17 @@ pub(super) fn open(file: &Path, fps: f64) -> Result<Scene> {
             joints: joints.collect::<Result<_>>()?,
         });
     }
+    for mesh in fbx.nodes.iter().filter_map(|n| n.mesh.as_ref()) {
+        let shapes: usize = mesh.blend_deformers.iter().map(|d| d.channels.len()).sum();
+        // 位置、法线、贴图坐标、权重和三角面，每个形变再加一份位置和法线
+        budget.spend(mesh.num_triangles.saturating_mul(3), 160 + 48 * shapes)?;
+        budget.spend(mesh.num_vertices, 48 * shapes)?;
+    }
     for node in &fbx.nodes {
         if let Some(mesh) = &node.mesh {
             parts(node, mesh, &mut scene)?;
         }
     }
-    let mut budget = Budget::new();
     for stack in &fbx.anim_stacks {
         let seconds = stack.time_end - stack.time_begin;
         let poses = budget.samples(seconds, fps, fbx.nodes.len())?.map(|time| {
