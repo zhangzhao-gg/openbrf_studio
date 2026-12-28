@@ -332,7 +332,30 @@ impl Catalog {
         }
     }
 
-    /// 把网格写成 SMD 文本，返回文本和使用的骨架名。省略骨架时，人物优先，骨骼不够再用马。
+    /// 一组网格最可能使用的骨架。外来模型的骨架与网格同名，马的部件按装备表判断，其余人物优先。
+    /// `count` 是网格用到的骨骼数。
+    pub(crate) fn rig_of(&self, meshes: &[usize], count: usize) -> Result<&Skeleton> {
+        let named = |name: &str| {
+            let mut all = self.skeletons.iter().map(|s| &s.record);
+            all.find(|s| s.name.eq_ignore_ascii_case(name))
+        };
+        let own = meshes.iter().find_map(|&id| {
+            let name = &self.meshes.get(id)?.record.name;
+            named(&format!("skel_{}", name.split('.').next()?))
+        });
+        if let Some(own) = own.filter(|s| s.bones.len() >= count) {
+            return Ok(own);
+        }
+        // 马的部件可能只用到编号小的骨骼，光看数量会错认成人物
+        let mut mounts = self.roster.items.iter().filter(|it| it.slot == "horse");
+        let horse = mounts.any(|it| {
+            let mut parts = it.models.iter().flat_map(|m| &m.parts);
+            parts.any(|p| meshes.contains(p))
+        });
+        self.rig(horse.then_some("skel_horse"), |bones| bones >= count)
+    }
+
+    /// 把网格写成 SMD 文本，返回文本和使用的骨架名。省略骨架时按 `rig_of` 判断。
     pub fn smd(
         &self,
         meshes: &[usize],
@@ -370,19 +393,12 @@ impl Catalog {
             .flat_map(|(_, c)| c)
             .flat_map(|c| &c.weights);
         let count = links.map(|w| w.0 + 1).max();
-        // 马的部件可能只用到编号小的骨骼，光看数量会错认成人物
-        let horse = || {
-            let mut mounts = self.roster.items.iter().filter(|it| it.slot == "horse");
-            mounts.any(|it| {
-                it.models
-                    .iter()
-                    .any(|m| m.parts.iter().any(|p| meshes.contains(p)))
-            })
-        };
         let (mut smd, used) = match count {
             Some(count) => {
-                let skeleton = skeleton.or_else(|| horse().then_some("skel_horse"));
-                let skeleton = self.rig(skeleton, |bones| bones >= count)?;
+                let skeleton = match skeleton {
+                    Some(name) => self.rig(Some(name), |_| true)?,
+                    None => self.rig_of(meshes, count)?,
+                };
                 ensure!(
                     count <= skeleton.bones.len(),
                     "网格用到第 {} 根骨骼，骨架 {} 只有 {} 根",

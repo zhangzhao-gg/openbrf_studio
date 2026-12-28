@@ -7,11 +7,14 @@
 use super::{
     agent::{self, Brief},
     checks,
+    creature::{self, Draft},
     kit::{self, Kit},
+    merge,
     model::Model,
     motions,
     transfer::{self, Form},
-    widgets::{action, muted, rule},
+    widgets::{action, muted, rule, scroller},
+    words::tr,
 };
 use nsh_base::{dialog, theme};
 use nsh_core::prelude::*;
@@ -20,6 +23,8 @@ use nsh_core::prelude::*;
 pub enum Dialog {
     Notice(String, String),
     Form(Box<Form>),
+    Creature(Draft),
+    Pack(merge::Draft),
     Kit(Kit),
     Motions,
     Checks,
@@ -35,10 +40,12 @@ impl Dialog {
         match self {
             Self::Notice(title, _) => title.clone(),
             Self::Form(form) => form.title(),
-            Self::Kit(kit) => format!("选择要复制的装备 · {}", kit.name),
-            Self::Motions => "选择要复制的动作".into(),
-            Self::Checks => "资源检查".into(),
-            Self::Agent(_) => "交给 Agent".into(),
+            Self::Creature(_) => tr().creature.title.into(),
+            Self::Pack(_) => tr().merge.title.into(),
+            Self::Kit(kit) => (tr().kit.title)(&kit.name),
+            Self::Motions => tr().motions.title.into(),
+            Self::Checks => tr().command.check.into(),
+            Self::Agent(_) => tr().agent.title.into(),
         }
     }
 }
@@ -57,6 +64,8 @@ pub fn host(model: Model) -> impl IntoElement {
             let body = match shown {
                 Dialog::Notice(_, body) => notice(&body),
                 Dialog::Form(form) => transfer::form(model, &form, busy),
+                Dialog::Creature(draft) => creature::view(model, &draft, busy),
+                Dialog::Pack(draft) => merge::view(model, draft, busy),
                 Dialog::Kit(kit) => kit::view(model, kit),
                 Dialog::Motions => motions::view(model),
                 Dialog::Checks => checks::view(model),
@@ -102,7 +111,7 @@ pub fn host(model: Model) -> impl IntoElement {
                                         .number_of_lines(1)
                                         .flex_shrink(1.),
                                 )
-                                .child(action("关闭".to_owned(), || false, close)),
+                                .child(action(tr().common.close.to_owned(), || false, close)),
                         )
                         .child(rule())
                         .child(body),
@@ -113,7 +122,7 @@ pub fn host(model: Model) -> impl IntoElement {
 
 fn notice(body: &str) -> View {
     view().flex_shrink(1.).child(
-        scroll().flex_shrink(1.).child(
+        scroller().flex_shrink(1.).child(
             view()
                 .px(px(18.))
                 .py(px(16.))

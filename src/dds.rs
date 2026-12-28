@@ -5,10 +5,12 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
 //! 小尺寸预览优先读 mip 层。IPC 头部为小端宽、高，后接 RGBA8。
+mod encode;
 mod jpeg;
 mod raw;
 mod surface;
 use anyhow::{Result, ensure};
+pub(crate) use encode::encode;
 use std::path::Path;
 pub use surface::Info;
 pub(crate) use surface::Surface;

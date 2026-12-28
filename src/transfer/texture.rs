@@ -42,10 +42,7 @@ impl Work<'_> {
         let t = def.map(|id| &images[id]);
         let flags = t.and_then(|i| i.flags).unwrap_or(0);
         let mut paths = vec![];
-        if self.req.op == Op::Full
-            || self.req.op == Op::Duplicate
-            || t.is_some_and(|i| i.source.is_none())
-        {
+        if self.whole() || self.req.op == Op::Duplicate || t.is_some_and(|i| i.source.is_none()) {
             if let Some(i) = t.filter(|i| !i.frames.is_empty()) {
                 for frame in &i.frames {
                     let id = frame.with_context(|| format!("序列贴图 {name} 缺帧"))?;

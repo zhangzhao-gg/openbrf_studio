@@ -64,8 +64,47 @@ fn read(p: &Path) -> Result<Option<Vec<u8>>> {
 fn hash(v: &Option<Vec<u8>>) -> Option<String> {
     v.as_deref().map(digest)
 }
+
+/// 语言文件夹的名称，例如 cn、pt-PT。
+pub(super) fn is_language(name: &str) -> bool {
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
+    !name.is_empty() && name.bytes().all(plain)
+}
 fn relative(name: &str) -> Result<()> {
-    if matches!(name, "module.ini" | "actions.txt") {
+    if matches!(
+        name,
+        "module.ini"
+            | "actions.txt"
+            | "skins.txt"
+            | "item_kinds1.txt"
+            | "scene_props.txt"
+            | "troops.txt"
+            | "ids.json"
+            | "Resource/merges.json"
+            | "Data/skeleton_bodies.xml"
+    ) {
+        return Ok(());
+    }
+    let script = name.strip_prefix("lua/creatures/");
+    if let Some(file) = script.or_else(|| name.strip_prefix("lua/machines/")) {
+        ensure!(
+            file.strip_suffix(".lua")
+                .or_else(|| file.strip_suffix(".json"))
+                .is_some_and(
+                    |s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                ),
+            "无效资源路径"
+        );
+        return Ok(());
+    }
+    if let Some((language, table)) = name
+        .strip_prefix("languages/")
+        .and_then(|rest| rest.split_once('/'))
+    {
+        ensure!(
+            matches!(table, "item_kinds.csv" | "troops.csv") && is_language(language),
+            "无效资源路径"
+        );
         return Ok(());
     }
     let (dir, file) = name.split_once('/').context("无效路径")?;
@@ -108,7 +147,8 @@ impl<'a> Job<'a> {
             revision: hash(&existing).unwrap_or_default(),
         })
     }
-    fn path(&self, source: bool, name: &str) -> Result<PathBuf> {
+    /// 文件的完整路径。逐级确认所在目录不是链接，`create` 时补上缺少的目录。
+    fn path(&self, source: bool, name: &str, create: bool) -> Result<PathBuf> {
         relative(name)?;
         let root = if source {
             self.source
@@ -117,7 +157,11 @@ impl<'a> Job<'a> {
             self.root
         };
         let path = root.join(name);
-        folder(path.parent().unwrap(), false)?;
+        let mut dir = root.to_owned();
+        for part in Path::new(name).parent().into_iter().flatten() {
+            dir.push(part);
+            folder(&dir, create)?;
+        }
         Ok(path)
     }
     pub fn add(
@@ -127,7 +171,7 @@ impl<'a> Job<'a> {
         expected: Option<&str>,
         after: Option<Vec<u8>>,
     ) -> Result<()> {
-        let path = self.path(source, &name)?;
+        let path = self.path(source, &name, false)?;
         let before = read(&path)?;
         ensure!(
             hash(&before).as_deref() == expected,
@@ -213,13 +257,12 @@ impl<'a> Job<'a> {
     }
     fn write(&self, i: usize, rollback: bool) -> Result<()> {
         let c = &self.changes[i];
-        let path = self.path(c.source, &c.path)?;
+        let path = self.path(c.source, &c.path, true)?;
         let (a, b) = &self.data[i];
         let (old, new) = if rollback { (b, a) } else { (a, b) };
         ensure!(&read(&path)? == old, "写入前文件发生变化 {}", c.path);
         if let Some(bytes) = new {
-            let dir = path.parent().unwrap();
-            folder(dir, true)?;
+            let dir = path.parent().context("无效路径")?;
             let f = prepare(dir, bytes)?;
             if old.is_some() {
                 let mode = path.metadata()?.permissions();

@@ -10,7 +10,11 @@ mod clipboard;
 mod copy;
 mod journal;
 mod local;
+mod machine;
+mod merge;
+mod model;
 mod obj;
+mod roles;
 mod shape;
 mod smd;
 mod texture;
@@ -23,6 +27,8 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 pub use clipboard::Clipboard;
 use journal::Job;
+pub use merge::{Merge, Pack, new_module};
+pub use model::{Act, Creature, Event, Import};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -50,6 +56,14 @@ pub enum Op {
     Obj,
     /// 蒙皮模型或骨骼动画
     Smd,
+    /// 带骨骼动画的外来模型，新建骨架
+    Model,
+    /// 修改或新建动作表里的动作
+    Acts,
+    /// 修改骨架的受击范围
+    Bodies,
+    /// 把物品和兵种连同定义合并进来
+    Merge,
     Undo,
     Redo,
 }
@@ -87,6 +101,12 @@ pub struct Request {
     /// SMD 对应的骨架，省略时按骨骼名称判断。请求可以写成数组，新字段只加在末尾并带默认值
     #[serde(default)]
     pub skeleton: Option<String>,
+    /// 导入外来模型的选项、动作和受击范围
+    #[serde(default)]
+    pub import: Option<Import>,
+    /// 要合并的物品和兵种
+    #[serde(default)]
+    pub merge: Option<Merge>,
 }
 impl Request {
     pub fn new(op: Op) -> Self {
@@ -107,6 +127,8 @@ impl Request {
             specular: None,
             warband: None,
             skeleton: None,
+            import: None,
+            merge: None,
         }
     }
 }
@@ -131,6 +153,9 @@ pub struct Plan {
     pub items: Vec<Value>,
     pub troop: Option<Value>,
     pub warnings: BTreeSet<String>,
+    /// 外来模型的骨骼数、误差等检查结果
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub report: Option<Value>,
     pub source: PathBuf,
     pub target: PathBuf,
 }
@@ -150,6 +175,11 @@ struct Work<'a> {
     textures: BTreeMap<(String, u32, Vec<PathBuf>), String>,
     occupied: BTreeSet<String>,
     shaders: BTreeSet<String>,
+    /// 重新导入时，上次写下的记录
+    previous: model::Trace,
+    actions_written: Vec<String>,
+    /// 目标的效果文件，第一次用到时读取
+    effects: Option<std::rc::Rc<Vec<Vec<u8>>>>,
 }
 
 fn safe_file(name: &str) -> Result<()> {
@@ -230,7 +260,9 @@ impl Work<'_> {
                     .contains_key(&stem.to_ascii_lowercase()),
                 "目标 BRF 已存在"
             );
-            self.version = self.req.warband;
+            // 合并的内容来自各种来源，统一成战团格式
+            let merge = self.req.op == Op::Merge;
+            self.version = self.req.warband.or(merge.then_some(true));
             self.out = Archive::empty(self.version.unwrap_or(true));
         } else {
             let (i, _) = self
@@ -293,6 +325,8 @@ impl Work<'_> {
             Undo | Redo => return self.job.restore(self.req.op == Redo),
             Rename | Delete | Update => self.local()?,
             Action => self.actions()?,
+            Acts => self.acts()?,
+            Bodies => self.capsules()?,
             _ => {
                 self.open_output()?;
                 match self.req.op {
@@ -314,7 +348,9 @@ impl Work<'_> {
                     Dds => self.external_dds()?,
                     Obj => self.obj()?,
                     Smd => self.smd()?,
+                    Model => self.import()?,
                     Copy | Full | Duplicate | Cut => self.copy()?,
+                    Merge => self.merge()?,
                     _ => unreachable!(),
                 }
                 self.store_output()?;
@@ -355,7 +391,7 @@ pub fn transfer(dst: &Catalog, request: &Request, token: Option<&str>) -> Result
     if cross
         && !matches!(
             request.op,
-            Op::Full | Op::Copy | Op::Cut | Op::Action | Op::Undo | Op::Redo
+            Op::Full | Op::Copy | Op::Cut | Op::Action | Op::Merge | Op::Undo | Op::Redo
         )
     {
         bail!("此操作仅支持当前 MOD")
@@ -380,6 +416,9 @@ pub fn transfer(dst: &Catalog, request: &Request, token: Option<&str>) -> Result
         textures: BTreeMap::new(),
         occupied: BTreeSet::new(),
         shaders: BTreeSet::new(),
+        previous: model::Trace::default(),
+        actions_written: vec![],
+        effects: None,
     };
     w.build()?;
     let mut plan = w.plan;

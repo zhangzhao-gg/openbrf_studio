@@ -16,11 +16,15 @@ pub(super) fn read(mut file: std::fs::File) -> Result<Vec<u8>> {
     file.rewind()?;
     let mut data = vec![];
     file.read_to_end(&mut data)?;
+    decode(&data)
+}
+
+pub(super) fn decode(data: &[u8]) -> Result<Vec<u8>> {
     let options = DecoderOptions::default()
         .set_max_width(8192)
         .set_max_height(8192)
         .jpeg_set_out_colorspace(ColorSpace::RGBA);
-    let mut jpeg = JpegDecoder::new_with_options(ZCursor::new(&data), options);
+    let mut jpeg = JpegDecoder::new_with_options(ZCursor::new(data), options);
     jpeg.decode_headers()?;
     let (w, h) = jpeg.dimensions().context("JPEG 缺少尺寸")?;
     let mut rgba = super::buffer(w as u32, h as u32)?;

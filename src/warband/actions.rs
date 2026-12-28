@@ -22,6 +22,28 @@ pub struct Sequence {
     pub start: i32,
     pub end: i32,
     pub seconds: f32,
+    /// arf 标志，低 8 位是过渡，其余见模块系统 header_animations.py。
+    pub flags: u32,
+    /// 两个声音点，各占 8 位，0 表示没有。
+    pub sounds: u32,
+}
+
+impl Sequence {
+    pub fn cyclic(&self) -> bool {
+        self.flags & 0x1000_0000 != 0
+    }
+    /// 从上一个动作过渡的帧数，没有指定时为空。
+    pub fn blend(&self) -> Option<u8> {
+        ((self.flags & 0xff) as u8).checked_sub(1)
+    }
+    /// 声音点在动作中的位置，0 到 1。
+    pub fn sounds(&self) -> impl Iterator<Item = f64> {
+        let parts = [self.sounds & 0xff, self.sounds >> 8 & 0xff];
+        parts
+            .into_iter()
+            .filter(|&v| v > 0)
+            .map(|v| f64::from(v) / 255.)
+    }
 }
 
 fn parse(text: &str, lookup: &HashMap<String, usize>) -> Result<Vec<Action>> {
@@ -42,12 +64,15 @@ fn parse(text: &str, lookup: &HashMap<String, usize>) -> Result<Vec<Action>> {
             let start = row.next().context("缺少起始帧")?.parse()?;
             let end = row.next().context("缺少结束帧")?.parse()?;
             let clip = lookup.get(&animation.to_ascii_lowercase()).copied();
+            let mut number = || row.next().and_then(|v| v.parse::<i64>().ok()).unwrap_or(0) as u32;
             variants.push(Sequence {
                 animation,
                 clip,
                 start,
                 end,
                 seconds,
+                flags: number(),
+                sounds: number(),
             });
         }
         result.push(Action { name, variants });
@@ -55,6 +80,7 @@ fn parse(text: &str, lookup: &HashMap<String, usize>) -> Result<Vec<Action>> {
     Ok(result)
 }
 /// 一个动作在表中的行。首行是动作头，其余是变体。
+#[derive(Clone)]
 pub(crate) struct Block {
     pub name: String,
     pub lines: Vec<String>,
@@ -76,6 +102,62 @@ impl Block {
                 line.replace_range(start..end, &new);
             }
         }
+    }
+
+    /// 第一个变体引用的动画。
+    pub fn clip(&self) -> &str {
+        let line = self.lines.get(1).map_or("", String::as_str);
+        line.split_whitespace().nth(1).unwrap_or("")
+    }
+
+    /// 每个变体的动画名和起止帧。
+    pub fn spans(&self) -> Vec<(String, i32, i32)> {
+        let span = |line: &String| {
+            let mut words = line.split_whitespace().skip(1);
+            let clip = words.next()?.to_owned();
+            Some((
+                clip,
+                words.next()?.parse().ok()?,
+                words.next()?.parse().ok()?,
+            ))
+        };
+        self.lines[1..].iter().filter_map(span).collect()
+    }
+
+    /// 一个变体引用的动画名。
+    pub fn plays(&self, variant: usize) -> Result<String> {
+        let line = self.lines.get(variant + 1);
+        let clip = line.and_then(|l| l.split_whitespace().nth(1));
+        let missing = || format!("动作 {} 没有第 {variant} 个变体", self.name);
+        clip.map(str::to_owned).with_context(missing)
+    }
+
+    /// 改写一个变体的整行。
+    pub fn edit(&mut self, variant: usize, new: impl Fn(&str) -> Result<String>) -> Result<()> {
+        let line = self.lines.get_mut(variant + 1);
+        let line = line.with_context(|| format!("动作 {} 没有第 {variant} 个变体", self.name))?;
+        *line = new(line)?;
+        Ok(())
+    }
+
+    /// 改写动作头的两组标志，没有指定的保持原样。
+    pub fn mark(&mut self, flags: Option<u32>, master: Option<u32>) -> Result<()> {
+        let mut words: Vec<String> = self.lines[0]
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect();
+        ensure!(
+            words.len() == 4 || master.is_none(),
+            "骑砍 1 的动作表没有 master 这一列"
+        );
+        for (at, value) in [(1, flags), (2, master)] {
+            if let Some(value) = value {
+                words[at] = value.to_string();
+            }
+        }
+        let (head, count) = words.split_at(words.len() - 1);
+        self.lines[0] = format!(" {}  {}", head.join(" "), count[0]);
+        Ok(())
     }
 
     /// 骑砍 1 的动作头是名称、标志、变体数，战团在标志后多一列主标志。
@@ -184,4 +266,16 @@ fn respects_reversed_ranges_and_missing_animation() {
     let actions = parse("1\n draw 0 0 1\n 1.5 clip 50 12 0", &HashMap::new()).unwrap();
     let v = &actions[0].variants[0];
     assert_eq!((v.start, v.end, v.clip), (50, 12, None));
+}
+
+/// 数值取自战团 Native 的 actions.txt。
+#[test]
+fn reads_loops_blends_and_sound_points() {
+    let text = "1\n walk_forward 256 17825792  1\n  1.000000 man_walk 0 32 805306628 58726 0.0 0.0 0.0  0.0";
+    let actions = parse(text, &HashMap::new()).unwrap();
+    let v = &actions[0].variants[0];
+    assert!(v.cyclic());
+    assert_eq!(v.blend(), Some(3));
+    let points: Vec<_> = v.sounds().map(|p| (p * 100.).round()).collect();
+    assert_eq!(points, [40., 90.]);
 }

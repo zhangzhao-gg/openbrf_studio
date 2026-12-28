@@ -6,30 +6,35 @@
  */
 //! 三维画面由 openbrf-studio 的渲染器直接绘制，界面使用各平台的原生控件。
 mod agent;
+mod bones;
 mod browser;
 mod checks;
 mod commands;
+mod creature;
 mod dialogs;
 mod editor;
 mod export;
 mod filter;
 mod inspector;
 mod kit;
+mod merge;
 mod mesh;
 mod model;
 mod motions;
 mod selection;
 mod stage;
+mod timeline;
 mod transfer;
 mod viewer;
 mod widgets;
+mod words;
 
-use crate::viewport::Channel;
+use crate::viewport::{Channel, Grip};
 use commands::Command;
 use dialogs::Dialog;
 use filter::{Page, exists};
 use model::Model;
-use nsh_base::{SelectItem, SliderValue, Theme, slider, theme};
+use nsh_base::{SelectItem, Theme, theme};
 use nsh_core::{element::desktop::window as app_window, prelude::*};
 use nsh_gpu::GpuViewExt;
 #[cfg(target_os = "linux")]
@@ -39,13 +44,14 @@ use nsh_platform_macos as platform;
 #[cfg(target_os = "windows")]
 use nsh_platform_windows as platform;
 use serde_json::Value;
-use stage::{Stage, Viewport};
+use stage::{Spot, Stage, Viewport};
 use std::{
     path::PathBuf,
     process::{ExitCode, Termination},
     sync::{Mutex, PoisonError},
 };
-use widgets::{action, choice, hint, muted, primary, segments};
+use widgets::{action, hint, muted, primary, segments};
+use words::{Language, tr};
 
 /// 启动时打开的 MOD 与定位的记录，由命令行或测试在窗口出现前放入。
 #[derive(Default)]
@@ -58,12 +64,15 @@ pub struct Start {
     pub update: Option<fn() -> anyhow::Result<Value>>,
 }
 
+/// 应用标识，也是本机设置所在目录的名称。
+const APP: &str = "studio.openbrf.desktop";
+
 static START: Mutex<Option<Start>> = Mutex::new(None);
 
 /// 无界面测试与真实窗口使用同一个根组件。
 pub fn root(start: Start) -> platform::Root {
     *START.lock().unwrap_or_else(PoisonError::into_inner) = Some(start);
-    platform::Root::of::<App>()
+    platform::Root::of::<App>().app_id(APP)
 }
 
 /// 双击启动时系统会附带一个控制台窗口，此时程序是其中唯一的进程，将它关闭。
@@ -107,7 +116,7 @@ pub fn launch(start: Start) -> anyhow::Result<()> {
     detach_console();
     let options = platform::AppOptions {
         title: "OpenBRF Studio".to_owned(),
-        app_id: "studio.openbrf.desktop".to_owned(),
+        app_id: APP.to_owned(),
         size: (1280, 820),
         limits: platform::Limits::standalone(),
         appearance: platform::Appearance::Dark,
@@ -118,53 +127,60 @@ pub fn launch(start: Start) -> anyhow::Result<()> {
     Ok(())
 }
 
-const ACTIONS: [(&str, &str); 26] = [
-    ("stand", "站立"),
-    ("stand_unarmed", "徒手待机"),
-    ("stand_single", "单手待机"),
-    ("stand_greatsword", "双手待机"),
-    ("stand_staff", "长杆待机"),
-    ("stand_crossbow", "长枪待机"),
-    ("walk_forward", "向前行走"),
-    ("run_forward", "向前跑动"),
-    ("ready_musket", "步枪瞄准"),
-    ("release_musket", "步枪射击"),
-    ("reload_musket", "步枪装填"),
-    ("ready_pistol", "手枪瞄准"),
-    ("release_pistol", "手枪射击"),
-    ("reload_pistol", "手枪装填"),
-    ("ready_bow", "拉弓"),
-    ("release_bow", "放箭"),
-    ("ready_crossbow", "弩瞄准"),
-    ("ready_slashright_twohanded", "双手举刀"),
-    ("release_slashright_twohanded", "双手挥刀"),
-    ("ready_slashright_onehanded", "单手举刀"),
-    ("release_slashright_onehanded", "单手挥刀"),
-    ("ride_0", "骑乘站立"),
-    ("ride_1", "缓行"),
-    ("ride_2", "小跑"),
-    ("ride_3", "快跑"),
-    ("ride_4", "冲刺"),
+/// 界面给出译名的动作，顺序与文字表的 `actions` 相同。
+const ACTIONS: [&str; 26] = [
+    "stand",
+    "stand_unarmed",
+    "stand_single",
+    "stand_greatsword",
+    "stand_staff",
+    "stand_crossbow",
+    "walk_forward",
+    "run_forward",
+    "ready_musket",
+    "release_musket",
+    "reload_musket",
+    "ready_pistol",
+    "release_pistol",
+    "reload_pistol",
+    "ready_bow",
+    "release_bow",
+    "ready_crossbow",
+    "ready_slashright_twohanded",
+    "release_slashright_twohanded",
+    "ready_slashright_onehanded",
+    "release_slashright_onehanded",
+    "ride_0",
+    "ride_1",
+    "ride_2",
+    "ride_3",
+    "ride_4",
 ];
 
-/// 常用动作显示中文名和原名，其余只有原名。
-fn action_title(name: &str) -> String {
-    let known = ACTIONS.iter().find(|(key, _)| *key == name);
-    known.map_or(name.to_owned(), |(_, title)| format!("{title}  {name}"))
+/// 常用动作的译名。
+fn action_label(name: &str) -> Option<&'static str> {
+    let at = ACTIONS.iter().position(|key| *key == name)?;
+    Some(tr().app.actions[at])
 }
 
-/// 常用动作在前并使用中文名，其余按动作表列出。
+/// 常用动作显示译名和原名，其余只有原名。
+fn action_title(name: &str) -> String {
+    action_label(name).map_or(name.to_owned(), |title| format!("{title}  {name}"))
+}
+
+/// 常用动作在前并使用译名，其余按动作表列出。
 fn action_items(names: &[String]) -> Vec<SelectItem> {
     let common = ACTIONS
         .iter()
-        .filter(|(key, _)| names.iter().any(|n| n == key))
-        .map(|&(key, title)| SelectItem::new(key, title).group("常用"));
+        .filter(|key| names.iter().any(|n| n == *key))
+        .filter_map(|&key| Some(SelectItem::new(key, action_label(key)?)))
+        .map(|item| item.group(tr().app.common_actions));
     let rest = names
         .iter()
-        .filter(|n| !n.starts_with("unused") && !ACTIONS.iter().any(|(key, _)| n == key))
-        .map(|n| SelectItem::new(n.clone(), n.clone()).group("动作表"));
+        .filter(|n| !n.starts_with("unused") && !ACTIONS.contains(&n.as_str()))
+        .map(|n| SelectItem::new(n.clone(), n.clone()).group(tr().app.all_actions));
     common
-        .chain(std::iter::once(SelectItem::new("bind", "绑定姿势")))
+        .chain(std::iter::once(SelectItem::new("bind", tr().app.bind)))
         .chain(rest)
         .collect()
 }
@@ -227,9 +243,9 @@ fn picture_bar(model: Model) -> View {
                 &[
                     (Channel::Rgba, "RGBA"),
                     (Channel::Rgb, "RGB"),
-                    (Channel::Red, "红"),
-                    (Channel::Green, "绿"),
-                    (Channel::Blue, "蓝"),
+                    (Channel::Red, tr().app.red),
+                    (Channel::Green, tr().app.green),
+                    (Channel::Blue, tr().app.blue),
                     (Channel::Alpha, "Alpha"),
                 ],
                 move || model.flat.with(|f| f.channel),
@@ -238,13 +254,13 @@ fn picture_bar(model: Model) -> View {
             .w(px(330.)),
         )
         .child(action(
-            "适合窗口".to_owned(),
+            tr().app.fit.to_owned(),
             move || !exact.get(),
             move || zoom(false),
         ))
         .child(
             action("1∶1".to_owned(), move || exact.get(), move || zoom(true))
-                .tooltip(hint("一个像素对应屏幕上的一个像素")),
+                .tooltip(hint(tr().app.exact)),
         )
         .child(when(
             move || frames().is_some(),
@@ -258,16 +274,16 @@ fn picture_bar(model: Model) -> View {
                         action(
                             move || {
                                 if model.flat.with(|f| f.playing) {
-                                    "暂停"
+                                    tr().common.pause
                                 } else {
-                                    "播放"
+                                    tr().common.play
                                 }
                                 .to_owned()
                             },
                             move || model.flat.with(|f| f.playing),
                             move || model.look(|f| f.playing = !f.playing),
                         )
-                        .label("播放贴图序列"),
+                        .label(tr().app.play_frames),
                     )
                     .child(
                         action(
@@ -281,7 +297,7 @@ fn picture_bar(model: Model) -> View {
                                 });
                             },
                         )
-                        .label("上一帧"),
+                        .label(tr().app.previous),
                     )
                     .child(
                         action(
@@ -295,24 +311,38 @@ fn picture_bar(model: Model) -> View {
                                 });
                             },
                         )
-                        .label("下一帧"),
+                        .label(tr().app.next),
                     )
                     .child(
-                        muted(move || format!("帧 {} / {}", model.flat.with(|f| f.frame), last()))
+                        muted(move || (tr().app.frame)(model.flat.with(|f| f.frame), last()))
                             .tabular_nums(),
                     )
             },
         ))
 }
 
-fn canvas_area(model: Model, timeline: Signal<bool>) -> View {
+fn canvas_area(model: Model) -> View {
     let stage = model.stage();
     let area = signal((1f32, 1f32));
     // 按下时的位置，移动超过几个点才算拖动
     let start = signal(None::<(f32, f32)>);
     let last = signal(None::<(f32, f32)>);
-    let (moved, wheel, pinch, picked) =
-        (stage.clone(), stage.clone(), stage.clone(), stage.clone());
+    // 正在拖动的受击范围圆点
+    let grip = signal(None::<Grip>);
+    let (moved, wheel, pinch, picked, pressed) = (
+        stage.clone(),
+        stage.clone(),
+        stage.clone(),
+        stage.clone(),
+        stage.clone(),
+    );
+    let spot = move |p: Point<Points>| {
+        let size = untracked(|| area.get());
+        Spot {
+            size,
+            at: (p.x.0 / size.0, p.y.0 / size.1),
+        }
+    };
     let source = stage;
     let details = move || {
         model.flat.with(|f| {
@@ -323,12 +353,12 @@ fn canvas_area(model: Model, timeline: Signal<bool>) -> View {
                 .library
                 .with(|l| l.as_ref()?.images.get(*id)?.file.clone());
             format!(
-                "{}　·　{}　·　{} × {}　·　{} 级",
+                "{}　·　{}　·　{} × {}　·　{}",
                 file.unwrap_or_default(),
                 info.format,
                 info.width,
                 info.height,
-                info.levels
+                (tr().app.levels)(info.levels)
             )
         })
     };
@@ -341,7 +371,7 @@ fn canvas_area(model: Model, timeline: Signal<bool>) -> View {
                 .renderer(move || Viewport::new(source.clone()))
                 .absolute()
                 .inset_0()
-                .label("三维视口")
+                .label(tr().app.viewport)
                 .on_layout(move |b: &Bounds<Points>| {
                     area.set((b.size.width.0.max(1.), b.size.height.0.max(1.)));
                 })
@@ -349,8 +379,17 @@ fn canvas_area(model: Model, timeline: Signal<bool>) -> View {
                     let at = (e.position.x.0, e.position.y.0);
                     let Some(button) = e.pressed_button else {
                         last.set(None);
+                        grip.set(None);
                         return;
                     };
+                    if let Some(grip) = untracked(|| grip.get()) {
+                        if let Some(next) = moved.drag(spot(e.position), grip) {
+                            bones::reshape(model, Some(next));
+                        }
+                        start.set(Some(at));
+                        last.set(Some(at));
+                        return;
+                    }
                     if let Some(from) = untracked(|| last.get()) {
                         let height = untracked(|| area.get()).1;
                         let (dx, dy) = ((at.0 - from.0) / height, (at.1 - from.1) / height);
@@ -377,19 +416,34 @@ fn canvas_area(model: Model, timeline: Signal<bool>) -> View {
                 .on_pinch(move |e: &PinchEvent| {
                     pinch.adjust(|camera| camera.zoom(1. / (1. + e.delta.0)));
                 })
+                .on_press_down(move |e: &PressEvent| {
+                    let held = pressed.grip(spot(e.position));
+                    // 拖动时骨骼不能继续移动
+                    if held.is_some() {
+                        model.play(false);
+                    }
+                    grip.set(held);
+                })
                 .on_press(move |e: &PressEvent| {
                     dismiss_keyboard();
+                    if untracked(|| grip.get()).is_some() {
+                        grip.set(None);
+                        return start.set(None);
+                    }
                     let at = (e.position.x.0, e.position.y.0);
                     let dragged = untracked(|| start.get())
                         .is_some_and(|s| (s.0 - at.0).hypot(s.1 - at.1) > 4.);
                     start.set(None);
                     if !dragged {
-                        let (w, h) = untracked(|| area.get());
+                        let spot = spot(e.position);
+                        if untracked(|| model.rigged.get()) {
+                            return model.bone.set(picked.bone(spot));
+                        }
                         // 平铺的贴图不是网格
                         let known = |id: &usize| {
                             model.current().is_some_and(|c| exists(&c, Page::Mesh, *id))
                         };
-                        let hit = picked.pick(at.0 / w, at.1 / h).filter(known);
+                        let hit = picked.pick(spot).filter(known);
                         model.picked.set(hit);
                         if let Some(id) =
                             hit.filter(|_| untracked(|| model.page.get()) == Page::Mesh)
@@ -419,7 +473,7 @@ fn canvas_area(model: Model, timeline: Signal<bool>) -> View {
                     .right(px(0.))
                     .pointer_events(PointerEvents::BoxNone)
                     .items_center()
-                    .child(viewer::dock(model, timeline))
+                    .child(viewer::dock(model))
             },
         ))
         .child(
@@ -438,7 +492,7 @@ fn canvas_area(model: Model, timeline: Signal<bool>) -> View {
                 .child(
                     text(move || {
                         if model.loading.get() {
-                            "载入中…".to_owned()
+                            tr().app.loading.to_owned()
                         } else {
                             model.warnings.with(|w| w.join("\n"))
                         }
@@ -474,164 +528,35 @@ fn part_card(model: Model) -> View {
         ))
 }
 
-fn transport(model: Model) -> View {
-    let stage = model.stage();
-    let (seek, clock) = (stage.clone(), stage);
-    // 播放时把渲染线程的进度显示到滑块
-    effect(move || {
-        if !model.playing.get() {
-            return;
-        }
-        let clock = clock.clone();
-        let ticker = spawn(async move {
-            loop {
-                timer(std::time::Duration::from_millis(50)).await;
-                model.phase.set(clock.read(|s| s.phase));
-            }
-        });
-        cleanup(move || ticker.cancel());
-    });
-    let play = move || model.play(!untracked(|| model.playing.get()));
-    let steed = move || {
-        model.library.with(|l| {
-            l.as_ref()
-                .and_then(|c| c.outfit(&model.outfit.get()).ok())
-                .is_some_and(|o| o.worn.contains_key("horse"))
-        })
-    };
-    view()
-        .flex_row()
-        .items_center()
-        .gap(px(10.))
-        .h(px(52.))
-        .px(px(12.))
-        .bg(move || theme().card)
-        .border_t_1()
-        .border_color(move || theme().border)
-        .child(
-            action(
-                move || {
-                    if model.playing.get() {
-                        "暂停"
-                    } else {
-                        "播放"
-                    }
-                    .to_owned()
-                },
-                move || model.playing.get(),
-                play,
-            )
-            .label("播放或暂停动作"),
-        )
-        .child(view().w(px(170.)).child(choice(
-            "动作",
-            move || model.playback.with(|p| action_items(&p.actions)),
-            move || model.playback.with(|p| p.action.clone()),
-            true,
-            move |next| model.act(next.to_owned(), None),
-        )))
-        .child(when(
-            move || model.playback.with(|p| p.variants.len() > 1),
-            move || {
-                choice(
-                    "动作变体",
-                    move || {
-                        model.playback.with(|p| {
-                            let rows = p.variants.iter().enumerate();
-                            rows.map(|(i, fits)| {
-                                SelectItem::new(i.to_string(), format!("变体 {}", i + 1))
-                                    .disabled(!fits)
-                            })
-                            .collect()
-                        })
-                    },
-                    move || model.playback.with(|p| p.variant.to_string()),
-                    false,
-                    move |next| {
-                        let action = untracked(|| model.playback.with(|p| p.action.clone()));
-                        model.act(action, next.parse().ok());
-                    },
-                )
-            },
-        ))
-        .child(
-            slider()
-                .value(move || SliderValue::from(f64::from(model.phase.get())))
-                .min(0.)
-                .max(1.)
-                .step(0.001)
-                .accessibility_label("动作进度")
-                .on_change(move |next: &SliderValue| {
-                    let phase = next.end() as f32;
-                    model.play(false);
-                    model.phase.set(phase);
-                    seek.update(|s| s.phase = phase);
-                })
-                .flex_1()
-                .track_style(|s| s.h(px(4.)).rounded_full().bg(move || theme().accent))
-                .range_style(|s| s.rounded_full().bg(move || theme().primary))
-                .thumb_style(|s| s.size(px(14.)).rounded_full().bg(move || theme().primary)),
-        )
-        .child(
-            muted(move || {
-                let seconds = model.playback.with(|p| p.seconds);
-                format!("{:.2} / {seconds:.2} s", model.phase.get() * seconds)
-            })
-            .tabular_nums()
-            .w(px(90.)),
-        )
-        .child(when(steed, move || {
-            action(
-                "骑乘".to_owned(),
-                move || model.mounted.get(),
-                move || {
-                    model.mounted.update(|v| *v = !*v);
-                    model.show(false);
-                },
-            )
-        }))
-        .child(choice(
-            "手持状态",
-            || {
-                [
-                    ("auto", "自动持械"),
-                    ("melee", "近战"),
-                    ("ranged", "远程"),
-                    ("none", "收起武器"),
-                ]
-                .map(|(v, t)| SelectItem::new(v, t))
-                .into()
-            },
-            move || model.outfit.with(|s| s.hand.clone()),
-            false,
-            move |next| model.dress(|s| s.hand = next.to_owned()),
-        ))
-}
-
 fn welcome(model: Model) -> View {
+    let mut languages = view().flex_row().gap(px(4.));
+    for language in Language::ALL {
+        languages = languages.child(action(
+            language.name(),
+            move || model.language.get() == language,
+            move || model.speak(language),
+        ));
+    }
     view()
         .flex_1()
         .items_center()
         .justify_center()
         .gap(px(14.))
         .child(
-            text("预览战团兵种与装备")
+            text(tr().app.welcome)
                 .text_2xl()
                 .font_weight(FontWeight::BOLD),
         )
-        .child(muted(
-            "选择包含 module.ini 的 MOD 文件夹，在本地检查模型、试穿装备、对比兵种与动作。"
-                .to_owned(),
-        ))
+        .child(muted(tr().app.welcome_hint.to_owned()))
         .child(primary(
-            || "打开 MOD".to_owned(),
+            || tr().app.open.to_owned(),
             move || !model.opening.get(),
             move || model.run(Command::Open),
         ))
+        .child(languages)
 }
 
 fn workspace(model: Model) -> View {
-    let timeline = signal(false);
     view()
         .flex_1()
         .flex_row()
@@ -642,14 +567,14 @@ fn workspace(model: Model) -> View {
         .child(
             view()
                 .flex_1()
-                .child(canvas_area(model, timeline))
+                .child(canvas_area(model))
                 .child(when(
                     move || matches!(model.page.get(), Page::Material | Page::Texture),
                     move || picture_bar(model),
                 ))
                 .child(when(
-                    move || timeline.get() && model.playback.with(|p| p.actor),
-                    move || transport(model),
+                    move || model.timeline.get() && model.playback.with(|p| p.actor),
+                    move || timeline::view(model),
                 )),
         )
         .child(when(
@@ -671,19 +596,15 @@ fn announce(model: Model, check: fn() -> anyhow::Result<Value>) {
         let word = |key: &str| info[key].as_str().unwrap_or_default();
         let changes = info["changes"].as_array().into_iter().flatten();
         let changes: Vec<_> = changes.filter_map(Value::as_str).collect();
-        let body = format!(
-            "{} → {}\n\n{}\n\n复制提示词给 Agent，确认后再更新。当前版本可以继续使用。",
-            word("current"),
-            word("latest"),
-            changes.join("\n")
-        );
+        let body =
+            (tr().app.new_version_body)(word("current"), word("latest"), &changes.join("\n"));
         // 不打断正在填写或阅读的对话框
         while untracked(|| model.dialog.with(Option::is_some)) {
             timer(std::time::Duration::from_secs(1)).await;
         }
         model
             .dialog
-            .set(Some(Dialog::notice("OpenBRF Studio 有新版本", body)));
+            .set(Some(Dialog::notice(tr().app.new_version, body)));
     });
 }
 
@@ -695,8 +616,10 @@ pub fn App() -> impl IntoElement {
         Err(e) => log::error!("主题无法读取 {e}"),
     }
     set_color_scheme(Appearance::Dark);
-    let model = Model::new(Stage::default());
+    let model = Model::new(Stage::default(), Language::remembered());
     commands::bind(model);
+    bones::bind(model);
+    timeline::bind(model);
     effect(move || commands::menu_bar(model));
     let start = START.lock().unwrap_or_else(PoisonError::into_inner).take();
     if let Some(start) = start {
@@ -707,11 +630,9 @@ pub fn App() -> impl IntoElement {
             model.open(module, start.game, start.view);
         }
     }
-    let content = move || {
+    let screen = move || {
         view()
             .flex_1()
-            .bg(move || theme().background)
-            .text_color(move || theme().foreground)
             .child(viewer::header(model))
             .child(when(
                 move || model.library.with(Option::is_some),
@@ -723,6 +644,18 @@ pub fn App() -> impl IntoElement {
             ))
             .child(viewer::feedback(model))
             .child(dialogs::host(model))
+    };
+    // 换语言时重新建立全部界面，选择和填写的内容保存在 model 里
+    let content = move || {
+        view()
+            .flex_1()
+            .bg(move || theme().background)
+            .text_color(move || theme().foreground)
+            .on_file_drop(move |e: &FileDropEvent| commands::accept(model, e))
+            .child(dynamic(move || {
+                model.language.get();
+                screen()
+            }))
     };
     app_window()
         .id("main")

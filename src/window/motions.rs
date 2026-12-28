@@ -9,6 +9,7 @@ use super::{
     dialogs::Dialog,
     model::Model,
     widgets::{action, entry, muted, primary, rule},
+    words::tr,
 };
 use crate::transfer::{Op, Pick};
 use nsh_base::theme;
@@ -117,13 +118,13 @@ pub fn view(model: Model) -> View {
                 .gap(px(8.))
                 .px(px(18.))
                 .py(px(10.))
-                .child(
-                    row()
-                        .flex_1()
-                        .child(entry("搜索动作", query, "搜索动作名或动画名")),
-                )
+                .child(row().flex_1().child(entry(
+                    tr().motions.search,
+                    query,
+                    tr().motions.search_hint,
+                )))
                 .child(action(
-                    "选中列出的全部".to_owned(),
+                    tr().motions.choose_all.to_owned(),
                     || false,
                     move || {
                         let ids = untracked(|| shown.get());
@@ -132,7 +133,7 @@ pub fn view(model: Model) -> View {
                     },
                 ))
                 .child(action(
-                    "清空".to_owned(),
+                    tr().common.clear.to_owned(),
                     || false,
                     move || {
                         chosen.set(BTreeSet::new());
@@ -143,7 +144,7 @@ pub fn view(model: Model) -> View {
         .child(
             list(move || shown.with(Vec::len), move |at| line(at.index()))
                 .estimated_item_size(px(44.))
-                .label("动作列表")
+                .label(tr().motions.list)
                 .h(px(400.)),
         )
         .child(rule())
@@ -154,15 +155,9 @@ pub fn view(model: Model) -> View {
                 .gap(px(14.))
                 .px(px(18.))
                 .py(px(12.))
-                .child(
-                    muted(
-                        "带上动作引用的动画。目标的同名动作会被替换，其余动作的顺序号不变。"
-                            .to_owned(),
-                    )
-                    .flex_1(),
-                )
+                .child(muted(tr().motions.hint.to_owned()).flex_1())
                 .child(primary(
-                    move || format!("复制 {} 个动作", chosen.with(BTreeSet::len)),
+                    move || (tr().motions.copy)(chosen.with(BTreeSet::len)),
                     move || chosen.with(|c| !c.is_empty()),
                     move || {
                         let pick = Pick {

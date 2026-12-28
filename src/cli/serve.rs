@@ -157,11 +157,37 @@ impl Server {
                     self.allowed(path)?;
                 }
             }
-            Action::Texture { out: Some(out), .. } => self.creatable(out)?,
+            Action::Import(import) => {
+                for path in import.reads() {
+                    self.allowed(path)?;
+                }
+            }
+            Action::Merge(merge) => {
+                self.allowed(&merge.from)?;
+            }
+            Action::Pack(pack) => self.creatable(&pack.out)?,
+            Action::Clone(clone) => self.creatable(&clone.out)?,
+            Action::Texture { out, .. } => {
+                if let Some(out) = out {
+                    self.creatable(out)?;
+                }
+            }
             Action::Smd(smd) => self.creatable(&smd.out)?,
             #[cfg(feature = "render")]
             Action::Render(render) => self.creatable(&render.out)?,
-            _ => {}
+            Action::Update(_)
+            | Action::View { .. }
+            | Action::Inspect(_)
+            | Action::Edit(_)
+            | Action::Serve { .. }
+            | Action::Scan
+            | Action::Trace { .. }
+            | Action::List { .. }
+            | Action::Troop { .. }
+            | Action::Item { .. }
+            | Action::Uses { .. }
+            | Action::Check { .. }
+            | Action::Geometry { .. } => {}
         }
         Ok(())
     }
@@ -218,12 +244,27 @@ impl Server {
         // 用解析后的命令判断副作用，避免将查询词误认成选项。
         let writes = match &action {
             Action::Edit(edit) => edit.apply.is_some(),
+            Action::Import(import) => import.apply.is_some(),
+            Action::Merge(merge) => merge.apply.is_some(),
+            Action::Pack(_) | Action::Clone(_) => true,
             Action::Transfer { apply, .. } => apply.is_some(),
             Action::Texture { out, .. } => out.is_some(),
             Action::Smd(_) => true,
             #[cfg(feature = "render")]
             Action::Render(_) => true,
-            _ => false,
+            // 逐个列出，新增命令时必须先判断它会不会写文件
+            Action::Update(_)
+            | Action::View { .. }
+            | Action::Inspect(_)
+            | Action::Serve { .. }
+            | Action::Scan
+            | Action::Trace { .. }
+            | Action::List { .. }
+            | Action::Troop { .. }
+            | Action::Item { .. }
+            | Action::Uses { .. }
+            | Action::Check { .. }
+            | Action::Geometry { .. } => false,
         };
         ensure!(
             !writes || tool == "write",

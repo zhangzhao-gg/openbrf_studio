@@ -8,6 +8,7 @@
 mod brf;
 mod dds;
 pub mod edit;
+pub mod import;
 mod index;
 mod parallel;
 mod project;

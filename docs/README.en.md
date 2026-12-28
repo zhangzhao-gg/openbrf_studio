@@ -22,7 +22,7 @@
 
 [![Two troops from Ishin no Arashi in the same camera view, with a loadout inspector and a shared animation timeline.](images/troops.webp)](images/troops.webp)
 
-<p align="center"><sub>Two troops from the Ishin no Arashi mod. The current desktop interface is in Simplified Chinese.</sub></p>
+<p align="center"><sub>Two troops from the Ishin no Arashi mod, shown with the Chinese interface.</sub></p>
 
 ## Features
 
@@ -30,8 +30,9 @@
 | --- | --- |
 | **Troops and gear** | Try on a troop's inventory, swap items, compare two troops and scrub the timeline to spot clipping |
 | **Meshes and textures** | Inspect BRF meshes, LODs, materials and DDS files, or trace a texture back to the materials, items and troops that use it |
-| **Transfer between mods** | Copy gear or actions along with their parts, LODs, materials, textures and animations |
+| **Transfer between mods** | Copy gear or actions along with their parts, LODs, materials, textures and animations, with their item and troop definitions if you want, or share them as a content pack |
 | **3D tool round trips** | Export skinned meshes and animations as SMD, edit them in Blender or 3ds Max and import them back |
+| **Rigged models** | Import GLB, glTF, FBX or SMD with their skeleton, see bones, weights and hit capsules in the view, cut actions on the timeline and import the model again later. Split tanks and catapults into scene props |
 | **Resource checks** | Find missing materials and textures, damaged archives and helmets that would be misplaced in game |
 | **Safe edits** | Preview each change, back up on confirmation and undo later. Base game files stay read-only |
 
@@ -45,23 +46,23 @@
 
 Unzip and run, no installer needed. [GitHub Releases](https://github.com/zhangzhao-gg/openbrf_studio/releases) carries the same files, which you can check against the [SHA-256 checksums](https://openbrfstudio.okethan.com/downloads/SHA256SUMS).
 
-- This is a preview and its interface is in Simplified Chinese. The Windows and Linux builds had their CLI checked on build machines. Their desktop apps have not been fully tested on physical PCs.
+- This is a preview. The interface follows your system language, Chinese or English, and you can switch it under **⋯ → Language**. The Windows and Linux builds had their CLI checked on build machines. Their desktop apps have not been fully tested on physical PCs.
 - The macOS build is not notarized by Apple. If macOS blocks the first launch, allow it in System Settings › Privacy & Security.
 - Bring your own Warband installation and mod files. The desktop app checks for updates at startup and [asks before installing one](cli.md#更新应用).
 
 ## Compare troop loadouts
 
-1. Click **打开 MOD** (Open mod) and select a folder containing `module.ini`. If base assets are missing, choose **⋯ → 本体目录** and select the Warband directory containing `CommonRes`.
-2. Open **兵种** (Troops) and search by name or internal ID. Click **详情** (Details) and choose a slot in the loadout to try items from the inventory or the whole item library.
-3. Click **对比** (Compare). Pick another troop or change gear. Rotate the camera and open **动作** (Motion) to scrub the timeline to check clipping and weapon placement in the same pose.
+1. Click **Open mod** and select a folder containing `module.ini`. If base assets are missing, choose **⋯ → Base game folder** and select the Warband directory containing `CommonRes`.
+2. Open **Troops** and search by name or internal ID. Click **Details** and choose a slot in the loadout to try items from the inventory or the whole item library.
+3. Click **Compare**. Pick another troop or change gear. Rotate the camera and open **Actions** to scrub the timeline to check clipping and weapon placement in the same pose.
 
-The troop on the right carries a Snider rifle. Open **远程** (Ranged) to try the Sharps rifle in the same troop’s inventory. This changes only the preview.
+The troop on the right carries a Snider rifle. Open **Ranged** to try the Sharps rifle in the same troop’s inventory. This changes only the preview.
 
 The roster needs `troops.txt` and `item_kinds1.txt`. Scripted gear changes, randomized faces and special shaders still need an in-game check.
 
 ## Give an agent the current selection
 
-Select a troop and click **复制给 Agent** (Copy for agent). Paste the result into an assistant with access to your local terminal, such as Codex. Add a request like this.
+Select a troop and click **Copy for agent**. Paste the result into an assistant with access to your local terminal, such as Codex. Add a request like this.
 
 > How many parts make up this troop’s uniform? Which ones share a normal map? Check which other troops might use it. Keep this read-only.
 
@@ -97,6 +98,22 @@ The same index links `outfit.parts`, `references` and `materials`. The reverse l
 | --- | --- |
 | [![Three armor meshes in their original coordinates](images/armor.webp)](images/armor.webp) | [![Material inspector with shader, texture channels and references](images/material.webp)](images/material.webp) |
 | Shift-click a range or press <kbd>G</kbd> for the whole group. Switch between existing LODs or click a single mesh to isolate it. | Follow a material to its source archive, inspect DDS channels and frames, or see which meshes reference a texture. |
+
+## Rigged models and actions
+
+1. Choose **⋯ → Edit and transfer → Import rigged model** or drop a GLB, glTF or FBX file on the window. The report lists bones and limits, lost weights and the skin error of each animation, and updates while you change size, direction, frame rate or the action names. Skeletons stop at 64 bones. If the game has the [limits plugin](https://github.com/Fldicoahkiin/warband-plugin-loader/blob/main/docs/limits.md), **Raise bone limit** keeps up to 255.
+2. Turn on **Bones** below the view. Click a bone in the view or in the list to see its number, parent and position at this moment of the action, which scripts need. Color shows how much of the skin it moves.
+3. Select a bone and change its hit capsule with numbers or by dragging the dots. Open **Actions → Edit action** to change the frame range, duration, blend and sound points of any action of the mod. Imported models can also have named events for scripts.
+
+Every change is previewed first and can be undone. Importing a file with the same name again replaces the model and keeps your settings and the action, race and item numbers.
+
+To use a model as a race, turn on **Register as race** and check which bones hold helmets and weapons. Tanks, catapults and traps can be split into scene props with **Split into parts**.
+
+## Items, troops and content packs
+
+Copy gear in one window and paste it in another. Under **Definitions** choose **Items** or **Items and troops** to add the rows of `item_kinds1.txt` and `troops.txt` along with the models and textures. The preview lists old and new names and every trigger that was left out because the target lacks its sounds or scripts.
+
+**⋯ → Edit and transfer** can also save the selected item or troop as a content pack, install a pack from a folder with `pack.json` and copy the whole mod to a new folder.
 
 ## Build from source
 

@@ -1,0 +1,14 @@
+# 文件名	仓库	提交	仓库内的路径	git 摘要	许可证（以制表符分隔）
+# 这些模型只下载到本机用于测试，不进入本仓库和安装包。Mixamo 的模型和动作不能单独转发。
+Fox.glb	KhronosGroup/glTF-Sample-Assets	6927e3f720516e33929f0361d564a2c075f4b3d2	Models/Fox/glTF-Binary/Fox.glb	1ef5c0d05658caea339680fe581aa2c8302b3365	CC0、CC-BY-4.0
+CesiumMan.glb	KhronosGroup/glTF-Sample-Assets	6927e3f720516e33929f0361d564a2c075f4b3d2	Models/CesiumMan/glTF-Binary/CesiumMan.glb	8586c4e6a59bf8ef585c2a685c50a80d28503216	CC-BY-4.0，带商标
+BrainStem.glb	KhronosGroup/glTF-Sample-Assets	6927e3f720516e33929f0361d564a2c075f4b3d2	Models/BrainStem/glTF-Binary/BrainStem.glb	88fe89569bedb74926a35b460b8b29ff8b609d01	Poser EULA
+RobotExpressive.glb	mrdoob/three.js	9f75186752b0f456519e854f49f326e368bfa956	examples/models/gltf/RobotExpressive/RobotExpressive.glb	6fec9cfb4b41cb319c70d38cf86965aba5630964	CC0
+Soldier.glb	mrdoob/three.js	9f75186752b0f456519e854f49f326e368bfa956	examples/models/gltf/Soldier.glb	1788f122d03bec6c3c634e7625e6cdfa960eef49	Mixamo
+Xbot.glb	mrdoob/three.js	9f75186752b0f456519e854f49f326e368bfa956	examples/models/gltf/Xbot.glb	3805d73e7c9cecef16f69dd0b0f1ce649f69c653	Mixamo
+SambaDancing.fbx	mrdoob/three.js	9f75186752b0f456519e854f49f326e368bfa956	examples/models/fbx/Samba%20Dancing.fbx	2e070813defad38b2fd7aac7ba6d17b79b6b0657	Mixamo
+mixamo.fbx	mrdoob/three.js	9f75186752b0f456519e854f49f326e368bfa956	examples/models/fbx/mixamo.fbx	41653ea6128b420973cdff805bb960a7515158ac	Mixamo
+Bee.glb	BabylonJS/Assets	eafc904b799f9970beca761ae6df34494786f532	meshes/Bee.glb	30c7c93a3f3e078f3425a64da276fbb45c315bb5	CC-BY-4.0
+shark.glb	BabylonJS/Assets	eafc904b799f9970beca761ae6df34494786f532	meshes/shark.glb	fe7b0358fdd05caa7422bb2af2d3f0474fe62bd2	CC-BY-4.0
+YetiSmall.glb	BabylonJS/Assets	eafc904b799f9970beca761ae6df34494786f532	meshes/YetiSmall.glb	a134d76560d213df74e0c8d69e80bb0beb587189	CC-BY-4.0
+steampunk_camera.glb	mrdoob/three.js	cc8517e9738b8bda0cf9601220c1424687698505	examples/models/gltf/steampunk_camera.glb	7ec1293422f1f9318b0e48bbd2163bed7b16310c	CC-BY-4.0，lumoize

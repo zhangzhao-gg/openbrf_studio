@@ -31,11 +31,13 @@ openbrf-studio/
 │   ├── cli/            检索、检查、交互预览和 PNG 出图参数
 │   ├── transfer/       BRF 记录编辑、装备迁移、跨文件确认与撤销重做
 │   ├── edit/           MOD 修改计划、校验、备份与回退
+│   ├── import/         GLB、glTF、FBX 和 SMD 骨骼模型的读取与换算
 │   ├── resources/      材质、贴图、引用和并行检查
 │   ├── update/         版本检查、签名验证与安装
 │   ├── viewport/       场景装配、骨骼、镜头与 wgpu 渲染
 │   ├── window/         桌面预览、按需展开的详情、菜单、编辑和迁移表单
-│   │   └── model/      页面切换、筛选与选择
+│   │   ├── model/      页面切换、筛选与选择
+│   │   └── words/      各语言的界面文字
 │   └── warband/        编译表、装备组合与兵种面部参数
 ├── skills/             可复制、可安装的本地调用说明
 │   └── openbrf-studio/ 单文件 Skill 和可选的 Codex 元数据
@@ -49,7 +51,7 @@ openbrf-studio/
 
 - 在本仓库从最新 main 开短分支，独立提交，合并前核对改动。不要在父目录建立项目规范。
 - 文件解析和来源判断放在 Rust 库，桌面与 CLI 共用查询。前端只接收资源 ID 和索引里的名称。
-- 保留同名定义和来源，区分预览选择与引擎实际生效结果。本体始终只读。修改须先计划再确认，仅限 MOD 的 Resource、Textures、新增包注册所需的 module.ini 和动作迁移写入的 actions.txt。动作表的已有顺序号不能变。剪切也检查源 MOD 引用。
+- 保留同名定义和来源，区分预览选择与引擎实际生效结果。本体始终只读。修改须先计划再确认，仅限 MOD 的 Resource、Textures 和新增包注册所需的 module.ini，动作迁移写入 actions.txt，外来模型导入还写入 skins.txt、item_kinds1.txt、scene_props.txt、Data/skeleton_bodies.xml 和 lua 下的说明文件，合并写入 item_kinds1.txt、troops.txt 和语言文件。编译表里已有条目的顺序号不能变，新条目只加在末尾。剪切也检查源 MOD 引用。
 - 不提交游戏文件、个人路径、私有样本或上游检出目录。测试优先使用 `scripts/corpus.sh` 下载的真实 MOD，预期值来自独立实现，不用本项目的输出当答案。
 - 接口与目录变化同步更新使用文档和对应模块清单，`scripts/docs.py` 会检查漏写。更新 README 的版本或示例时，同步检查 [英文介绍、徽章与图片](docs/AGENTS.md)。
 - 执行下列检查并实测一个外部 MOD。
@@ -58,8 +60,15 @@ openbrf-studio/
 
 ```sh
 scripts/corpus.sh gekokujo undead-calradia
+scripts/models.sh
 scripts/check.sh
 ```
+
+2026-12-28 导入支持用整数保存的顶点、旧式材质、贴图变换和 WebP，骨骼上限可以放宽到 255 根。
+
+2026-12-27 支持把物品和兵种连同定义合并进另一个 MOD，生成内容包，复制 MOD。
+
+2026-12-27 支持导入带自己骨架的 GLB、glTF、FBX 和 SMD，登记成种族、坐骑或机械，在桌面编辑动作区间、事件和受击范围。桌面增加英文界面。
 
 2026-12-26 桌面预览版 0.3.0，原生窗口、装备单独预览、动作迁移、SMD 交换和头盔检查。
 
@@ -89,7 +98,7 @@ scripts/check.sh
 
 2026-12-24 深度检查并行解码，复用当前索引内未变化的成功记录。桌面显示进度并支持取消。
 
-2026-12-24 增加资源编辑菜单、无试穿、跨 MOD 资源迁移、历史恢复与 Agent 入口。不写物品或兵种定义。
+2026-12-24 增加资源编辑菜单、无试穿、跨 MOD 资源迁移、历史恢复与 Agent 入口。
 
 2026-12-24 建立只读查询库、JSON CLI 与桌面预览。
 
