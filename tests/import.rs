@@ -882,6 +882,201 @@ fn a_root_named_head_stays_the_root() {
     }
 }
 
+/// 公开模型的内容，改写后另存成 glTF。
+struct Source {
+    json: Value,
+    data: Vec<u8>,
+}
+
+impl Source {
+    fn open(file: &Path) -> Self {
+        let bytes = fs::read(file).unwrap();
+        let size = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+        let split = 20 + size(12);
+        Self {
+            json: serde_json::from_slice(&bytes[20..split]).unwrap(),
+            data: bytes[split + 8..split + 8 + size(split)].to_vec(),
+        }
+    }
+
+    /// 用小数保存的访问器，每行 N 个。
+    fn floats<const N: usize>(&self, accessor: &Value) -> Vec<[f64; N]> {
+        let accessor = &self.json["accessors"][accessor.as_u64().unwrap() as usize];
+        let view = &self.json["bufferViews"][accessor["bufferView"].as_u64().unwrap() as usize];
+        assert_eq!(accessor["componentType"], 5126);
+        let number = |v: &Value| v.as_u64().unwrap_or(0) as usize;
+        let start = number(&accessor["byteOffset"]) + number(&view["byteOffset"]);
+        let step = view["byteStride"].as_u64().map_or(N * 4, |s| s as usize);
+        let value = |at: usize| f32::from_le_bytes(self.data[at..at + 4].try_into().unwrap());
+        (0..number(&accessor["count"]))
+            .map(|i| std::array::from_fn(|k| f64::from(value(start + i * step + k * 4))))
+            .collect()
+    }
+
+    fn view(&mut self, bytes: &[u8], step: Option<usize>) -> usize {
+        self.data.resize(self.data.len().next_multiple_of(4), 0);
+        let mut view =
+            json!({"buffer": 0, "byteOffset": self.data.len(), "byteLength": bytes.len()});
+        if let Some(step) = step {
+            view["byteStride"] = json!(step);
+        }
+        self.data.extend(bytes);
+        let views = self.json["bufferViews"].as_array_mut().unwrap();
+        views.push(view);
+        views.len() - 1
+    }
+
+    fn accessor(&mut self, accessor: Value) -> Value {
+        let accessors = self.json["accessors"].as_array_mut().unwrap();
+        accessors.push(accessor);
+        json!(accessors.len() - 1)
+    }
+
+    /// 把每行 N 个整数存成一列，按规范对齐到 4 字节。
+    fn integers<const N: usize>(&mut self, kind: Kind, rows: &[[f64; N]]) -> Value {
+        let step = (N * kind.size).next_multiple_of(4);
+        let mut bytes = vec![];
+        for row in rows {
+            let start = bytes.len();
+            for value in row {
+                let whole = value.round() as i32;
+                bytes.extend(&whole.to_le_bytes()[..kind.size]);
+            }
+            bytes.resize(start + step, 0);
+        }
+        let ends = |pick: fn(f64, f64) -> f64| -> Vec<f64> {
+            let column = |k: usize| rows.iter().map(move |r| r[k].round());
+            (0..N).map(|k| column(k).reduce(pick).unwrap()).collect()
+        };
+        let view = self.view(&bytes, Some(step));
+        self.accessor(json!({
+            "bufferView": view, "componentType": kind.code, "normalized": kind.normalized,
+            "count": rows.len(), "type": format!("VEC{N}"), "min": ends(f64::min), "max": ends(f64::max)
+        }))
+    }
+
+    fn save(mut self, name: &str) -> (tempfile::TempDir, PathBuf) {
+        self.json["buffers"][0] = json!({"uri": "data.bin", "byteLength": self.data.len()});
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("data.bin"), &self.data).unwrap();
+        let file = dir.path().join(format!("{name}.gltf"));
+        fs::write(&file, self.json.to_string()).unwrap();
+        (dir, file)
+    }
+}
+
+/// KHR_mesh_quantization 允许的一种整数。
+#[derive(Clone, Copy)]
+struct Kind {
+    code: u32,
+    size: usize,
+    signed: bool,
+    normalized: bool,
+}
+
+impl Kind {
+    fn all() -> impl Iterator<Item = Self> {
+        let kinds = [
+            (5120, 1, true),
+            (5121, 1, false),
+            (5122, 2, true),
+            (5123, 2, false),
+        ];
+        kinds.into_iter().flat_map(|(code, size, signed)| {
+            [false, true].map(|normalized| Self {
+                code,
+                size,
+                signed,
+                normalized,
+            })
+        })
+    }
+
+    /// 能表示的最大整数。
+    fn most(self) -> f64 {
+        f64::from((1u32 << (self.size * 8 - usize::from(self.signed))) - 1)
+    }
+
+    /// 把一组数值铺满整数的范围，返回整数，和读取方要乘的倍率与要加的偏移。
+    fn fill<const N: usize>(self, rows: &[[f64; N]]) -> (Vec<[f64; N]>, f64, [f64; N]) {
+        let end =
+            |k: usize, pick: fn(f64, f64) -> f64| rows.iter().map(|r| r[k]).reduce(pick).unwrap();
+        let low: [f64; N] = std::array::from_fn(|k| end(k, f64::min));
+        let high: [f64; N] = std::array::from_fn(|k| end(k, f64::max));
+        let widest = (0..N).map(|k| high[k] - low[k]).fold(0., f64::max);
+        // 有符号的从 -1 到 1，无符号的从 0 到 1
+        let (unit, shift) = if self.signed {
+            (
+                widest / 2.,
+                std::array::from_fn(|k| (low[k] + high[k]) / 2.),
+            )
+        } else {
+            (widest, low)
+        };
+        let whole = |r: &[f64; N]| std::array::from_fn(|k| (r[k] - shift[k]) / unit * self.most());
+        let scale = if self.normalized {
+            unit
+        } else {
+            unit / self.most()
+        };
+        (rows.iter().map(whole).collect(), scale, shift)
+    }
+}
+
+/// 没有蒙皮的零件由节点的缩放还原，形变和位置用同一个倍率。
+#[test]
+fn morphs_can_be_stored_as_integers() {
+    let Some(file) = model("RobotExpressive.glb") else {
+        return;
+    };
+    for kind in Kind::all().filter(|k| k.signed && k.size == 2) {
+        let mut g = Source::open(&file);
+        let nodes = g.json["nodes"].as_array().unwrap();
+        let node = nodes
+            .iter()
+            .position(|n| n["name"] == "Head" && !n["mesh"].is_null());
+        let node = node.unwrap();
+        let mesh = g.json["nodes"][node]["mesh"].as_u64().unwrap() as usize;
+        let parts = g.json["meshes"][mesh]["primitives"]
+            .as_array()
+            .unwrap()
+            .clone();
+        let points: Vec<_> = parts
+            .iter()
+            .map(|p| g.floats::<3>(&p["attributes"]["POSITION"]))
+            .collect();
+        let (rows, scale, shift) = kind.fill(&points.concat());
+        let mut rows = rows.as_slice();
+        for (part, points) in parts.iter().zip(&points) {
+            let (own, rest) = rows.split_at(points.len());
+            rows = rest;
+            let position = g.integers(kind, own);
+            let mut targets = vec![];
+            for target in part["targets"].as_array().unwrap() {
+                let steps = if kind.normalized { kind.most() } else { 1. };
+                let moves = g.floats::<3>(&target["POSITION"]);
+                let moves: Vec<_> = moves.iter().map(|m| m.map(|v| v / scale * steps)).collect();
+                targets.push(json!({"POSITION": g.integers(kind, &moves)}));
+            }
+            let index = parts.iter().position(|p| p == part).unwrap();
+            let new = &mut g.json["meshes"][mesh]["primitives"][index];
+            new["attributes"]["POSITION"] = position;
+            new["targets"] = json!(targets);
+        }
+        // 多加一个节点放还原用的变换，原来的节点照常播放动画
+        let all = g.json["nodes"].as_array_mut().unwrap();
+        let leaf = all.len();
+        all.push(json!({"mesh": mesh, "scale": [scale, scale, scale], "translation": shift}));
+        let own = all[node].as_object_mut().unwrap();
+        own.remove("mesh");
+        let children = own.entry("children").or_insert(json!([]));
+        children.as_array_mut().unwrap().push(json!(leaf));
+        g.json["extensionsRequired"] = json!(["KHR_mesh_quantization"]);
+        let (_folder, file) = g.save(&format!("morph-{}", kind.normalized));
+        compare(&file, &facts("RobotExpressive"), &json!({}), false, 0.);
+    }
+}
+
 /// 一根两节的棍子。change 在写出前改动 glTF 的内容。
 fn stick(change: impl Fn(&mut Value)) -> tempfile::TempDir {
     let mut bytes: Vec<u8> = vec![];
@@ -1244,4 +1439,95 @@ fn textures_keep_their_colours() {
             );
         }
     }
+}
+
+/// 加一段只改变形变的动画。
+fn morphing(g: &mut Value) {
+    let all = g["accessors"].as_array_mut().unwrap();
+    for _ in 0..2 {
+        all.push(
+            json!({"bufferView": 0, "byteOffset": 24, "componentType": 5126, "count": 2,
+            "type": "SCALAR", "min": [0], "max": [1]}),
+        );
+    }
+    g["meshes"][0]["primitives"][0]["targets"] = json!([{"POSITION": 0}]);
+    g["animations"] = json!([{"name": "gallop", "samplers": [{"input": 4, "output": 5}],
+        "channels": [{"sampler": 0, "target": {"node": 0, "path": "weights"}}]}]);
+}
+
+/// 数值和种类写错的文件只能报错，不能让程序退出。
+#[test]
+fn damaged_numbers_never_stop_the_program() {
+    let (_dir, c) = empty();
+    let base = |g: &mut Value| {
+        morphing(g);
+        let all = g["accessors"].as_array_mut().unwrap();
+        for (kind, count) in [("VEC2", 6), ("VEC4", 2)] {
+            all.push(
+                json!({"bufferView": 2, "byteOffset": 0, "componentType": 5122, "count": count,
+                "type": kind, "normalized": true, "sparse": {"count": 1,
+                "indices": {"bufferView": 3, "byteOffset": 1, "componentType": 5121},
+                "values": {"bufferView": 2, "byteOffset": 0}}}),
+            );
+        }
+        g["meshes"][0]["primitives"][0]["attributes"]["TEXCOORD_0"] = json!(6);
+        let clip = &mut g["animations"][0];
+        let samplers = clip["samplers"].as_array_mut().unwrap();
+        samplers.push(json!({"input": 4, "output": 7}));
+        let channels = clip["channels"].as_array_mut().unwrap();
+        channels.push(json!({"sampler": 1, "target": {"node": 2, "path": "rotation"}}));
+        g["extensionsRequired"] = json!(["KHR_mesh_quantization"]);
+    };
+    let good = stick(base);
+    let file = good.path().join("stick.gltf");
+    transfer(&c, &request(&file, "stick", &json!({})), None).unwrap();
+    let text = fs::read_to_string(&file).unwrap();
+    let whole: Value = serde_json::from_str(&text).unwrap();
+    let huge = json!(u64::MAX);
+    let values = [
+        json!(0),
+        json!(1),
+        json!(7),
+        json!(4096),
+        json!(u32::MAX),
+        huge,
+    ];
+    let kinds = [5120, 5121, 5122, 5123, 5125, 5126].map(|k| json!(k));
+    let types = ["SCALAR", "VEC2", "VEC3", "VEC4", "MAT4"].map(|k| json!(k));
+    let mut places = vec![];
+    for (i, _) in whole["accessors"].as_array().unwrap().iter().enumerate() {
+        let at = format!("/accessors/{i}");
+        places.push((at.clone(), "componentType", kinds.as_slice()));
+        places.push((at.clone(), "type", &types));
+        for key in ["count", "byteOffset", "bufferView"] {
+            places.push((at.clone(), key, &values));
+        }
+        for part in ["indices", "values"] {
+            let at = format!("{at}/sparse/{part}");
+            places.push((at.clone(), "componentType", &kinds));
+            places.push((at.clone(), "byteOffset", &values));
+            places.push((at, "bufferView", &values));
+        }
+        places.push((format!("{at}/sparse"), "count", &values));
+    }
+    for (i, _) in whole["bufferViews"].as_array().unwrap().iter().enumerate() {
+        for key in ["byteOffset", "byteLength", "byteStride"] {
+            places.push((format!("/bufferViews/{i}"), key, &values));
+        }
+    }
+    let mut tried = 0;
+    for (place, key, values) in places {
+        for value in values {
+            let mut changed = whole.clone();
+            let Some(object) = changed.pointer_mut(&place) else {
+                continue;
+            };
+            object[key] = value.clone();
+            fs::write(&file, changed.to_string()).unwrap();
+            // 有的改动仍然是有效的文件，这里只要求程序照常返回
+            let _ = transfer(&c, &request(&file, "stick", &json!({})), None);
+            tried += 1;
+        }
+    }
+    assert!(tried > 200, "{tried}");
 }

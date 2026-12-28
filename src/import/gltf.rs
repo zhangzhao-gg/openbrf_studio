@@ -1,15 +1,19 @@
 /*
- * [INPUT]: GLB 或带外部文件的 glTF 2.0
+ * [INPUT]: GLB 或带外部文件的 glTF 2.0，可以用整数保存顶点
  * [OUTPUT]: 含节点、蒙皮、材质贴图与取样动画的 Scene
  * [POS]: glTF 读取层，坐标换算在 model.rs
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
-use super::{Budget, Node, Offsets, Paint, Part, Scene, Skin, Take, beside, upright};
+use super::{
+    Budget, Node, Offsets, Paint, Part, Scene, Skin, Take,
+    accessor::{Data, read},
+    beside, upright,
+};
 use anyhow::{Context, Result, bail, ensure};
-use glam::{DMat4, DQuat, DVec3, Mat4, Quat, Vec3};
+use glam::{DMat4, DQuat, DVec3, Mat4};
 use gltf::{
-    Document,
-    animation::{Interpolation, util::ReadOutputs},
+    Accessor, Document,
+    animation::{Interpolation, Property},
     buffer, image,
     material::AlphaMode,
     mesh::{Mode, Semantic},
@@ -73,29 +77,24 @@ fn fetch(uri: &str, model: &Path) -> Result<Vec<u8>> {
     Ok(std::fs::read(path)?)
 }
 
-struct Data {
-    buffers: Vec<Vec<u8>>,
+fn picture(image: &image::Image<'_>, data: &Data, file: &Path) -> Result<Vec<u8>> {
+    match image.source() {
+        image::Source::Uri { uri, .. } => fetch(uri, file),
+        image::Source::View { view, .. } => Ok(data.view(&view)?.to_vec()),
+    }
 }
 
-impl Data {
-    fn bytes(&self, buffer: buffer::Buffer<'_>) -> Option<&[u8]> {
-        self.buffers.get(buffer.index()).map(Vec::as_slice)
-    }
-    fn image(&self, image: &image::Image<'_>, file: &Path) -> Result<Vec<u8>> {
-        match image.source() {
-            image::Source::Uri { uri, .. } => fetch(uri, file),
-            image::Source::View { view, .. } => {
-                let bytes = self.bytes(view.buffer()).context("贴图数据缺失")?;
-                let range = view.offset()..view.offset() + view.length();
-                Ok(bytes.get(range).context("贴图数据越界")?.to_vec())
-            }
-        }
-    }
+/// 解析并检查 JSON。整数顶点由 accessor.rs 换算，不当作未知的扩展。
+fn parse(bytes: &[u8]) -> Result<(Document, Option<Vec<u8>>)> {
+    let gltf::Gltf { document, blob } = gltf::Gltf::from_slice_without_validation(bytes)?;
+    let mut json = document.into_json();
+    json.extensions_required
+        .retain(|name| name != "KHR_mesh_quantization");
+    Ok((Document::from_json(json)?, blob))
 }
 
 pub(super) fn open(file: &Path, fps: f64) -> Result<Scene> {
-    let gltf::Gltf { document, blob } = gltf::Gltf::from_slice(&std::fs::read(file)?)?;
-    let mut blob = blob;
+    let (document, mut blob) = parse(&std::fs::read(file)?)?;
     let mut buffers = vec![];
     let mut budget = Budget::new();
     for b in document.buffers() {
@@ -119,16 +118,18 @@ pub(super) fn open(file: &Path, fps: f64) -> Result<Scene> {
     );
     nodes(&document, &mut scene);
     for skin in document.skins() {
-        let reader = skin.reader(|b| data.bytes(b));
-        let inverse = reader.read_inverse_bind_matrices();
-        let mut inverse = inverse.into_iter().flatten();
+        // 规范允许省略，省略时为单位矩阵
+        let inverse = match skin.inverse_bind_matrices() {
+            Some(matrices) => {
+                budget.spend(matrices.count(), size_of::<DMat4>())?;
+                read::<16>(&matrices, &data)?
+            }
+            None => vec![],
+        };
+        let mut inverse = inverse.iter().map(DMat4::from_cols_array);
         let mut joints = vec![];
         for joint in skin.joints() {
-            // 规范允许省略，省略时为单位矩阵
-            let m = inverse
-                .next()
-                .map_or(Mat4::IDENTITY, |m| Mat4::from_cols_array_2d(&m));
-            joints.push((joint.index(), m.as_dmat4()));
+            joints.push((joint.index(), inverse.next().unwrap_or_default()));
         }
         scene.skins.push(Skin { joints });
     }
@@ -155,9 +156,8 @@ pub(super) fn open(file: &Path, fps: f64) -> Result<Scene> {
         }
     }
     for animation in document.animations() {
-        scene
-            .takes
-            .push(take(&animation, &data, &scene.nodes, fps, &mut budget)?);
+        let take = take(&animation, &data, &scene.nodes, fps, &mut budget)?;
+        scene.takes.push(take);
     }
     Ok(scene)
 }
@@ -181,7 +181,7 @@ fn nodes(document: &Document, scene: &mut Scene) {
 fn paint(material: &gltf::Material<'_>, data: &Data, file: &Path) -> Result<Paint> {
     let pbr = material.pbr_metallic_roughness();
     let texture = pbr.base_color_texture();
-    let image = texture.map(|t| data.image(&t.texture().source(), file));
+    let image = texture.map(|t| picture(&t.texture().source(), data, file));
     let name = material.name().map(str::to_owned);
     Ok(Paint {
         name: name.unwrap_or_else(|| format!("material_{}", material.index().unwrap_or(0))),
@@ -192,14 +192,37 @@ fn paint(material: &gltf::Material<'_>, data: &Data, file: &Path) -> Result<Pain
     })
 }
 
+fn vectors(rows: Vec<[f64; 3]>) -> Vec<DVec3> {
+    rows.into_iter().map(DVec3::from_array).collect()
+}
+
+/// 网格的名称和顶点数。
+#[derive(Clone, Copy)]
+struct Shape<'a> {
+    name: &'a str,
+    count: usize,
+}
+
+impl Shape<'_> {
+    /// 每个顶点一行的数据。长度写在文件里，可能对不上，展开之前核对。
+    fn read<const N: usize>(self, accessor: &Accessor<'_>, data: &Data) -> Result<Vec<[f64; N]>> {
+        ensure!(
+            accessor.count() == self.count,
+            "{} 的顶点数据长度不一致",
+            self.name
+        );
+        read(accessor, data)
+    }
+}
+
 /// 一个网格读进来占多少内存。
 fn spread(primitive: &gltf::Primitive<'_>, budget: &mut Budget) -> Result<()> {
     let count = primitive.get(&Semantic::Positions).map_or(0, |a| a.count());
     let sets = primitive
         .attributes()
         .filter(|(s, _)| matches!(s, Semantic::Joints(_)));
-    // 位置、法线、贴图坐标和权重表，每组骨骼四个权重，每个形变再加一份位置和法线
-    let each = 80 + 64 * sets.count() + 48 * primitive.morph_targets().count();
+    // 位置、法线、贴图坐标、权重表和读取时的一份临时数值，每组骨骼四个权重，每个形变再加一份位置和法线
+    let each = 144 + 64 * sets.count() + 48 * primitive.morph_targets().count();
     budget.spend(count, each)?;
     budget.spend(primitive.indices().map_or(count, |a| a.count()), 16)
 }
@@ -219,16 +242,16 @@ fn part(
         return Ok(None);
     }
     let name = mesh.name().unwrap_or("网格");
-    let reader = primitive.reader(|b| data.bytes(b));
-    let vectors = |v: [f32; 3]| Vec3::from(v).as_dvec3();
-    let positions: Vec<_> = reader
-        .read_positions()
-        .with_context(|| format!("{name} 没有顶点，或使用了不支持的压缩"))?
-        .map(vectors)
-        .collect();
+    let positions = primitive.get(&Semantic::Positions);
+    let positions = positions.with_context(|| format!("{name} 没有顶点"))?;
+    let positions = vectors(read(&positions, data)?);
     let count = positions.len();
-    let index: Vec<u32> = match reader.read_indices() {
-        Some(indices) => indices.into_u32().collect(),
+    let shape = Shape { name, count };
+    let index: Vec<u32> = match primitive.indices() {
+        Some(indices) => {
+            let indices = read::<1>(&indices, data)?;
+            indices.into_iter().map(|[i]| i as u32).collect()
+        }
         None => (0..u32::try_from(count)?).collect(),
     };
     ensure!(
@@ -254,37 +277,33 @@ fn part(
             .collect(),
         _ => index.as_chunks::<3>().0.to_vec(),
     };
-    // 各项数据的长度写在文件里，可能对不上
-    let same = |found: usize| -> Result<()> {
-        ensure!(found == count, "{name} 的顶点数据长度不一致");
-        Ok(())
-    };
-    let normals: Vec<DVec3> = match reader.read_normals() {
-        Some(normals) => normals.map(vectors).collect(),
+    let normals = match primitive.get(&Semantic::Normals) {
+        Some(normals) => vectors(shape.read(&normals, data)?),
         None => smooth(&positions, &faces),
     };
-    let uv: Vec<[f32; 2]> = match reader.read_tex_coords(0) {
-        Some(uv) => uv.into_f32().collect(),
+    let uv: Vec<[f32; 2]> = match primitive.get(&Semantic::TexCoords(0)) {
+        Some(uv) => {
+            let uv = shape.read::<2>(&uv, data)?;
+            uv.into_iter().map(|p| p.map(|v| v as f32)).collect()
+        }
         None => vec![[0.; 2]; count],
     };
-    same(normals.len())?;
-    same(uv.len())?;
     let mut weights: Vec<Vec<(usize, f64)>> = vec![vec![]; count];
     let skin = node.skin().map(|s| s.index());
     // 每组四个，有的文件用第二组存放第五根以后的骨骼
     for set in 0.. {
-        let (Some(joints), Some(values)) = (reader.read_joints(set), reader.read_weights(set))
-        else {
+        let (Some(joints), Some(values)) = (
+            primitive.get(&Semantic::Joints(set)),
+            primitive.get(&Semantic::Weights(set)),
+        ) else {
             break;
         };
-        for ((links, joints), values) in weights
-            .iter_mut()
-            .zip(joints.into_u16())
-            .zip(values.into_f32())
-        {
+        let joints = shape.read::<4>(&joints, data)?;
+        let values = shape.read::<4>(&values, data)?;
+        for ((links, joints), values) in weights.iter_mut().zip(joints).zip(values) {
             for (joint, value) in joints.into_iter().zip(values) {
                 if value > 0. {
-                    links.push((usize::from(joint), f64::from(value)));
+                    links.push((joint as usize, value));
                 }
             }
         }
@@ -296,22 +315,20 @@ fn part(
         .and_then(|v| serde_json::from_value(v["targetNames"].clone()).ok())
         .unwrap_or_default();
     let mut shapes = vec![];
-    for (i, (offsets, turns, _)) in reader.read_morph_targets().enumerate() {
-        let list = |v: Option<gltf::accessor::Iter<'_, [f32; 3]>>| -> Result<Vec<DVec3>> {
-            let Some(v) = v else {
-                return Ok(vec![DVec3::ZERO; count]);
-            };
-            let v: Vec<_> = v.map(vectors).collect();
-            same(v.len())?;
-            Ok(v)
+    for (i, target) in primitive.morph_targets().enumerate() {
+        let list = |moves: Option<Accessor<'_>>| -> Result<Vec<DVec3>> {
+            Ok(match moves {
+                Some(moves) => vectors(shape.read(&moves, data)?),
+                None => vec![DVec3::ZERO; count],
+            })
         };
         shapes.push(Offsets {
             name: labels
                 .get(i)
                 .cloned()
                 .unwrap_or_else(|| format!("shape_{i}")),
-            positions: list(offsets)?,
-            normals: list(turns)?,
+            positions: list(target.positions())?,
+            normals: list(target.normals())?,
         });
     }
     let paint = primitive.material().index().unwrap_or_else(|| {
@@ -355,15 +372,15 @@ pub(super) fn smooth(positions: &[DVec3], faces: &[[u32; 3]]) -> Vec<DVec3> {
 }
 
 /// 取样点左侧的关键帧和两帧之间的比例。
-fn bracket(times: &[f32], at: f64) -> (usize, f64) {
-    let next = times.partition_point(|&t| f64::from(t) <= at);
+fn bracket(times: &[f64], at: f64) -> (usize, f64) {
+    let next = times.partition_point(|&t| t <= at);
     if next == 0 {
         return (0, 0.);
     }
     if next == times.len() {
         return (times.len() - 1, 0.);
     }
-    let (a, b) = (f64::from(times[next - 1]), f64::from(times[next]));
+    let (a, b) = (times[next - 1], times[next]);
     (next - 1, (at - a) / (b - a))
 }
 
@@ -380,7 +397,7 @@ fn spline(t: f64, span: f64) -> [f64; 4] {
 
 struct Curve<T> {
     node: usize,
-    times: Vec<f32>,
+    times: Vec<f64>,
     values: Vec<T>,
     mode: Interpolation,
 }
@@ -397,7 +414,7 @@ impl<T: Copy> Curve<T> {
             // 样条的每个关键帧存三个值：入切线、值、出切线
             Interpolation::CubicSpline if t > 0. => {
                 let v = |k: usize, part: usize| self.values[k * 3 + part];
-                let span = f64::from(self.times[i + 1]) - f64::from(self.times[i]);
+                let span = self.times[i + 1] - self.times[i];
                 blend(
                     [v(i, 1), v(i, 2), v(i + 1, 1), v(i + 1, 0)],
                     spline(t, span),
@@ -410,6 +427,11 @@ impl<T: Copy> Curve<T> {
     }
 }
 
+fn title(animation: &gltf::Animation<'_>) -> String {
+    let name = animation.name().map(str::to_owned);
+    name.unwrap_or_else(|| format!("clip_{}", animation.index()))
+}
+
 fn take(
     animation: &gltf::Animation<'_>,
     data: &Data,
@@ -420,76 +442,64 @@ fn take(
     let mut moves = vec![];
     let mut turns = vec![];
     let mut scales = vec![];
-    let mut end = 0f32;
+    let mut seconds = 0f64;
     // 取样之后就释放，每段动画单独计算
     let mut keys = Budget::new();
     for channel in animation.channels() {
-        keys.spend(channel.sampler().input().count(), 4)?;
-        keys.spend(channel.sampler().output().count(), 32)?;
+        keys.spend(channel.sampler().input().count(), 16)?;
+        keys.spend(channel.sampler().output().count(), 64)?;
     }
     for channel in animation.channels() {
         let node = channel.target().node().index();
-        let reader = channel.reader(|b| data.bytes(b));
-        let times: Vec<f32> = reader.read_inputs().context("动画缺少时间")?.collect();
-        let mode = channel.sampler().interpolation();
+        let (sampler, property) = (channel.sampler(), channel.target().property());
+        let times = read::<1>(&sampler.input(), data)?;
+        let times: Vec<f64> = times.into_iter().map(|[t]| t).collect();
+        let mode = sampler.interpolation();
         let Some(&last) = times.last() else { continue };
         ensure!(
             times.is_sorted() && last.is_finite() && last < 3600.,
             "动画的时间无效"
         );
-        end = end.max(last);
-        let size = times.len()
-            * if mode == Interpolation::CubicSpline {
-                3
-            } else {
-                1
-            };
-        let vectors = |v: Vec<[f32; 3]>| -> Result<Vec<DVec3>> {
-            ensure!(v.len() >= size, "动画缺少数值");
-            Ok(v.into_iter().map(|v| Vec3::from(v).as_dvec3()).collect())
+        seconds = seconds.max(last);
+        // 表情权重不属于骨骼动作
+        if property == Property::MorphTargetWeights {
+            continue;
+        }
+        let cubic = mode == Interpolation::CubicSpline;
+        let size = times.len() * if cubic { 3 } else { 1 };
+        let output = sampler.output();
+        ensure!(output.count() >= size, "动画缺少数值");
+        if property == Property::Rotation {
+            let values = read::<4>(&output, data)?;
+            turns.push(Curve {
+                node,
+                times,
+                values: values.into_iter().map(DQuat::from_array).collect(),
+                mode,
+            });
+            continue;
+        }
+        let curve = Curve {
+            node,
+            times,
+            values: vectors(read(&output, data)?),
+            mode,
         };
-        match reader.read_outputs().context("动画缺少数值")? {
-            ReadOutputs::Translations(v) => moves.push(Curve {
-                node,
-                times,
-                values: vectors(v.collect())?,
-                mode,
-            }),
-            ReadOutputs::Scales(v) => scales.push(Curve {
-                node,
-                times,
-                values: vectors(v.collect())?,
-                mode,
-            }),
-            ReadOutputs::Rotations(v) => {
-                let values: Vec<_> = v
-                    .into_f32()
-                    .map(|q| Quat::from_array(q).as_dquat())
-                    .collect();
-                ensure!(values.len() >= size, "动画缺少数值");
-                turns.push(Curve {
-                    node,
-                    times,
-                    values,
-                    mode,
-                });
-            }
-            // 表情权重不属于骨骼动作
-            ReadOutputs::MorphTargetWeights(_) => {}
+        match property {
+            Property::Scale => scales.push(curve),
+            _ => moves.push(curve),
         }
     }
     let rest: Vec<_> = nodes
         .iter()
         .map(|n| n.local.to_scale_rotation_translation())
         .collect();
-    let name = animation.name().map(str::to_owned);
-    let name = name.unwrap_or_else(|| format!("clip_{}", animation.index()));
+    let name = title(animation);
     if moves.is_empty() && turns.is_empty() && scales.is_empty() {
         bail!("动画 {name} 没有节点的动作");
     }
     let mix = |a: DVec3, b: DVec3, t: f64| a.lerp(b, t);
     let sum = |v: [DVec3; 4], k: [f64; 4]| v.iter().zip(k).map(|(v, k)| *v * k).sum();
-    let seconds = f64::from(end);
     let poses = budget
         .samples(seconds, fps, nodes.len())?
         .map(|time| {

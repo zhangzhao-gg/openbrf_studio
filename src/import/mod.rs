@@ -4,6 +4,7 @@
  * [POS]: 外来模型的读取入口，写入由 transfer 负责
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
+mod accessor;
 mod fbx;
 mod gltf;
 mod model;

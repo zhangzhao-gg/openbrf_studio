@@ -97,14 +97,13 @@ BRF 文件名不唯一	Several BRFs have this file name
 蒙皮引用了缺失的骨骼	The skin refers to a missing bone
 内嵌数据不是 base64	Embedded data is not base64
 模型所在目录里没有它引用的文件 {name}	The file {name} used by the model is not in its folder
-贴图数据缺失	Texture data is missing
-贴图数据越界	Texture data is out of range
+glTF 数据越界	The glTF data is out of range
+glTF 数据的分量数不对	The glTF data has the wrong number of components
 GLB 缺少数据块	The GLB has no data chunk
 glTF 数据不完整	The glTF data is incomplete
 网格	mesh
-{name} 没有顶点，或使用了不支持的压缩	{name} has no vertices or uses an unsupported compression
+{name} 没有顶点	{name} has no vertices
 {name} 的三角面指向不存在的顶点	Triangles of {name} point to missing vertices
-动画缺少时间	The animation has no times
 动画的时间无效	The animation has invalid times
 动画缺少数值	The animation has no values
 动画 {name} 没有节点的动作	Animation {name} moves no node
@@ -501,7 +500,7 @@ pack.json 格式不对	pack.json has the wrong format
 不认识的内容包版本 {}	Unknown pack version {}
 请选择内容	Choose the content
 数据块过长	A block of data is too long
-{name} 的顶点数据长度不一致	The vertex data of {name} has different lengths
+{} 的顶点数据长度不一致	The vertex data of {} has different lengths
 这个内容包已经做好，请重新做一个	This pack is finished, make a new one
 来源没有 {file}	The source has no {file}
 来源的编译表与索引不一致	The compiled tables of the source do not match its index

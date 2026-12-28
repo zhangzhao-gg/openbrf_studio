@@ -19,7 +19,7 @@ texpresso = "2"
 png = "0.18"
 glam = "0.34"
 # 外来模型：glTF 只用核心解析，贴图由本项目解码。ufbx 是单个 C 文件，读取各版本 FBX
-gltf = { version = "1.4", default-features = false, features = ["extras", "names", "utils"] }
+gltf = { version = "1.4", default-features = false, features = ["extras", "names"] }
 ufbx = "0.11"
 pollster = { version = "1", optional = true }
 log = { version = "0.4", optional = true, features = ["std"] }
