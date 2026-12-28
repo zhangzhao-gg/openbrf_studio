@@ -46,6 +46,8 @@ fn request(file: &Path, name: &str, settings: &Value) -> Request {
 /// 导入后的模型：每个三角面顶点的静止位置和权重，与骨架、动画。
 struct Rig {
     corners: Vec<(DVec3, Vec<(usize, f64)>)>,
+    /// 每个三角面角的法线和贴图坐标。
+    looks: Vec<(DVec3, [f64; 2])>,
     bones: Vec<(i32, DMat3, DVec3)>,
 }
 
@@ -61,7 +63,7 @@ impl Rig {
             let axes = DMat3::from_cols_slice(&b.axes.map(f64::from));
             (b.parent, axes, DVec3::from_array(b.position.map(f64::from)))
         });
-        let mut corners = vec![];
+        let (mut corners, mut looks) = (vec![], vec![]);
         for (id, mesh) in c.meshes.iter().enumerate() {
             let own = mesh.record.name.split('.').next() == Some(name);
             if !own {
@@ -71,6 +73,9 @@ impl Rig {
             for &i in &geo.indices {
                 let i = i as usize;
                 let point = std::array::from_fn(|k| f64::from(geo.positions[i * 3 + k]));
+                let normal = std::array::from_fn(|k| f64::from(geo.normals[i * 3 + k]));
+                let uv = std::array::from_fn(|k| f64::from(geo.uv[i * 2 + k]));
+                looks.push((DVec3::from_array(normal), uv));
                 let links = (i * 4..i * 4 + 4)
                     .map(|k| (usize::from(geo.joints[k]), f64::from(geo.weights[k])));
                 corners.push((
@@ -81,8 +86,25 @@ impl Rig {
         }
         Self {
             corners,
+            looks,
             bones: bones.collect(),
         }
+    }
+
+    /// 贴图坐标和法线的统计，与 reference/gltf.py 的 moments 相同。
+    fn moments(&self, center: DVec3) -> Vec<f64> {
+        let mut sums = [0.; 17];
+        for ((point, _), (normal, [u, v])) in self.corners.iter().zip(&self.looks) {
+            let place = (*point - center) / HEIGHT;
+            let mut row = vec![*u, *v, u * u, v * v, u * v];
+            for part in [place * *u, place * *v, *normal, *normal * place] {
+                row.extend(part.to_array());
+            }
+            for (sum, value) in sums.iter_mut().zip(row) {
+                *sum += value;
+            }
+        }
+        sums.map(|sum| sum / self.corners.len() as f64).to_vec()
     }
 
     /// 每根骨骼在模型空间的朝向和位置。turns 为空时是静止姿势。
@@ -150,24 +172,49 @@ fn bones(c: &Catalog, name: &str) -> Vec<String> {
     names.collect()
 }
 
+/// 独立计算的参照值，见 reference/gltf.py。
+fn facts(name: &str) -> Value {
+    let all: Value = serde_json::from_str(include_str!("facts/models.json")).unwrap();
+    all[name].clone()
+}
+
 fn same_as_the_source(name: &str, race: bool) {
     let Some(file) = model(&format!("{name}.glb")) else {
         return;
     };
-    let facts: Value = serde_json::from_str(include_str!("facts/models.json")).unwrap();
-    let facts = &facts[name];
-    let settings = json!({"options": {"height": HEIGHT, "reduce": true}, "race": race});
+    compare(&file, &facts(name), &json!({"reduce": true}), race, 0.);
+}
+
+/// 贴图坐标和法线。没有法线的模型由导入时补上，参照值里是 0。
+fn same_corners(name: &str, rig: &Rig, center: DVec3, want: &Value, rough: f64) {
+    let want: Vec<f64> = serde_json::from_value(want.clone()).unwrap();
+    let plain = want[11..].iter().all(|v| *v == 0.);
+    let count = if plain { 11 } else { want.len() };
+    let found = rig.moments(center);
+    for (i, (found, want)) in found.iter().zip(&want).take(count).enumerate() {
+        assert!(
+            (found - want).abs() < 1e-3 + rough,
+            "{name} 第 {i} 项贴图坐标或法线：{found:.5} 应为 {want:.5}"
+        );
+    }
+}
+
+/// 导入一个文件，和参照值逐项比较。`rough` 是文件本身比参照的模型粗糙多少，单位米。
+fn compare(file: &Path, facts: &Value, options: &Value, race: bool, rough: f64) -> Value {
+    let name = &file.file_stem().unwrap().to_string_lossy().into_owned();
+    let mut settings = json!({"options": options, "race": race});
+    settings["options"]["height"] = json!(HEIGHT);
     // 登记成种族时骨骼要重新编号，动作不能变
     let dir = if race {
         let Some(dir) = writable("gekokujo") else {
-            return;
+            return Value::Null;
         };
         dir
     } else {
         empty().0
     };
     let c = Catalog::open(dir.path(), None).unwrap();
-    let plan = json!(apply(&c, &request(&file, "it", &settings)).unwrap());
+    let plan = json!(apply(&c, &request(file, "it", &settings)).unwrap());
     let c = Catalog::open(dir.path(), None).unwrap();
     let rig = Rig::open(&c, "it");
     assert_eq!(
@@ -179,7 +226,7 @@ fn same_as_the_source(name: &str, race: bool) {
     let near = |what: &str, actual: f64, want: &Value, slack: f64| {
         let want = want.as_f64().unwrap() * HEIGHT;
         assert!(
-            (actual - want).abs() <= slack,
+            (actual - want).abs() <= slack + rough,
             "{name} {what}：{actual:.4} 应为 {want:.4}，允许 {slack:.4}"
         );
     };
@@ -189,6 +236,7 @@ fn same_as_the_source(name: &str, race: bool) {
         "{name} 高度 {}",
         rest.4 - rest.3
     );
+    same_corners(name, &rig, rest.2, &facts["corners"], rough);
 
     let report = &plan["report"]["clips"];
     for (number, (clip, want)) in facts["clips"].as_object().unwrap().iter().enumerate() {
@@ -204,6 +252,7 @@ fn same_as_the_source(name: &str, race: bool) {
             let wanted = clip
                 .to_lowercase()
                 .replace(|x: char| !x.is_ascii_alphanumeric(), "_");
+            let wanted = wanted.trim_start_matches('_');
             a.record.name == format!("it_{wanted}")
                 || clip == "0" && a.record.name.starts_with("it_")
         });
@@ -238,6 +287,33 @@ fn same_as_the_source(name: &str, race: bool) {
             near(&what("最高点"), now.4 - rest.3, &row[7], slack);
         }
     }
+    let shapes = plan["report"]["shapes"].as_array().unwrap();
+    for (i, shape) in shapes.iter().enumerate() {
+        let far = displacement(&c, i as u32 + 1);
+        let want = facts["shapes"][shape.as_str().unwrap()].as_f64().unwrap() * HEIGHT;
+        assert!(
+            (far - want).abs() < want * 0.01,
+            "{name} 形变 {shape} 平均移动 {far:.6}，应为 {want:.6}"
+        );
+    }
+    plan
+}
+
+/// 一种形变让三角面角平均移动多远。
+fn displacement(c: &Catalog, frame: u32) -> f64 {
+    let (mut total, mut count) = (0., 0);
+    for (id, mesh) in c.meshes.iter().enumerate() {
+        if mesh.record.morphs == 0 {
+            continue;
+        }
+        let (still, moved) = (c.geometry(id).unwrap(), c.frame(id, frame).unwrap());
+        for &i in &still.indices {
+            let at = |v: &[f32]| glam::Vec3::from_slice(&v[i as usize * 3..]);
+            total += f64::from(at(&still.positions).distance(at(&moved.positions)));
+            count += 1;
+        }
+    }
+    total / f64::from(count)
 }
 
 macro_rules! models {
@@ -1086,46 +1162,59 @@ fn names_from_the_model_cannot_escape_into_scripts() {
     assert!(!bodies.contains("<evil/>"), "{bodies}");
 }
 
+/// 每张底色贴图缩到 4×4 的平均颜色。
+fn colours(c: &Catalog) -> Vec<Vec<f64>> {
+    let mut out = vec![];
+    for (id, _) in c.meshes.iter().enumerate() {
+        for map in c.trace(id).unwrap().materials.iter().flat_map(|m| &m.maps) {
+            if map.file.is_none() {
+                continue;
+            }
+            let data = c.texture(id, map.name).unwrap();
+            let side =
+                |at: usize| u32::from_le_bytes(data[at..at + 4].try_into().unwrap()) as usize;
+            let (width, height) = (side(0), side(4));
+            let mut sums = [0u64; 48];
+            for (i, pixel) in data[8..].as_chunks::<4>().0.iter().enumerate() {
+                let cell = i / width * 4 / height * 4 + i % width * 4 / width;
+                for k in 0..3 {
+                    sums[cell * 3 + k] += u64::from(pixel[k]);
+                }
+            }
+            let each = (width * height / 16) as f64;
+            out.push(sums.iter().map(|s| *s as f64 / each).collect());
+        }
+    }
+    out
+}
+
+fn close(found: &[f64], want: &Value) -> bool {
+    let want = want.as_array().unwrap().iter();
+    want.zip(found)
+        .all(|(want, found)| (want.as_f64().unwrap() - found).abs() < 4.)
+}
+
 /// PNG 和 JPEG 贴图转成 DDS 后颜色不变，参照值由 Pillow 算出。
 #[test]
 fn textures_keep_their_colours() {
-    let facts: Value = serde_json::from_str(include_str!("facts/models.json")).unwrap();
     for name in ["Fox", "CesiumMan", "Soldier"] {
         let Some(file) = model(&format!("{name}.glb")) else {
             return;
         };
         let (dir, c) = empty();
-        apply(&c, &request(&file, "it", &json!({}))).unwrap();
+        let settings = json!({"options": {"reduce": true}});
+        apply(&c, &request(&file, "it", &settings)).unwrap();
         let c = Catalog::open(dir.path(), None).unwrap();
-        let wanted = facts[name]["pictures"].as_object().unwrap();
+        let facts = facts(name);
+        let wanted = facts["pictures"].as_object().unwrap();
         assert!(!wanted.is_empty());
-        let mut found = 0;
-        for (id, _) in c.meshes.iter().enumerate() {
-            for map in c.trace(id).unwrap().materials.iter().flat_map(|m| &m.maps) {
-                if map.file.is_none() {
-                    continue;
-                }
-                let data = c.texture(id, map.name).unwrap();
-                let side =
-                    |at: usize| u32::from_le_bytes(data[at..at + 4].try_into().unwrap()) as usize;
-                let (width, height) = (side(0), side(4));
-                let mut sums = [0u64; 48];
-                for (i, pixel) in data[8..].as_chunks::<4>().0.iter().enumerate() {
-                    let cell = i / width * 4 / height * 4 + i % width * 4 / width;
-                    for k in 0..3 {
-                        sums[cell * 3 + k] += u64::from(pixel[k]);
-                    }
-                }
-                let each = (width * height / 16) as f64;
-                let close = wanted.values().any(|want| {
-                    let want = want.as_array().unwrap().iter();
-                    want.zip(sums)
-                        .all(|(w, s)| (w.as_f64().unwrap() - s as f64 / each).abs() < 4.)
-                });
-                assert!(close, "{name} 的贴图 {} 颜色不对", map.name);
-                found += 1;
-            }
+        let found = colours(&c);
+        assert!(!found.is_empty(), "{name} 没有带上贴图");
+        for found in found {
+            assert!(
+                wanted.values().any(|want| close(&found, want)),
+                "{name} 的贴图颜色不对：{found:?}"
+            );
         }
-        assert!(found > 0, "{name} 没有带上贴图");
     }
 }

@@ -8,3 +8,7 @@ Soldier.glb	mrdoob/three.js	9f75186752b0f456519e854f49f326e368bfa956	examples/mo
 Xbot.glb	mrdoob/three.js	9f75186752b0f456519e854f49f326e368bfa956	examples/models/gltf/Xbot.glb	3805d73e7c9cecef16f69dd0b0f1ce649f69c653	Mixamo
 SambaDancing.fbx	mrdoob/three.js	9f75186752b0f456519e854f49f326e368bfa956	examples/models/fbx/Samba%20Dancing.fbx	2e070813defad38b2fd7aac7ba6d17b79b6b0657	Mixamo
 mixamo.fbx	mrdoob/three.js	9f75186752b0f456519e854f49f326e368bfa956	examples/models/fbx/mixamo.fbx	41653ea6128b420973cdff805bb960a7515158ac	Mixamo
+Bee.glb	BabylonJS/Assets	eafc904b799f9970beca761ae6df34494786f532	meshes/Bee.glb	30c7c93a3f3e078f3425a64da276fbb45c315bb5	CC-BY-4.0
+shark.glb	BabylonJS/Assets	eafc904b799f9970beca761ae6df34494786f532	meshes/shark.glb	fe7b0358fdd05caa7422bb2af2d3f0474fe62bd2	CC-BY-4.0
+YetiSmall.glb	BabylonJS/Assets	eafc904b799f9970beca761ae6df34494786f532	meshes/YetiSmall.glb	a134d76560d213df74e0c8d69e80bb0beb587189	CC-BY-4.0
+steampunk_camera.glb	mrdoob/three.js	cc8517e9738b8bda0cf9601220c1424687698505	examples/models/gltf/steampunk_camera.glb	7ec1293422f1f9318b0e48bbd2163bed7b16310c	CC-BY-4.0，lumoize

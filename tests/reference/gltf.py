@@ -2,11 +2,12 @@
 """独立计算 GLB 模型每段动画的蒙皮结果。
 
 [INPUT]: 模型目录，例如 gltf.py .local/models
-[OUTPUT]: tests/facts/models.json，每段动画在几个时刻的表面积、散布、重心和高低范围，以及贴图的平均颜色
+[OUTPUT]: tests/facts/models.json，每段动画在几个时刻的表面积、散布、重心和高低范围，贴图坐标和法线的统计，形变的大小，以及贴图的平均颜色
 [POS]: 与 Rust 实现无关的参照。按 glTF 2.0 规范用 numpy 计算，不读取导入结果
 [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 
 数值都除以初始姿势的高度，与导入时选择的大小无关。面积和重心按三角形计算，与顶点的拆分和顺序无关。
+用 Draco 压缩的模型只用来核对提示，这里跳过。
 """
 
 import functools
@@ -25,6 +26,9 @@ PARTS = {5120: "i1", 5121: "u1", 5122: "<i2", 5123: "<u2", 5125: "<u4", 5126: "<
 WIDTHS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 # glTF 是 Y 轴向上、面朝 Z 轴，战团是 Z 轴向上、面朝 Y 轴
 AXES = np.array([[-1, 0, 0], [0, 0, 1], [0, 1, 0]], float)
+SPECULAR = "KHR_materials_pbrSpecularGlossiness"
+# 核对贴图变换用的参数，测试把它写进 CesiumMan 的材质
+MOVED = {"offset": [0.1, -0.3], "rotation": 0.7, "scale": [0.5, 2.0]}
 
 
 class Model:
@@ -45,7 +49,8 @@ class Model:
         step = view.get("byteStride", kind.itemsize * width)
         rows = [np.frombuffer(self.bin, kind, width, start + i * step) for i in range(a["count"])]
         out = np.array(rows, float)
-        return out / np.iinfo(kind).max if a.get("normalized") else out
+        # 有符号整数的负数一侧多一个值，规范规定按 -1 算
+        return np.maximum(out / np.iinfo(kind).max, -1) if a.get("normalized") else out
 
     def rest(self):
         out = []
@@ -125,6 +130,66 @@ class Model:
         return np.concatenate(out)
 
 
+    def base(self, material):
+        """底色贴图的引用和底色系数。带旧式材质扩展时以扩展为准。"""
+        old = material.get("extensions", {}).get(SPECULAR)
+        if old is not None:
+            return old.get("diffuseTexture"), old.get("diffuseFactor", [1] * 4)
+        own = material.get("pbrMetallicRoughness", {})
+        return own.get("baseColorTexture"), own.get("baseColorFactor", [1] * 4)
+
+    def corners(self):
+        """绑定姿势下每个三角面角的位置、法线和底色贴图坐标，没有的为 0。"""
+        world, out = self.world(self.rest()), []
+        for i, node in enumerate(self.nodes):
+            if "mesh" not in node:
+                continue
+            for p in self.json["meshes"][node["mesh"]]["primitives"]:
+                points = self.array(p["attributes"]["POSITION"])
+                turn = self.bound(i, world)
+                if "skin" in node:
+                    skin = self.json["skins"][node["skin"]]
+                    inverse = self.array(skin["inverseBindMatrices"]).reshape(-1, 4, 4).transpose(0, 2, 1)
+                    top = min(range(len(inverse)), key=lambda k: self.depth(skin["joints"][k]))
+                    turn = world[skin["joints"][top]] @ inverse[top]
+                placed = (np.c_[points, np.ones(len(points))] @ turn.T)[:, :3] @ AXES.T
+                normals = np.zeros_like(placed)
+                if "NORMAL" in p["attributes"]:
+                    normals = self.array(p["attributes"]["NORMAL"]) @ np.linalg.inv(turn[:3, :3]) @ AXES.T
+                    normals /= np.linalg.norm(normals, axis=1, keepdims=True)
+                material = self.json["materials"][p["material"]] if "material" in p else {}
+                info = self.base(material)[0] or {}
+                change = info.get("extensions", {}).get("KHR_texture_transform", {})
+                channel = f"TEXCOORD_{change.get('texCoord', info.get('texCoord', 0))}"
+                uv = np.zeros((len(points), 2))
+                if channel in p["attributes"]:
+                    uv = moved(self.array(p["attributes"][channel]), change)
+                order = self.array(p["indices"])[:, 0].astype(int) if "indices" in p else np.arange(len(points))
+                out.append(np.c_[placed, normals, uv][order])
+        return np.concatenate(out)
+
+    def shapes(self):
+        """每种形变让三角面角平均移动多远。"""
+        world, total, count = self.world(self.rest()), {}, 0
+        for i, node in enumerate(self.nodes):
+            mesh = self.json["meshes"][node["mesh"]] if "mesh" in node else {"primitives": []}
+            for p in (p for p in mesh["primitives"] if "targets" in p):
+                order = self.array(p["indices"])[:, 0].astype(int)
+                count += len(order)
+                for name, target in zip(mesh["extras"]["targetNames"], p["targets"]):
+                    far = np.linalg.norm(self.array(target["POSITION"]) @ self.bound(i, world)[:3, :3].T, axis=1)
+                    total[name] = total.get(name, 0) + far[order].sum()
+        return {name: value / count for name, value in total.items()}
+
+
+def moved(uv, change):
+    """KHR_texture_transform，矩阵的写法与 Khronos 的 glTF-Sample-Renderer 相同。"""
+    (x, y), (w, h), angle = change.get("offset", [0, 0]), change.get("scale", [1, 1]), change.get("rotation", 0)
+    c, s = np.cos(angle), np.sin(angle)
+    matrix = np.array([[1, 0, x], [0, 1, y], [0, 0, 1]]) @ np.array([[c, s, 0], [-s, c, 0], [0, 0, 1]]) @ np.diag([w, h, 1])
+    return (np.c_[uv, np.ones(len(uv))] @ matrix.T)[:, :2]
+
+
 def compose(t, r, s):
     x, y, z, w = np.array(r, float) / np.linalg.norm(r)
     turn = np.array([
@@ -163,26 +228,38 @@ def sample(times, values, time, path, how):
     return (np.sin((1 - t) * angle) * a + np.sin(t * angle) * b) / np.sin(angle)
 
 
+def cells(model, number, factor=(1, 1, 1)):
+    """一张图片乘上线性的底色系数，缩到 4×4 的平均颜色。"""
+    view = model.json["bufferViews"][model.json["images"][number]["bufferView"]]
+    start = view.get("byteOffset", 0)
+    with Image.open(io.BytesIO(model.bin[start : start + view["byteLength"]])) as picture:
+        colour = np.asarray(picture.convert("RGB"), float) / 255
+    # 底色系数是线性值，贴图按 sRGB 保存
+    linear = np.where(colour <= 0.04045, colour / 12.92, ((colour + 0.055) / 1.055) ** 2.4) * np.array(factor)
+    colour = np.where(linear <= 0.0031308, linear * 12.92, 1.055 * linear ** (1 / 2.4) - 0.055) * 255
+    height, width = (n // 4 * 4 for n in colour.shape[:2])
+    means = colour[:height, :width].reshape(4, height // 4, 4, width // 4, 3).mean(axis=(1, 3))
+    return means.round().astype(int).reshape(-1).tolist()
+
+
 def pictures(model):
-    """每张底色贴图缩到 4×4 的平均颜色，按材质列出。"""
+    """每张底色贴图的平均颜色，按材质列出。"""
     out = {}
-    for m in model.json.get("materials", []):
-        used = m.get("pbrMetallicRoughness", {}).get("baseColorTexture")
-        if not used:
-            continue
-        image = model.json["images"][model.json["textures"][used["index"]]["source"]]
-        view = model.json["bufferViews"][image["bufferView"]]
-        start = view.get("byteOffset", 0)
-        with Image.open(io.BytesIO(model.bin[start : start + view["byteLength"]])) as picture:
-            colour = np.asarray(picture.convert("RGB"), float) / 255
-        # 底色系数是线性值，贴图按 sRGB 保存
-        factor = np.array(m["pbrMetallicRoughness"].get("baseColorFactor", [1] * 4)[:3])
-        linear = np.where(colour <= 0.04045, colour / 12.92, ((colour + 0.055) / 1.055) ** 2.4) * factor
-        colour = np.where(linear <= 0.0031308, linear * 12.92, 1.055 * linear ** (1 / 2.4) - 0.055) * 255
-        height, width = (n // 4 * 4 for n in colour.shape[:2])
-        cells = colour[:height, :width].reshape(4, height // 4, 4, width // 4, 3).mean(axis=(1, 3))
-        out[m["name"]] = cells.round().astype(int).reshape(-1).tolist()
+    for number, m in enumerate(model.json.get("materials", [])):
+        used, factor = model.base(m)
+        source = used and model.json["textures"][used["index"]].get("source")
+        if source is not None:
+            out[m.get("name", f"material_{number}")] = cells(model, source, factor[:3])
     return out
+
+
+def moments(model, center, height):
+    """贴图坐标和法线的平均值，以及它们与位置的乘积的平均值，坐标或法线对错了顶点也看得出来。"""
+    rows = model.corners()
+    place, normals, uv = (rows[:, :3] - center) / height, rows[:, 3:6], rows[:, 6:]
+    listed = [*uv.T, *(uv**2).T, uv[:, 0] * uv[:, 1], *(uv[:, :1] * place).T, *(uv[:, 1:] * place).T]
+    listed += [*normals.T, *(normals * place).T]
+    return [round(float(v.mean()), 5) for v in listed]
 
 
 def summary(faces):
@@ -211,13 +288,31 @@ def facts(path):
             rows.append([frame, *(round(float(v), 5) for v in row)])
         out["clips"][animation.get("name", str(number))] = {"frames": frames, "poses": rows}
     out["rest"] = {k: round(float(v), 5) for k, v in out["rest"].items()}
+    out["corners"] = moments(model, center, height)
+    out["shapes"] = {k: round(float(v) / height, 7) for k, v in model.shapes().items()}
+    if path.stem == "CesiumMan":
+        info = model.base(model.json["materials"][0])[0]
+        info["extensions"] = {"KHR_texture_transform": MOVED}
+        out["moved"] = {**MOVED, "corners": moments(model, center, height)}
+    webp = [i for i, m in enumerate(model.json.get("images", [])) if m.get("mimeType") == "image/webp"]
+    if webp:
+        out["webp"] = [cells(model, i) for i in webp]
     return out
+
+
+def readable(path):
+    data = path.read_bytes()
+    length = struct.unpack_from("<I", data, 12)[0]
+    return "KHR_draco_mesh_compression" not in json.loads(data[20 : 20 + length]).get("extensionsRequired", [])
 
 
 def main():
     folder = Path(sys.argv[1])
     target = Path(__file__).parent.parent / "facts/models.json"
-    result = {p.stem: facts(p) for p in sorted(folder.glob("*.glb"))}
+    # 规范里的例子：只用图片左下角的四分之一，顺时针转 90 度
+    example = moved(np.array([[0, 0], [1, 0], [0, 1], [1, 1]]), {"offset": [0, 1], "rotation": np.pi / 2, "scale": [0.5, 0.5]})
+    assert np.allclose(example, [[0, 1], [0, 0.5], [0.5, 1], [0.5, 0.5]]), example
+    result = {p.stem: facts(p) for p in sorted(folder.glob("*.glb")) if readable(p)}
     text = json.dumps(result, ensure_ascii=False, indent=1)
     # 一行一个时刻
     text = re.sub(r"\[\s*([-\d.,\s]+?)\s*\]", lambda m: "[" + re.sub(r"\s+", " ", m[1]) + "]", text)

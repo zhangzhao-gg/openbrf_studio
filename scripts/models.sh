@@ -4,7 +4,7 @@
 # [POS]: 外来骨架导入测试的数据来源
 # [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 #
-# 用法 scripts/models.sh [文件名…]，不带参数时下载全部（约 16 MB）。
+# 用法 scripts/models.sh [文件名…]，不带参数时下载全部（约 53 MB）。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=${MODELS_DIR:-.local/models}
