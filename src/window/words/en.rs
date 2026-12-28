@@ -112,7 +112,7 @@ pub const WORDS: Words = Words {
         welcome: "Preview Warband troops and gear",
         welcome_hint: "Choose a mod folder that contains module.ini to inspect models, try on gear and compare troops and actions.",
         open: "Open mod",
-        new_version: "A new version of oh-my-openbrf is available",
+        new_version: "A new version of OpenBRF Studio is available",
         new_version_body: |current, latest, changes| {
             format!(
                 "{current} → {latest}\n\n{changes}\n\nCopy the prompt to your agent and confirm before updating. The current version keeps working."

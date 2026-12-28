@@ -50,7 +50,7 @@ impl Clipboard {
     pub fn paste(&self) -> Result<Request> {
         ensure!(
             self.0.is_file() && self.0.metadata()?.len() < LIMIT,
-            "请先在 oh-my-openbrf 窗口复制资源"
+            "请先在 OpenBRF Studio 窗口复制资源"
         );
         let request: Request = serde_json::from_slice(&fs::read(&self.0)?)?;
         ensure!(

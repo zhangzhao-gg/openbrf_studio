@@ -1,4 +1,4 @@
-# oh-my-openbrf 协作规范
+# OpenBRF Studio 协作规范
 
 为 MOD 作者和 Agent 重构 OpenBRF 的核心功能。Rust 核心库与命令行，wgpu 绘制三维预览，桌面窗口由 nsh 承载，与命令行是同一个程序。默认只读。游戏安装和 MOD 均是外部输入。
 
@@ -125,6 +125,10 @@ scripts/check.sh
 2026-12-24 README 用同一名兵种演示并排试穿和 Agent 查询。完整桌面、命令行和预览约定迁入 docs/。
 
 ## 版本更新
+
+2026-12-28 桌面预览版 0.3.2，窗口、帮助和 Agent Skill 恢复 OpenBRF Studio 名称，安装包附 MIT 许可证。
+
+2026-12-28 恢复 OpenBRF Studio 显示名。保留 v0.3.1 分发文件、命令和更新路径。
 
 2026-12-27 发布 0.3.1，展示名统一为 oh-my-openbrf。保留 openbrf-studio 命令、包内路径、应用标识与更新源。
 

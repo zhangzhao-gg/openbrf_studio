@@ -12,7 +12,6 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 name="OpenBRF Studio"
-display_name="oh-my-openbrf"
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
 release="${CARGO_TARGET_DIR:-target}/release"
 cargo build --release --locked
@@ -39,12 +38,12 @@ Darwin)
 <plist version="1.0">
 <dict>
   <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
-  <key>CFBundleDisplayName</key><string>$display_name</string>
+  <key>CFBundleDisplayName</key><string>$name</string>
   <key>CFBundleExecutable</key><string>openbrf-studio</string>
   <key>CFBundleIconFile</key><string>icon</string>
   <key>CFBundleIdentifier</key><string>studio.openbrf.desktop</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-  <key>CFBundleName</key><string>$display_name</string>
+  <key>CFBundleName</key><string>$name</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>$version</string>
@@ -71,7 +70,7 @@ Linux)
   install -Dm644 /dev/stdin "$root/usr/share/applications/studio.openbrf.desktop.desktop" <<ENTRY
 [Desktop Entry]
 Type=Application
-Name=$display_name
+Name=$name
 Comment=查看、试穿和迁移《骑马与砍杀：战团》的 MOD 资源
 Exec=openbrf-studio
 Icon=studio.openbrf.desktop
@@ -85,7 +84,7 @@ ENTRY
 Package: openbrf-studio
 Version: $version
 Architecture: $arch
-Maintainer: $display_name <73875461+zhangzhao-gg@users.noreply.github.com>
+Maintainer: $name <73875461+zhangzhao-gg@users.noreply.github.com>
 Depends: $depends, curl, libvulkan1
 Recommends: pkexec, mesa-vulkan-drivers
 Section: graphics

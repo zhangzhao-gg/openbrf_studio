@@ -1,4 +1,4 @@
-<h1 align="center"><img src="../icon.svg" width="38" alt="" align="absmiddle"> oh-my-openbrf</h1>
+<h1 align="center"><img src="../icon.svg" width="38" alt="" align="absmiddle"> OpenBRF Studio</h1>
 
 <p align="center">
   <strong>OpenBRF, rebuilt for modders and agents</strong><br>
@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://openbrfstudio.okethan.com/en/#download"><img src="badges/preview.svg" alt="Preview v0.3.1"></a>
+  <a href="https://openbrfstudio.okethan.com/en/#download"><img src="badges/preview.svg" alt="Preview v0.3.2"></a>
   <a href="https://openbrfstudio.okethan.com/en/#download"><img src="badges/desktop.svg" alt="Windows, macOS, Linux"></a>
   <a href="#build-from-source"><img src="badges/stack.svg" alt="Rust, nsh, wgpu"></a>
   <a href="https://openbrfstudio.okethan.com/en/SKILL.md"><img src="badges/agent.svg" alt="Agent Skill and JSON CLI"></a>
@@ -42,7 +42,7 @@
 | --- | --- | --- |
 | Windows | [x64 ZIP](https://openbrfstudio.okethan.com/downloads/OpenBRF-Studio-windows-x64.zip) | Windows 10 1809 or later, Direct3D 12 graphics |
 | macOS | [Apple silicon ZIP](https://openbrfstudio.okethan.com/downloads/OpenBRF-Studio-macos-arm64.zip) | macOS 14 or later, Apple silicon |
-| Ubuntu | [x64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.3.1_amd64.deb) · [ARM64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.3.1_arm64.deb) | Ubuntu 24.04 or later, Vulkan graphics |
+| Ubuntu | [x64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.3.2_amd64.deb) · [ARM64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.3.2_arm64.deb) | Ubuntu 24.04 or later, Vulkan graphics |
 
 Unzip and run, no installer needed. [GitHub Releases](https://github.com/zhangzhao-gg/openbrf_studio/releases) carries the same files, which you can check against the [SHA-256 checksums](https://openbrfstudio.okethan.com/downloads/SHA256SUMS).
 
@@ -69,12 +69,12 @@ Select a troop and click **Copy for agent**. Paste the result into an assistant 
 In the example above, the uniform on the right has five parts. The main mesh and part `.5` share `pol_torso1_n.dds`. A reverse lookup in this mod found 26 items and 34 troops that may reference that texture.
 
 <p align="center">
-  <img src="images/agent.png" width="560" alt="oh-my-openbrf's agent panel for the selected troop, with options for the current selection, a read-only command, or the general Skill.">
+  <img src="images/agent.png" width="560" alt="OpenBRF Studio's agent panel for the selected troop, with options for the current selection, a read-only command, or the general Skill.">
 </p>
 
-- **Work locally.** The clipboard includes program and project paths, selection details, the Skill and a read-only command. Review it with the arrow next to the button before sharing. oh-my-openbrf does not upload the mod.
+- **Work locally.** The clipboard includes program and project paths, selection details, the Skill and a read-only command. Review it with the arrow next to the button before sharing. OpenBRF Studio does not upload the mod.
 - **Query in bulk.** Use the [MCP server](cli.md#常驻服务) to reuse the loaded mod and query troops, equipment and materials in batches. The CLI also works on its own.
-- **Share the instructions.** The [English Skill](https://openbrfstudio.okethan.com/en/SKILL.md) and its [ZIP package](https://openbrfstudio.okethan.com/downloads/openbrf-studio-skill-en.zip) contain no project paths. The agent needs a local copy of oh-my-openbrf and access to the mod.
+- **Share the instructions.** The [English Skill](https://openbrfstudio.okethan.com/en/SKILL.md) and its [ZIP package](https://openbrfstudio.okethan.com/downloads/openbrf-studio-skill-en.zip) contain no project paths. The agent needs a local copy of OpenBRF Studio and access to the mod.
 - **Transfer and edit.** An agent can move gear and actions with [transfer](cli.md#跨-mod-资源迁移), and use `edit` to reassign materials, change texture slots or transform meshes. Both return a change list first and write only after you confirm. Item and troop definitions stay untouched.
 
 <details>
@@ -117,7 +117,7 @@ Copy gear in one window and paste it in another. Under **Definitions** choose **
 
 ## Build from source
 
-oh-my-openbrf reimplements the core of OpenBRF in Rust and draws previews with wgpu. The desktop window is built with [nsh](https://nsh.dev) on native controls, without a web view. The window and the CLI are one program and share the same parsing, editing and rendering code.
+OpenBRF Studio reimplements the core of OpenBRF in Rust and draws previews with wgpu. The desktop window is built with [nsh](https://nsh.dev) on native controls, without a web view. The window and the CLI are one program and share the same parsing, editing and rendering code.
 
 Install stable Rust. Linux also needs `libgtk-4-dev` and `clang`. Open the window from the repository root:
 
@@ -136,6 +136,6 @@ scripts/check.sh
 
 The detailed [desktop guide](desktop.md), [CLI reference](cli.md) and [OpenBRF rendering notes](rendering.md) are currently in Chinese. Please include your OS, app version, reproduction steps and expected result when reporting an issue. Remove private paths first.
 
-Thanks to the contributors to OpenBRF and [OpenBRF Redux](https://github.com/Swyter/openbrf-redux). oh-my-openbrf is an independent community project with no affiliation to TaleWorlds.
+Thanks to the contributors to OpenBRF and [OpenBRF Redux](https://github.com/Swyter/openbrf-redux). OpenBRF Studio is an independent community project with no affiliation to TaleWorlds.
 
 The code is released under the [MIT License](../LICENSE). Game and mod assets shown in screenshots belong to their authors and are not covered.

@@ -101,7 +101,7 @@ pub const WORDS: Words = Words {
         welcome: "预览战团兵种与装备",
         welcome_hint: "选择包含 module.ini 的 MOD 文件夹，在本地检查模型、试穿装备、对比兵种与动作。",
         open: "打开 MOD",
-        new_version: "oh-my-openbrf 有新版本",
+        new_version: "OpenBRF Studio 有新版本",
         new_version_body: |current, latest, changes| {
             format!(
                 "{current} → {latest}\n\n{changes}\n\n复制提示词给 Agent，确认后再更新。当前版本可以继续使用。"

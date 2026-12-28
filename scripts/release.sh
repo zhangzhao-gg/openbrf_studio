@@ -4,11 +4,11 @@
 # [POS]: 官网发布之后，把同一份安装包放到 GitHub
 # [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 #
-# 用法 scripts/release.sh v0.3.1 [--draft]，需要 gh、jq 和 OpenSSL 3。
+# 用法 scripts/release.sh v0.3.2 [--draft]，需要 gh、jq 和 OpenSSL 3。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-tag=${1:?用法 scripts/release.sh v0.3.1 [--draft]}
+tag=${1:?用法 scripts/release.sh v0.3.2 [--draft]}
 shift
 version=${tag#v}
 source=src/update/mod.rs
@@ -47,4 +47,4 @@ done < <(jq -r '.packages[] | [.path, .sha256, .bytes] | @tsv' "$stage/payload")
   printf '\n安装包与[官网](%s/#download)相同，可用 SHA256SUMS 核对。macOS 版未经 Apple 公证。\n' "$origin"
 } >"$stage/notes.md"
 
-gh release create "$tag" "$stage"/files/* --title "oh-my-openbrf $version" --notes-file "$stage/notes.md" "$@"
+gh release create "$tag" "$stage"/files/* --title "OpenBRF Studio $version" --notes-file "$stage/notes.md" "$@"

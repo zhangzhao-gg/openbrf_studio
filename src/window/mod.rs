@@ -115,7 +115,7 @@ pub fn launch(start: Start) -> anyhow::Result<()> {
     #[cfg(windows)]
     detach_console();
     let options = platform::AppOptions {
-        title: "oh-my-openbrf".to_owned(),
+        title: "OpenBRF Studio".to_owned(),
         app_id: APP.to_owned(),
         size: (1280, 820),
         limits: platform::Limits::standalone(),
@@ -659,6 +659,6 @@ pub fn App() -> impl IntoElement {
     };
     app_window()
         .id("main")
-        .title("oh-my-openbrf")
+        .title("OpenBRF Studio")
         .content(content)
 }

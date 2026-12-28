@@ -714,7 +714,7 @@ fn a_new_version_is_announced_inside_the_window(corpus: &Path) {
         ..Start::default()
     };
     let mut app = Headless::start(window(start, "zh-CN")).unwrap();
-    app.wait_for("text:oh-my-openbrf 有新版本").unwrap();
+    app.wait_for("text:OpenBRF Studio 有新版本").unwrap();
     app.wait_for("text:/0.2.1 → 0.2.2/").unwrap();
     app.press("text:关闭").unwrap();
     // 提示不影响打开 MOD

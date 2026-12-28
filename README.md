@@ -1,4 +1,4 @@
-<h1 align="center"><img src="icon.svg" width="38" alt="" align="absmiddle"> oh-my-openbrf</h1>
+<h1 align="center"><img src="icon.svg" width="38" alt="" align="absmiddle"> OpenBRF Studio</h1>
 
 <p align="center">
   <strong>为 MOD 作者和 Agent 重构 OpenBRF</strong><br>
@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://openbrfstudio.okethan.com/#download"><img src="docs/badges/preview.svg" alt="预览版 v0.3.1"></a>
+  <a href="https://openbrfstudio.okethan.com/#download"><img src="docs/badges/preview.svg" alt="预览版 v0.3.2"></a>
   <a href="https://openbrfstudio.okethan.com/#download"><img src="docs/badges/desktop.svg" alt="Windows、macOS、Linux"></a>
   <a href="#本地开发"><img src="docs/badges/stack.svg" alt="Rust、nsh、wgpu"></a>
   <a href="docs/cli.md"><img src="docs/badges/agent.svg" alt="Agent Skill 和 JSON CLI"></a>
@@ -21,7 +21,7 @@
   <a href="docs/README.en.md">English</a>
 </p>
 
-[![oh-my-openbrf 兵种页。左侧是土佐护国队，右侧是御亲兵步兵，右栏显示穿戴清单，下方为动作时间轴。](docs/images/troops.webp)](docs/images/troops.webp)
+[![OpenBRF Studio 兵种页。左侧是土佐护国队，右侧是御亲兵步兵，右栏显示穿戴清单，下方为动作时间轴。](docs/images/troops.webp)](docs/images/troops.webp)
 
 <p align="center"><sub>《维新之岚》MOD · 土佐护国队与御亲兵步兵共用同一镜头和动作时间轴。</sub></p>
 
@@ -43,7 +43,7 @@
 | --- | --- | --- |
 | Windows | [x64 ZIP](https://openbrfstudio.okethan.com/downloads/OpenBRF-Studio-windows-x64.zip) | Windows 10 1809 或更新，显卡支持 Direct3D 12 |
 | macOS | [Apple Silicon ZIP](https://openbrfstudio.okethan.com/downloads/OpenBRF-Studio-macos-arm64.zip) | macOS 14 或更新，Apple 芯片 |
-| Ubuntu | [x64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.3.1_amd64.deb) · [ARM64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.3.1_arm64.deb) | Ubuntu 24.04 或更新，显卡支持 Vulkan |
+| Ubuntu | [x64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.3.2_amd64.deb) · [ARM64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.3.2_arm64.deb) | Ubuntu 24.04 或更新，显卡支持 Vulkan |
 
 ZIP 解压后直接打开，不需要安装。[GitHub Releases](https://github.com/zhangzhao-gg/openbrf_studio/releases) 提供同样的安装包，可用 [SHA-256 校验文件](https://openbrfstudio.okethan.com/downloads/SHA256SUMS) 核对。
 
@@ -61,13 +61,13 @@ ZIP 解压后直接打开，不需要安装。[GitHub Releases](https://github.c
 
 兵种与装备需要 MOD 中的 `troops.txt` 和 `item_kinds1.txt`。脚本换装、随机外观和特殊着色器仍需在游戏内确认。
 
-## 让 Agent 直接调用 oh-my-openbrf
+## 让 Agent 直接调用 OpenBRF Studio
 
 选中兵种后点顶栏的 **「复制给 Agent」**，粘贴给能运行本机命令的助手，例如 Codex，再附上一句话。
 
 > 这名兵种的军装有几个分件？哪些分件共用法线贴图？再查一下还有哪些兵种可能用到这张图。只检查，先别改文件。
 
-图中的**御亲兵军装有 5 个分件**。oh-my-openbrf 查到主网格和 `.5` 分件共用 `pol_torso1_n.dds`。反查这张贴图，能找到 26 件相关装备和 34 个可能用到它的兵种。
+图中的**御亲兵军装有 5 个分件**。OpenBRF Studio 查到主网格和 `.5` 分件共用 `pol_torso1_n.dds`。反查这张贴图，能找到 26 件相关装备和 34 个可能用到它的兵种。
 
 <p align="center">
   <img src="docs/images/agent.png" width="560" alt="交给 Agent 面板。当前选择是御亲兵步兵，可复制当前选择与 Skill、只读命令或通用 Skill。">
@@ -113,7 +113,7 @@ openbrf-studio --module . --json uses texture pol_torso1_n.dds
 
 ## 本地开发
 
-oh-my-openbrf 用 Rust 重写 OpenBRF 的核心读取与编辑功能，用 wgpu 绘制预览。桌面窗口由 [nsh](https://nsh.dev) 构建，使用系统原生控件，不含 WebView。窗口和命令行是同一个程序，共用解析、编辑和渲染代码。
+OpenBRF Studio 用 Rust 重写 OpenBRF 的核心读取与编辑功能，用 wgpu 绘制预览。桌面窗口由 [nsh](https://nsh.dev) 构建，使用系统原生控件，不含 WebView。窗口和命令行是同一个程序，共用解析、编辑和渲染代码。
 
 准备稳定版 Rust。Linux 另需 `libgtk-4-dev` 和 `clang`。在仓库根目录启动窗口：
 
@@ -133,6 +133,6 @@ OPENBRF_STUDIO_CACHE=target/index WARBAND_DIR="/path/to/MountBlade Warband" carg
 
 欢迎通过 [Issues](https://github.com/zhangzhao-gg/openbrf_studio/issues) 反馈问题。请附系统与版本、复现步骤和预期结果，提交前隐去本机路径。参与开发可先阅读 [协作规范](AGENTS.md)。
 
-感谢 OpenBRF 和 [OpenBRF Redux](https://github.com/Swyter/openbrf-redux) 的贡献者为战团 MOD 开发和格式研究打下基础。oh-my-openbrf 是独立的社区项目，与 TaleWorlds 无隶属关系。
+感谢 OpenBRF 和 [OpenBRF Redux](https://github.com/Swyter/openbrf-redux) 的贡献者为战团 MOD 开发和格式研究打下基础。OpenBRF Studio 是独立的社区项目，与 TaleWorlds 无隶属关系。
 
 代码按 [MIT 许可证](LICENSE)发布，可以自由使用、修改和分发。截图里的游戏与 MOD 资源属于各自作者，不在许可范围内。

@@ -195,7 +195,7 @@ SMD 没有骨骼	The SMD has no bones
 无法分配动画名	Cannot find a free animation name
 找不到本机缓存目录	Cannot find the cache folder
 剪贴板缺少所在目录	The clipboard file has no folder
-请先在 oh-my-openbrf 窗口复制资源	Copy assets in an oh-my-openbrf window first
+请先在 OpenBRF Studio 窗口复制资源	Copy assets in an OpenBRF Studio window first
 剪贴板无效	The clipboard is invalid
 兵种编号无效	Invalid troop number
 物品编号无效	Invalid item number
@@ -246,7 +246,7 @@ SMD 没有骨骼	The SMD has no bones
 剪切需要另一个目标 BRF	Cutting needs another target BRF
 剪切未产生新记录，已保留来源	Cutting added nothing new, the source was kept
 模型重名	A model with this name exists
-物品定义可能需要同步修改，oh-my-openbrf 不写物品表	Item definitions may need the same change. oh-my-openbrf does not write the item table here
+物品定义可能需要同步修改，OpenBRF Studio 不写物品表	Item definitions may need the same change. OpenBRF Studio does not write the item table here
 材质重名	A material with this name exists
 同名材质不唯一，不能自动改引用	Several materials share this name, so references cannot be updated
 贴图定义不唯一	Several texture records share this name
@@ -271,7 +271,7 @@ SMD 没有骨骼	The SMD has no bones
 另存为独立文件，避免在 module.ini 中重复加载同名资源	Saved as a separate file. Loading it in module.ini as well would load the same assets twice
 复制后来源已变化，请重新复制	The source changed after copying. Copy again
 此操作仅支持当前 MOD	This works in the current mod only
-请核对目标 module.ini 的 scan_module_textures 开关，oh-my-openbrf 预览始终扫描本地贴图	Check scan_module_textures in the target module.ini. The preview always reads the textures of the mod
+请核对目标 module.ini 的 scan_module_textures 开关，OpenBRF Studio 预览始终扫描本地贴图	Check scan_module_textures in the target module.ini. The preview always reads the textures of the mod
 计划或资源已改变，请重新预览	The preview is out of date. Preview again
 注册新 BRF 失败	Cannot register the new BRF
 动作最多有两个声音点，更多请用事件	An action has at most two sound points. Use events for more
