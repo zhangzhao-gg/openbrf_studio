@@ -119,6 +119,8 @@ scripts/check.sh
 
 ## 版本更新
 
+2026-12-28 桌面预览版 0.3.2，窗口、帮助和 Agent Skill 恢复 OpenBRF Studio 名称，安装包附 MIT 许可证。
+
 2026-12-28 恢复 OpenBRF Studio 显示名。保留 v0.3.1 分发文件、命令和更新路径。
 
 2026-12-27 发布 0.3.1，展示名统一为 oh-my-openbrf。保留 openbrf-studio 命令、包内路径、应用标识与更新源。

@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://openbrfstudio.okethan.com/#download"><img src="docs/badges/preview.svg" alt="预览版 v0.3.1"></a>
+  <a href="https://openbrfstudio.okethan.com/#download"><img src="docs/badges/preview.svg" alt="预览版 v0.3.2"></a>
   <a href="https://openbrfstudio.okethan.com/#download"><img src="docs/badges/desktop.svg" alt="Windows、macOS、Linux"></a>
   <a href="#本地开发"><img src="docs/badges/stack.svg" alt="Rust、nsh、wgpu"></a>
   <a href="docs/cli.md"><img src="docs/badges/agent.svg" alt="Agent Skill 和 JSON CLI"></a>
@@ -42,7 +42,7 @@
 | --- | --- | --- |
 | Windows | [x64 ZIP](https://openbrfstudio.okethan.com/downloads/OpenBRF-Studio-windows-x64.zip) | Windows 10 1809 或更新，显卡支持 Direct3D 12 |
 | macOS | [Apple Silicon ZIP](https://openbrfstudio.okethan.com/downloads/OpenBRF-Studio-macos-arm64.zip) | macOS 14 或更新，Apple 芯片 |
-| Ubuntu | [x64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.3.1_amd64.deb) · [ARM64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.3.1_arm64.deb) | Ubuntu 24.04 或更新，显卡支持 Vulkan |
+| Ubuntu | [x64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.3.2_amd64.deb) · [ARM64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.3.2_arm64.deb) | Ubuntu 24.04 或更新，显卡支持 Vulkan |
 
 ZIP 解压后直接打开，不需要安装。[GitHub Releases](https://github.com/zhangzhao-gg/openbrf_studio/releases) 提供同样的安装包，可用 [SHA-256 校验文件](https://openbrfstudio.okethan.com/downloads/SHA256SUMS) 核对。
 

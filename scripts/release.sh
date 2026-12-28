@@ -4,11 +4,11 @@
 # [POS]: 官网发布之后，把同一份安装包放到 GitHub
 # [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
 #
-# 用法 scripts/release.sh v0.3.1 [--draft]，需要 gh、jq 和 OpenSSL 3。
+# 用法 scripts/release.sh v0.3.2 [--draft]，需要 gh、jq 和 OpenSSL 3。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-tag=${1:?用法 scripts/release.sh v0.3.1 [--draft]}
+tag=${1:?用法 scripts/release.sh v0.3.2 [--draft]}
 shift
 version=${tag#v}
 source=src/update/mod.rs

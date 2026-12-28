@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://openbrfstudio.okethan.com/en/#download"><img src="badges/preview.svg" alt="Preview v0.3.1"></a>
+  <a href="https://openbrfstudio.okethan.com/en/#download"><img src="badges/preview.svg" alt="Preview v0.3.2"></a>
   <a href="https://openbrfstudio.okethan.com/en/#download"><img src="badges/desktop.svg" alt="Windows, macOS, Linux"></a>
   <a href="#build-from-source"><img src="badges/stack.svg" alt="Rust, nsh, wgpu"></a>
   <a href="https://openbrfstudio.okethan.com/en/SKILL.md"><img src="badges/agent.svg" alt="Agent Skill and JSON CLI"></a>
@@ -41,7 +41,7 @@
 | --- | --- | --- |
 | Windows | [x64 ZIP](https://openbrfstudio.okethan.com/downloads/OpenBRF-Studio-windows-x64.zip) | Windows 10 1809 or later, Direct3D 12 graphics |
 | macOS | [Apple silicon ZIP](https://openbrfstudio.okethan.com/downloads/OpenBRF-Studio-macos-arm64.zip) | macOS 14 or later, Apple silicon |
-| Ubuntu | [x64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.3.1_amd64.deb) · [ARM64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.3.1_arm64.deb) | Ubuntu 24.04 or later, Vulkan graphics |
+| Ubuntu | [x64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.3.2_amd64.deb) · [ARM64 DEB](https://openbrfstudio.okethan.com/downloads/openbrf-studio_0.3.2_arm64.deb) | Ubuntu 24.04 or later, Vulkan graphics |
 
 Unzip and run, no installer needed. [GitHub Releases](https://github.com/zhangzhao-gg/openbrf_studio/releases) carries the same files, which you can check against the [SHA-256 checksums](https://openbrfstudio.okethan.com/downloads/SHA256SUMS).
 
