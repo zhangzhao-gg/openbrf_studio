@@ -332,6 +332,7 @@ models! {
     a_robot_with_shapes_moves_like_the_source: "RobotExpressive",
     a_soldier_moves_like_the_source: "Soldier",
     a_model_with_too_many_bones_moves_like_the_source: "Xbot",
+    a_model_whose_head_becomes_the_root_moves_like_the_source: "shark",
 }
 
 /// 动作表里每个动作的名称，和第一个变体用的动画、起止帧。
@@ -853,6 +854,32 @@ fn too_many_bones_are_refused_until_merging_is_allowed() {
     let report = &json!(plan)["report"];
     assert!(report["bones"].as_u64().unwrap() <= 64);
     assert!(!report["merged"].as_array().unwrap().is_empty());
+}
+
+/// 头是根骨骼时站在 0 号，上级指向自己的骨架会让引擎出错。
+#[test]
+fn a_root_named_head_stays_the_root() {
+    let (Some(file), Some(dir)) = (model("shark.glb"), writable("gekokujo")) else {
+        return;
+    };
+    let c = Catalog::open(dir.path(), None).unwrap();
+    let plan = apply(&c, &request(&file, "shark", &json!({"race": true}))).unwrap();
+    assert!(
+        plan.warnings.iter().any(|w| w.contains("没有认出头")),
+        "{:?}",
+        plan.warnings
+    );
+    let c = Catalog::open(dir.path(), None).unwrap();
+    assert_eq!(bones(&c, "shark")[0], "Head.5");
+    let rig = Rig::open(&c, "shark");
+    let parents: Vec<i32> = rig.bones.iter().map(|b| b.0).collect();
+    assert_eq!(parents[0], -1);
+    for (bone, parent) in parents.iter().enumerate().skip(1) {
+        assert!(
+            (0..bone as i32).contains(parent),
+            "{bone} 的上级是 {parent}"
+        );
+    }
 }
 
 /// 一根两节的棍子。change 在写出前改动 glTF 的内容。

@@ -260,6 +260,10 @@ impl Queue<'_> {
                     _ => return None,
                 }
             };
+            // 其余骨骼的上级都从 0 号算起，这里不是根时层级会指向自己
+            if slot == 0 && !matches!(next, Item::Real(b) if self.body.parent(b).is_none()) {
+                return None;
+            }
             if let Item::Real(bone) = next {
                 placed[bone] = true;
             }
@@ -296,6 +300,8 @@ pub(crate) fn arrange(model: &mut Model, grips: &Grips, person: bool, mount: boo
             body.find(grips.left_hand.as_ref(), |n| is_hand(n, false))?,
             body.find(grips.right_hand.as_ref(), |n| is_hand(n, true))?,
         );
+        // 根骨骼只能站在 0 号，不能再当 9 号的头
+        parts.0 = parts.0.filter(|&b| body.parent(b).is_some());
         if let (Some(head), Some(left), Some(right), false) = (parts.0, parts.1, parts.2, mount) {
             // 头不在双腿上方的是四足动物，前腿也在走路，上下半身不能分开
             let upright = |l: &[usize; 4]| {
@@ -333,9 +339,11 @@ pub(crate) fn arrange(model: &mut Model, grips: &Grips, person: bool, mount: boo
             if count + points < BONES {
                 out.insert(slot, Item::Point(point));
             } else {
-                // 没有空位时让手自己站在这个编号上，位置差一点，朝向不一定对
+                // 没有空位时让手自己站在这个编号上，位置差一点，朝向不一定对。根骨骼不能挪开 0 号
                 missing.push(point.name.into());
-                out.insert(slot, Item::Real(bone));
+                if body.parent(bone).is_some() {
+                    out.insert(slot, Item::Real(bone));
+                }
             }
         }
         out
