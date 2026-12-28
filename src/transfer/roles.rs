@@ -27,8 +27,10 @@ pub(super) enum Role {
     Move,
     Jump,
     Death,
-    /// 攻击、受击，播完就回到站或走。
-    Once,
+    /// 引擎用它出手，优先级更高时引擎停在预备姿势，永远打不出去。
+    Attack,
+    /// 受击，播完就回到站或走。
+    Hit,
     /// 只由脚本播放。
     Other,
 }
@@ -44,8 +46,10 @@ impl Role {
             Self::Jump => 0x0300_0002,
             // amf_keep、amf_client_prediction、amf_priority_die
             Self::Death => 0x0500_005f,
+            // amf_play、amf_use_weapon_speed、amf_priority_attack
+            Self::Attack => 0x0220_000a,
             // amf_play、amf_priority_striked
-            Self::Once | Self::Other => 0x0200_0050,
+            Self::Hit | Self::Other => 0x0200_0050,
         }
     }
 
@@ -53,7 +57,7 @@ impl Role {
     pub const fn cyclic(self, looped: bool) -> bool {
         match self {
             Self::Stand | Self::Move => true,
-            Self::Jump | Self::Death | Self::Once => false,
+            Self::Jump | Self::Death | Self::Attack | Self::Hit => false,
             Self::Other => looped,
         }
     }
@@ -106,8 +110,10 @@ pub(super) fn role(creature: &str, action: &str, uses: &BTreeMap<String, String>
         Role::Death
     } else if used("jump") {
         Role::Jump
-    } else if named("attack") || named("hit") {
-        Role::Once
+    } else if named("attack") {
+        Role::Attack
+    } else if named("hit") {
+        Role::Hit
     } else {
         Role::Other
     }

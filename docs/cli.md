@@ -87,7 +87,7 @@ openbrf-studio --module "$MOD" --game "$GAME" --json import tank.glb --name tank
 
 `actions` 省略时每段动画各成一个动作。`uses` 说明站、走、跑、跳、攻击、受击和死亡各用哪个动作，省略时按名称猜，例如 `fox_bite` 是攻击，`robot_idle` 是站立。
 
-用途决定动作的标志：站和走跑会循环，优先级是 0，引擎才能边移动边播放；攻击、受击和死亡只播一遍，播放时人物停在原地。走和跑不写 `seconds` 时步子的快慢跟着移动速度，写了就固定成这个时长。需要别的标志时在动作里写 `flags`、`master`、`sequence`，含义见模块系统的 `header_animations.py`。
+用途决定动作的标志：站和走跑会循环，优先级是 0，引擎才能边移动边播放；攻击用原版挥砍的优先级，引擎的 AI 和玩家的攻击键会直接用它出手；受击和死亡播放时人物停在原地。这三种只播一遍。走和跑不写 `seconds` 时步子的快慢跟着移动速度，写了就固定成这个时长。需要别的标志时在动作里写 `flags`、`master`、`sequence`，含义见模块系统的 `header_animations.py`。
 
 `bodies` 的值为 `null` 表示这根骨骼不受击。
 

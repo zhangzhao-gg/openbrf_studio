@@ -575,7 +575,13 @@ fn creatures_move_like_the_people_of_the_module() {
     assert_eq!(master(root, "robot_running"), master(root, "run_forward"));
     // 出拳压过走路，播完让出来，倒地后不再起来
     let punch = master(root, "robot_punch");
-    assert!(punch & 0xfff > 0 && punch & KEEP == 0, "{punch:x}");
+    let slash = master(root, "release_slashright_onehanded");
+    assert_eq!(
+        punch & 0xfff,
+        slash & 0xfff,
+        "优先级和原版不同时引擎打不出去"
+    );
+    assert!(punch & KEEP == 0, "{punch:x}");
     let death = master(root, "robot_death");
     assert!(
         death & 0xfff > punch & 0xfff && death & KEEP != 0,
