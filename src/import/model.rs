@@ -9,7 +9,7 @@ use crate::{Bone, smd::Corner};
 use anyhow::{Context, Result, bail, ensure};
 use glam::{DMat3, DMat4, DQuat, DVec3, Mat3};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default, deny_unknown_fields)]
@@ -291,13 +291,28 @@ pub(super) fn hierarchy(scene: &Scene) -> Result<Joints> {
 pub(super) fn bind(scene: &Scene, joints: &Joints, world: &[DMat4]) -> Vec<DMat4> {
     let mut known = vec![None; scene.nodes.len()];
     for skin in &scene.skins {
-        // 蒙皮空间与场景可以差一个整体旋转或缩放，用最靠近根的关节对齐
-        let depth = |n: usize| std::iter::successors(Some(n), |&n| scene.nodes[n].parent).count();
-        let Some((top, inverse)) = skin.joints.iter().min_by_key(|j| depth(j.0)) else {
+        // 蒙皮空间与场景可以差一个整体旋转或缩放，用最靠近根的关节对齐。几个模型拼成的文件里，各部分
+        // 的单位可以不同，大小和上一级差一倍以上的关节从自己开始重新对齐
+        let above =
+            |n: usize| std::iter::successors(scene.nodes[n].parent, |&n| scene.nodes[n].parent);
+        let mut order: Vec<_> = skin.joints.iter().collect();
+        order.sort_by_key(|j| above(j.0).count());
+        let mut aligned: BTreeMap<usize, DMat4> = BTreeMap::new();
+        let Some((top, inverse)) = order.first() else {
             continue;
         };
-        let align = world[*top] * *inverse;
-        for (node, inverse) in &skin.joints {
+        let whole = world[*top] * *inverse;
+        for (node, inverse) in order {
+            let own = world[*node] * *inverse;
+            let held = above(*node).find_map(|n| aligned.get(&n));
+            let held = held.copied().unwrap_or(whole);
+            let ratio = frame(&own).size / frame(&held).size;
+            let align = if ratio.is_finite() && ratio > 1e-6 && !(0.5..=2.).contains(&ratio) {
+                own
+            } else {
+                held
+            };
+            aligned.insert(*node, align);
             if inverse.determinant().abs() > f64::MIN_POSITIVE {
                 known[*node].get_or_insert(align * inverse.inverse());
             }

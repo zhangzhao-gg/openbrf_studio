@@ -943,6 +943,120 @@ fn small_files_that_unpack_to_gigabytes_are_refused() {
     }
 }
 
+/// 两只狐狸并进同一个蒙皮，第二只由节点缩小并移开，顶点和蒙皮矩阵仍是原来的单位。
+/// 把几个模型拼到一副骨架上的文件就是这样。
+fn two_foxes(file: &Path, scale: f32) -> tempfile::TempDir {
+    let bytes = fs::read(file).unwrap();
+    let size = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+    let split = 20 + size(12);
+    let mut g: Value = serde_json::from_slice(&bytes[20..split]).unwrap();
+    let mut data = bytes[split + 8..split + 8 + size(split)].to_vec();
+    let index = |v: &Value| v.as_u64().unwrap() as usize;
+    // 紧密排列的内容，每个元素 length 字节
+    let packed = |g: &Value, accessor: usize, length: usize| -> Vec<u8> {
+        let accessor = &g["accessors"][accessor];
+        let view = &g["bufferViews"][index(&accessor["bufferView"])];
+        let start = [accessor, view].map(|v| v["byteOffset"].as_u64().unwrap_or(0) as usize);
+        let from = split + 8 + start[0] + start[1];
+        let stride = view["byteStride"].as_u64().map_or(length, |s| s as usize);
+        let each = (0..index(&accessor["count"])).map(|i| from + i * stride);
+        each.flat_map(|at| bytes[at..at + length].to_vec())
+            .collect()
+    };
+    let mut append = |g: &mut Value, like: usize, count: usize, new: &[u8]| {
+        data.resize(data.len().next_multiple_of(4), 0);
+        let views = g["bufferViews"].as_array_mut().unwrap();
+        views.push(json!({"buffer": 0, "byteOffset": data.len(), "byteLength": new.len()}));
+        let view = views.len() - 1;
+        data.extend(new);
+        let kind = &g["accessors"][like];
+        let accessor = json!({
+            "bufferView": view, "count": count, "type": kind["type"], "componentType": kind["componentType"]
+        });
+        let accessors = g["accessors"].as_array_mut().unwrap();
+        accessors.push(accessor);
+        accessors.len() - 1
+    };
+
+    let nodes = g["nodes"].as_array().unwrap().clone();
+    let first = nodes.len();
+    let bones = g["skins"][0]["joints"].as_array().unwrap().clone();
+    let inverse = index(&g["skins"][0]["inverseBindMatrices"]);
+    let both = packed(&g, inverse, 64).repeat(2);
+    g["skins"][0]["inverseBindMatrices"] = json!(append(&mut g, inverse, bones.len() * 2, &both));
+    let moved = bones.iter().map(|b| json!(index(b) + first));
+    g["skins"][0]["joints"]
+        .as_array_mut()
+        .unwrap()
+        .extend(moved);
+
+    let mut mesh = g["meshes"][0].clone();
+    let joints = index(&mesh["primitives"][0]["attributes"]["JOINTS_0"]);
+    assert_eq!(g["accessors"][joints]["componentType"], 5123);
+    let old = packed(&g, joints, 8);
+    let count = old.len() / 8;
+    let shifted = old.as_chunks::<2>().0.iter();
+    let shifted: Vec<u8> = shifted
+        .flat_map(|n| (u16::from_le_bytes(*n) + bones.len() as u16).to_le_bytes())
+        .collect();
+    mesh["primitives"][0]["attributes"]["JOINTS_0"] =
+        json!(append(&mut g, joints, count, &shifted));
+    g["meshes"].as_array_mut().unwrap().push(mesh);
+
+    let all = g["nodes"].as_array_mut().unwrap();
+    for mut node in nodes {
+        for child in node["children"].as_array_mut().into_iter().flatten() {
+            *child = json!(index(child) + first);
+        }
+        if !node["mesh"].is_null() {
+            node["mesh"] = json!(1);
+        }
+        all.push(node);
+    }
+    all.push(json!({"name": "small", "scale": vec![scale; 3], "translation": [100, 0, 0], "children": [first]}));
+    let top = json!([0, 1, first + 1, first * 2]);
+    g["scenes"][0]["nodes"] = top;
+    g["buffers"][0] = json!({"uri": "foxes.bin", "byteLength": data.len()});
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("foxes.bin"), data).unwrap();
+    fs::write(dir.path().join("foxes.gltf"), g.to_string()).unwrap();
+    dir
+}
+
+#[test]
+fn parts_with_their_own_unit_keep_their_size() {
+    let Some(file) = model("Fox.glb") else {
+        return;
+    };
+    let import = |file: &Path| {
+        let (dir, c) = empty();
+        apply(
+            &c,
+            &request(file, "fox", &json!({"options": {"scale": 0.01}})),
+        )
+        .unwrap();
+        let c = Catalog::open(dir.path(), None).unwrap();
+        summary(&Rig::open(&c, "fox").pose(&[], DVec3::ZERO))
+    };
+    let one = import(&file);
+    for scale in [0.25, 0.01] {
+        let foxes = two_foxes(&file, scale);
+        let two = import(&foxes.path().join("foxes.gltf"));
+        let expected = one.0 * (1. + f64::from(scale).powi(2));
+        assert!(
+            (two.0 / expected - 1.).abs() < 1e-3,
+            "{scale}：{} {expected}",
+            two.0
+        );
+        assert!(
+            (two.4 - one.4).abs() < 1e-3,
+            "{scale}：高度 {} {}",
+            two.4,
+            one.4
+        );
+    }
+}
+
 /// 名称来自模型文件，写进 Lua 和 XML 时不能变成代码。
 #[test]
 fn names_from_the_model_cannot_escape_into_scripts() {
