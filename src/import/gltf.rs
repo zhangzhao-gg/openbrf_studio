@@ -97,12 +97,14 @@ pub(super) fn open(file: &Path, fps: f64) -> Result<Scene> {
     let gltf::Gltf { document, blob } = gltf::Gltf::from_slice(&std::fs::read(file)?)?;
     let mut blob = blob;
     let mut buffers = vec![];
+    let mut budget = Budget::new();
     for b in document.buffers() {
         let bytes = match b.source() {
             buffer::Source::Bin => blob.take().context("GLB 缺少数据块")?,
             buffer::Source::Uri(uri) => fetch(uri, file)?,
         };
         ensure!(bytes.len() >= b.length(), "glTF 数据不完整");
+        budget.spend(bytes.len(), 1)?;
         buffers.push(bytes);
     }
     let data = Data { buffers };
@@ -130,14 +132,16 @@ pub(super) fn open(file: &Path, fps: f64) -> Result<Scene> {
         }
         scene.skins.push(Skin { joints });
     }
-    let mut budget = Budget::new();
     for material in document.materials() {
         let paint = paint(&material, &data, file)?;
         budget.spend(paint.image.as_ref().map_or(0, Vec::len), 1)?;
         scene.paints.push(paint);
     }
     for mesh in document.nodes().filter_map(|n| n.mesh()) {
+        // 每个网格各存一份形变名称
+        let names = mesh.extras().as_ref().map_or(0, |raw| raw.get().len());
         for primitive in mesh.primitives() {
+            budget.spend(names, 1)?;
             spread(&primitive, &mut budget)?;
         }
     }

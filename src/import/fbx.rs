@@ -96,10 +96,16 @@ pub(super) fn open(file: &Path, fps: f64) -> Result<Scene> {
         });
     }
     for mesh in fbx.nodes.iter().filter_map(|n| n.mesh.as_ref()) {
-        let shapes: usize = mesh.blend_deformers.iter().map(|d| d.channels.len()).sum();
+        let shapes = mesh.blend_deformers.iter().flat_map(|d| d.channels.iter());
+        let shapes: Vec<_> = shapes.filter_map(|c| c.target_shape.as_ref()).collect();
+        let skin = mesh.skin_deformers.iter().next();
+        let links = skin.map_or(0, |s| s.max_weights_per_vertex);
         // 位置、法线、贴图坐标、权重和三角面，每个形变再加一份位置和法线
-        budget.spend(mesh.num_triangles.saturating_mul(3), 160 + 48 * shapes)?;
-        budget.spend(mesh.num_vertices, 48 * shapes)?;
+        let each = 96 + 16 * links + 48 * shapes.len();
+        budget.spend(mesh.num_triangles.saturating_mul(3), each)?;
+        budget.spend(mesh.num_vertices, 48 * shapes.len())?;
+        let names = shapes.iter().map(|s| s.element.name.len()).sum();
+        budget.spend(mesh.material_parts.len(), names)?;
     }
     for node in &fbx.nodes {
         if let Some(mesh) = &node.mesh {

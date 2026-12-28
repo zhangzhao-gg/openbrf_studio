@@ -927,7 +927,12 @@ fn small_files_that_unpack_to_gigabytes_are_refused() {
             "samplers": [{"input": 4, "output": 5}], "channels": vec![channel; 200]
         }]);
     });
-    for model in [nodes, shapes, channels] {
+    let names = stick(|g| {
+        g["meshes"][0]["extras"] = json!({"targetNames": ["x".repeat(100_000)]});
+        let nodes = g["nodes"].as_array_mut().unwrap();
+        nodes.extend((0..30_000).map(|_| json!({"mesh": 0, "skin": 0})));
+    });
+    for model in [nodes, shapes, channels, names] {
         let result = transfer(
             &c,
             &request(&model.path().join("stick.gltf"), "stick", &json!({})),
