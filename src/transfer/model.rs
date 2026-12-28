@@ -412,7 +412,8 @@ impl Work<'_> {
         let (person, mount) = (settings.race, settings.mount.is_some());
         // 拿武器的两只手各加一个定位点
         let spare = if person { 2 } else { 0 };
-        let mut model = Model::new(Scene::open(file, options.fps)?, options, spare)?;
+        let scene = self.scene(file, options)?;
+        let mut model = Model::new(scene, options, spare)?;
         if person || mount {
             arrange(&mut model, &settings.grips, person, mount)?;
         }
@@ -537,6 +538,17 @@ impl Work<'_> {
         Ok(())
     }
 
+    /// 读取模型文件，提示没有带进来的动画。
+    fn scene(&mut self, file: &std::path::Path, options: &Options) -> Result<Scene> {
+        let scene = Scene::open(file, options.fps)?;
+        for name in &scene.morphs {
+            self.plan
+                .warnings
+                .insert(format!("动画 {name} 只改变形变，没有带动骨骼，没有导入"));
+        }
+        Ok(scene)
+    }
+
     fn parts(
         &mut self,
         name: &str,
@@ -554,7 +566,7 @@ impl Work<'_> {
         let again = old.format > 0;
         self.previous = old;
         let options = &settings.options;
-        let scene = Scene::open(file, options.fps)?;
+        let scene = self.scene(file, options)?;
         let (machine, paints) = Machine::split(scene, options)?;
         let used = machine
             .blocks

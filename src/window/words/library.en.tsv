@@ -101,13 +101,15 @@ BRF 文件名不唯一	Several BRFs have this file name
 glTF 数据越界	The glTF data is out of range
 glTF 数据的分量数不对	The glTF data has the wrong number of components
 GLB 缺少数据块	The GLB has no data chunk
+模型用了 {kinds} 压缩，这里读不了。请在 Blender 里打开它，重新导出 GLB，不要勾选压缩	The model uses {kinds} compression, which cannot be read here. Open it in Blender and export it as GLB again with compression turned off
+模型用了 {kinds} 压缩，这里读不了。请在 Blender {version} 或更新的版本里打开它，重新导出 GLB，不要勾选压缩	The model uses {kinds} compression, which cannot be read here. Open it in Blender {version} or later and export it as GLB again with compression turned off
+文件要求支持扩展 {}，这里读不了。请在 Blender 里打开它，重新导出 GLB	The file requires the extension {}, which cannot be read here. Open it in Blender and export it as GLB again
 glTF 数据不完整	The glTF data is incomplete
 网格	mesh
 {name} 没有顶点	{name} has no vertices
 {name} 的三角面指向不存在的顶点	Triangles of {name} point to missing vertices
 动画的时间无效	The animation has invalid times
 动画缺少数值	The animation has no values
-动画 {name} 没有节点的动作	Animation {name} moves no node
 帧率需要在 1 到 120 之间	The frame rate must be between 1 and 120
 支持 .glb、.gltf、.fbx 和 .smd，不支持 {}	.glb, .gltf, .fbx and .smd are supported, {} is not
 无法读取 {}	Cannot read {}
@@ -116,6 +118,7 @@ glTF 数据不完整	The glTF data is incomplete
 蒙皮引用了不存在的节点	The skin refers to a missing node
 动画的时长无效	The animation has an invalid length
 动画总长过长，请降低 fps 或拆成几个文件	The animations are too long together. Lower the frame rate or split the file
+文件里的动画 {} 只改变形变，没有骨架，也没有会动的零件。游戏里的动作靠骨骼带动，请在 Blender 里给模型绑上骨架再导出	The animations {} only change morphs. The file has no skeleton and no moving parts. The game moves models with bones, so give the model a skeleton in Blender and export it again
 文件里没有骨架，也没有会动的零件。静态模型请用 OBJ 导入	The file has no skeleton and no moving parts. Import static models as OBJ
 骨架没有根骨骼	The skeleton has no root bone
 没有动画 {name}，文件里有 {}	There is no animation {name}. The file has {}
@@ -510,6 +513,7 @@ pack.json 格式不对	pack.json has the wrong format
 上次登记的种族和坐骑保留了下来。要去掉请撤销那次导入	The race and mount from the last import were kept. To remove them, undo that import
 上次导入写在 {home} 里，请改为这个资源包	The last import is in {home}. Choose that archive
 材质 {name} 的贴图格式 {kind} 读不了，用纯色代替。请把贴图换成 PNG 或 JPEG 再导出模型	The texture of material {name} is in the format {kind}, which cannot be read, and a plain color is used. Change the texture to PNG or JPEG and export the model again
+动画 {name} 只改变形变，没有带动骨骼，没有导入	Animation {name} only changes morphs and moves no bones, so it was left out
 没有找到材质 {name} 的贴图 {file}，用纯色代替。请把贴图放在模型旁边	The texture {file} of material {name} was not found and a plain color is used. Put the texture next to the model
 骑砍 1 的动作表没有 master 这一列	The action table of the first Mount & Blade has no master column
 全局变量	global variables

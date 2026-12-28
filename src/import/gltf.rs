@@ -1,6 +1,6 @@
 /*
  * [INPUT]: GLB 或带外部文件的 glTF 2.0，可以带材质、贴图和整数顶点的扩展
- * [OUTPUT]: 含节点、蒙皮、材质贴图与取样动画的 Scene
+ * [OUTPUT]: 含节点、蒙皮、材质贴图与取样动画的 Scene，读不了的压缩格式说明怎样解决
  * [POS]: glTF 读取层，坐标换算在 model.rs
  * [PROTOCOL]: 变更时更新此头部，然后检查 AGENTS.md
  */
@@ -20,6 +20,14 @@ use gltf::{
     texture,
 };
 use std::path::Path;
+
+/// 读不了的压缩：扩展名、压缩的叫法，和从哪个版本起的 Blender 能打开它。
+const PACKED: [(&str, &str, &str); 4] = [
+    ("KHR_draco_mesh_compression", "Draco", ""),
+    ("EXT_meshopt_compression", "meshopt", "5.2"),
+    ("KHR_meshopt_compression", "meshopt", "5.2"),
+    ("KHR_texture_basisu", "Basis Universal", "5.3"),
+];
 
 /// 解开 `data:` 地址里的 base64。
 fn embedded(uri: &str) -> Option<Result<Vec<u8>>> {
@@ -85,13 +93,46 @@ fn picture(image: &image::Image<'_>, data: &Data, file: &Path) -> Result<Vec<u8>
     }
 }
 
-/// 解析并检查 JSON。整数顶点由 accessor.rs 换算，不当作未知的扩展。
+/// 文件用到的压缩和解决办法，没有用到时为空。
+fn packed(names: &[String]) -> Option<String> {
+    let used = PACKED.iter().filter(|p| names.iter().any(|n| n == p.0));
+    let mut kinds: Vec<_> = used.clone().map(|p| p.1).collect();
+    kinds.dedup();
+    let kinds = kinds.join("、");
+    Some(match used.map(|p| p.2).max()? {
+        "" => format!(
+            "模型用了 {kinds} 压缩，这里读不了。请在 Blender 里打开它，重新导出 GLB，不要勾选压缩"
+        ),
+        version => format!(
+            "模型用了 {kinds} 压缩，这里读不了。请在 Blender {version} 或更新的版本里打开它，重新导出 GLB，不要勾选压缩"
+        ),
+    })
+}
+
+/// 解析并检查 JSON。
 fn parse(bytes: &[u8]) -> Result<(Document, Option<Vec<u8>>)> {
     let gltf::Gltf { document, blob } = gltf::Gltf::from_slice_without_validation(bytes)?;
     let mut json = document.into_json();
-    json.extensions_required
-        .retain(|name| name != "KHR_mesh_quantization");
-    Ok((Document::from_json(json)?, blob))
+    if let Some(reason) = packed(&json.extensions_required) {
+        bail!(reason);
+    }
+    // 整数顶点由 accessor.rs 换算，其余材质扩展只影响光照
+    let known = gltf::json::extensions::ENABLED_EXTENSIONS;
+    json.extensions_required.retain(|name| {
+        let harmless = name == "KHR_mesh_quantization" || name.starts_with("KHR_materials_");
+        !harmless && !known.contains(&name.as_str())
+    });
+    ensure!(
+        json.extensions_required.is_empty(),
+        "文件要求支持扩展 {}，这里读不了。请在 Blender 里打开它，重新导出 GLB",
+        json.extensions_required.join("、")
+    );
+    // 有的文件用了压缩却没有写成必需，这时会缺少数据
+    let reason = packed(&json.extensions_used);
+    match (Document::from_json(json), reason) {
+        (Err(_), Some(reason)) => bail!(reason),
+        (document, _) => Ok((document?, blob)),
+    }
 }
 
 pub(super) fn open(file: &Path, fps: f64) -> Result<Scene> {
@@ -157,8 +198,10 @@ pub(super) fn open(file: &Path, fps: f64) -> Result<Scene> {
         }
     }
     for animation in document.animations() {
-        let take = take(&animation, &data, &scene.nodes, fps, &mut budget)?;
-        scene.takes.push(take);
+        match take(&animation, &data, &scene.nodes, fps, &mut budget)? {
+            Some(take) => scene.takes.push(take),
+            None => scene.morphs.push(title(&animation)),
+        }
     }
     Ok(scene)
 }
@@ -486,13 +529,14 @@ fn title(animation: &gltf::Animation<'_>) -> String {
     name.unwrap_or_else(|| format!("clip_{}", animation.index()))
 }
 
+/// 一段动画。只有表情权重、没有带动任何节点时为空。
 fn take(
     animation: &gltf::Animation<'_>,
     data: &Data,
     nodes: &[Node],
     fps: f64,
     budget: &mut Budget,
-) -> Result<Take> {
+) -> Result<Option<Take>> {
     let mut moves = vec![];
     let mut turns = vec![];
     let mut scales = vec![];
@@ -548,9 +592,8 @@ fn take(
         .iter()
         .map(|n| n.local.to_scale_rotation_translation())
         .collect();
-    let name = title(animation);
     if moves.is_empty() && turns.is_empty() && scales.is_empty() {
-        bail!("动画 {name} 没有节点的动作");
+        return Ok(None);
     }
     let mix = |a: DVec3, b: DVec3, t: f64| a.lerp(b, t);
     let sum = |v: [DVec3; 4], k: [f64; 4]| v.iter().zip(k).map(|(v, k)| *v * k).sum();
@@ -579,9 +622,9 @@ fn take(
                 .collect()
         })
         .collect();
-    Ok(Take {
-        name,
+    Ok(Some(Take {
+        name: title(animation),
         seconds,
         poses,
-    })
+    }))
 }

@@ -210,6 +210,11 @@ fn moving(scene: &Scene) -> BTreeSet<usize> {
 pub(super) fn hierarchy(scene: &Scene) -> Result<Joints> {
     let chosen = moving(scene);
     ensure!(
+        !chosen.is_empty() || scene.morphs.is_empty(),
+        "文件里的动画 {} 只改变形变，没有骨架，也没有会动的零件。游戏里的动作靠骨骼带动，请在 Blender 里给模型绑上骨架再导出",
+        scene.morphs.join("、")
+    );
+    ensure!(
         !chosen.is_empty(),
         "文件里没有骨架，也没有会动的零件。静态模型请用 OBJ 导入"
     );

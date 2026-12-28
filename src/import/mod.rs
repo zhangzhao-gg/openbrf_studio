@@ -90,6 +90,8 @@ pub(crate) struct Scene {
     pub parts: Vec<Part>,
     pub paints: Vec<Paint>,
     pub takes: Vec<Take>,
+    /// 只改变形变、没有带动节点的动画。
+    pub morphs: Vec<String>,
     /// 换到 BRF 坐标：X 向右，Y 向前，Z 向上，单位米。
     pub basis: DMat4,
 }

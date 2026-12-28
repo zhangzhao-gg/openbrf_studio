@@ -1595,6 +1595,47 @@ fn a_texture_in_an_unknown_format_is_the_only_thing_left_out() {
     );
 }
 
+fn refusal(file: &Path) -> String {
+    let (_dir, c) = empty();
+    let result = transfer(&c, &request(file, "it", &json!({})), None);
+    format!("{:#}", result.err().expect("应当拒绝"))
+}
+
+#[test]
+fn compressed_files_say_what_to_do() {
+    let (draco, meshopt) = ("KHR_draco_mesh_compression", "EXT_meshopt_compression");
+    if let Some(file) = model("YetiSmall.glb") {
+        let why = refusal(&file);
+        assert!(
+            why.contains("Draco") && why.contains("Blender 里") && !why.contains("accessors"),
+            "{why}"
+        );
+    }
+    for (names, wanted) in [
+        (vec![draco], ["Draco 压缩", "Blender 里"]),
+        (vec![meshopt], ["meshopt 压缩", "Blender 5.2"]),
+        (
+            vec!["KHR_mesh_quantization", meshopt, "KHR_texture_basisu"],
+            ["meshopt、Basis Universal 压缩", "Blender 5.3"],
+        ),
+        (vec!["EXT_other"], ["扩展 EXT_other", "Blender 里"]),
+    ] {
+        let model = stick(|g| g["extensionsRequired"] = json!(names));
+        let why = refusal(&model.path().join("stick.gltf"));
+        assert!(wanted.iter().all(|w| why.contains(w)), "{why}");
+    }
+    // 没有写成必需，数据却只有压缩的一份
+    let model = stick(|g| {
+        g["extensionsUsed"] = json!([draco]);
+        g["accessors"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("bufferView");
+    });
+    let why = refusal(&model.path().join("stick.gltf"));
+    assert!(why.contains("Draco 压缩"), "{why}");
+}
+
 /// 加一段只改变形变的动画。
 fn morphing(g: &mut Value) {
     let all = g["accessors"].as_array_mut().unwrap();
@@ -1607,6 +1648,31 @@ fn morphing(g: &mut Value) {
     g["meshes"][0]["primitives"][0]["targets"] = json!([{"POSITION": 0}]);
     g["animations"] = json!([{"name": "gallop", "samplers": [{"input": 4, "output": 5}],
         "channels": [{"sampler": 0, "target": {"node": 0, "path": "weights"}}]}]);
+}
+
+#[test]
+fn animations_that_only_change_morphs_are_explained() {
+    let model = stick(|g| {
+        morphing(g);
+        g["nodes"][0] = json!({"mesh": 0});
+        g["skins"] = json!([]);
+    });
+    let why = refusal(&model.path().join("stick.gltf"));
+    assert!(
+        why.contains("gallop") && why.contains("只改变形变") && why.contains("骨架"),
+        "{why}"
+    );
+    // 有骨架时只丢下这段动画
+    let model = stick(morphing);
+    let (_dir, c) = empty();
+    let file = model.path().join("stick.gltf");
+    let plan = transfer(&c, &request(&file, "stick", &json!({})), None).unwrap();
+    assert!(
+        plan.warnings.iter().any(|w| w.contains("gallop")),
+        "{:?}",
+        plan.warnings
+    );
+    assert!(!plan.mapping.iter().any(|m| m["kind"] == "animation"));
 }
 
 /// 数值和种类写错的文件只能报错，不能让程序退出。
