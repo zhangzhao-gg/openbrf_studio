@@ -141,10 +141,12 @@ fn plain(value: Option<f64>, digits: usize) -> String {
         return String::new();
     };
     let text = format!("{value:.digits$}");
-    if text.contains('.') {
-        return text.trim_end_matches('0').trim_end_matches('.').to_owned();
-    }
-    text
+    let short = if text.contains('.') {
+        text.trim_end_matches('0').trim_end_matches('.')
+    } else {
+        &text
+    };
+    if short == "-0" { "0" } else { short }.to_owned()
 }
 
 /// 数字框，清空表示不指定。输入时保留原样，数值从别处改变时跟着更新，离开时还原无效的内容。

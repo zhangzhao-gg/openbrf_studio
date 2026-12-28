@@ -476,6 +476,7 @@ impl Work<'_> {
             before.as_deref(),
             Some(serde_json::to_vec_pretty(&now)?),
         )?;
+        self.settle();
         self.plan.report = Some(serde_json::to_value(&model.report)?);
         self.advise(&model.report, person);
         Ok(())
@@ -519,6 +520,7 @@ impl Work<'_> {
             .iter()
             .map(|c| json!({"name": c.name, "frames": c.frames.len(), "seconds": c.seconds, "looped": c.looped}))
             .collect();
+        self.settle();
         self.plan.report = Some(json!({
             "parts": machine.blocks.iter().map(|b| &b.name).collect::<Vec<_>>(),
             "size": machine.size,
@@ -539,6 +541,25 @@ impl Work<'_> {
             before.as_deref(),
             Some(serde_json::to_vec_pretty(&now)?),
         )
+    }
+
+    /// 上次导入就有的内容是修改，不是新增。
+    fn settle(&mut self) {
+        let old = &self.previous;
+        for row in &mut self.plan.mapping {
+            let to = row["to"].as_str().unwrap_or_default();
+            let known = match row["kind"].as_str().unwrap_or_default() {
+                "animation" => old.has("skeleton_anim", to),
+                "bodies" => old.records.contains_key("skeleton"),
+                "race" => old.race.is_some(),
+                "item" => old.mount.is_some(),
+                "prop" => old.props.is_some(),
+                kind => old.has(kind, to),
+            };
+            if known && row["action"] == "insert" {
+                row["action"] = json!("update");
+            }
+        }
     }
 
     /// 这次写进资源包的记录，下次重新导入时据此替换。

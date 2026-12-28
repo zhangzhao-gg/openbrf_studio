@@ -460,7 +460,9 @@ fn importing_again_updates_in_place() {
     let first = snapshot(root);
     let names: Vec<_> = actions(root).into_iter().map(|a| a.0).collect();
 
-    import(json!({"options": {"height": 1.1}, "race": true, "replace": true}));
+    let again = import(json!({"options": {"height": 1.1}, "race": true, "replace": true}));
+    let rows = again["mapping"].as_array().unwrap();
+    assert!(rows.iter().all(|r| r["action"] == "update"), "{rows:?}");
     assert_eq!(
         changed(&first, &snapshot(root)),
         Vec::<String>::new(),
